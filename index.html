@@ -68,10 +68,6 @@ h2{font-size:1.2rem;margin:20px 0 8px}
 .drop.over{background:var(--surface-2);border-style:solid}
 .drop input{position:absolute;width:1px;height:1px;opacity:0}
 .drop-ico{font-size:2rem;line-height:1;color:var(--accent)}
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;padding:0;list-style:none;counter-reset:s;margin:16px 0}
-.steps li{background:var(--surface-2);border-radius:10px;padding:12px 14px 12px 50px;position:relative;counter-increment:s}
-.steps li::before{content:counter(s);position:absolute;left:12px;top:10px;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--accent-ink);text-align:center;line-height:28px;font-weight:700}
-.safe{background:var(--good-bg);color:var(--text);border-radius:10px;padding:10px 14px;margin:0}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px}
 .tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:var(--radius);padding:16px 18px;text-align:left;cursor:pointer;box-shadow:var(--shadow)}
 .tile.warn{border-left-color:var(--warn)}
@@ -364,7 +360,7 @@ body.locked main,body.locked #rulesBar,body.locked #nav{visibility:hidden}
 .ver{font-size:.8rem;background:var(--accent-soft);color:var(--accent);border-radius:8px;padding:1px 8px;vertical-align:2px}
 .chip{font-size:.85rem;border-radius:999px;padding:5px 12px;font-weight:700;max-width:46ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip.ok{background:var(--good-bg);color:var(--good)} .chip.warn{background:var(--warn-bg);color:var(--warn)} .chip.off{background:var(--surface-2);color:var(--text-2)} .chip.busy{background:var(--accent-soft);color:var(--accent)}
-.card.datafile{border:2px solid var(--accent)}
+
 .logcard .card-head h2{font-size:1.05rem}
 @media screen and (max-width:640px){.chip{max-width:100%;order:3;flex-basis:100%}}
 /* ---- v3：圓角分區、薪資單 ---- */
@@ -585,8 +581,12 @@ table.costsum .cur{background:var(--accent-soft)}
 .gsearch{position:relative}
 .gsearch input{width:min(260px,60vw);padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
 .gs-res{left:0;right:auto;width:300px}
-#modal.drawer{justify-content:flex-end;align-items:stretch;padding:0}
-#modal.drawer #modalBody{max-width:min(880px,96vw);min-height:100%;border-radius:0;margin:0}
+#modal.drawer{justify-content:flex-end;align-items:stretch;padding:0;overflow:hidden}
+#modal.drawer #modalBody{max-width:880px;min-width:0;height:100%;overflow:auto;overscroll-behavior:contain;border-radius:0;margin:0;padding-block-start:0}
+#modal.drawer .slip-head{position:sticky;top:0;z-index:3;background:var(--surface);border-bottom:1px solid var(--line);padding:14px 0;margin-bottom:12px}
+#modal.drawer .slip-head p:last-child{margin:4px 0 0}
+#modal.drawer .slip-head .row{margin:0}
+#modal.drawer .slip-head #closeModal{margin-inline-start:auto}
 fieldset.rules-fs{border:0;padding:0;margin:0;min-width:0}
 fieldset.rules-fs[disabled] input,fieldset.rules-fs[disabled] select,fieldset.rules-fs[disabled] button{opacity:.6;cursor:not-allowed}
 h2.grp{margin:16px 0 8px;color:var(--text-2);font-size:.95rem;letter-spacing:.05em}
@@ -695,9 +695,22 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
 @media screen{
   #view{padding:20px 24px 40px}
   .ph-title h1,.head-row h1{font-size:1.45rem}
+  body{scrollbar-gutter:stable}
+  .topbar{column-gap:8px;row-gap:8px}
+  .topbar .tb-gap{min-width:0}
+  .ph-tools>*,.toolbar>*{max-width:100%}
+  .ph-tools input[type=search],.toolbar input[type=search]{min-width:min(220px,100%)}
+  .chip,.notice,.notice-msg{border-radius:4px}
   .btn,.seg,input[type=search],input[type=number],input[type=text],input[type=date],input[type=month],select{border-radius:4px}
   input[type=search],select{min-height:36px}
   .card,.panel{border:0;border-radius:0;box-shadow:none;padding:14px 0;margin-bottom:12px}
+  .home-start{max-width:960px;padding-bottom:18px}
+  .home-start h1{font-size:1.45rem;margin:0}
+  .home-start .lead{margin:8px 0}
+  .home-start .drop{min-height:120px}
+  .home-start + .datafile{max-width:960px;border-top:1px solid var(--line)}
+  .card-head h2{padding-left:0;border-left:0}
+  .home-privacy{max-width:960px;border-top:1px solid var(--line);padding-top:12px}
   .card + .card,.panel + .panel{border-top:1px solid var(--line)}
   .tbl-wrap{border:0;border-radius:0}
   .tbl-wrap table{border-bottom:1px solid var(--line)}
@@ -713,6 +726,8 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
   .mcard,.tile,.kpi-i{background:var(--surface);box-shadow:none;border:0;border-bottom:1px solid var(--line);border-radius:0}
   details.fold,details.inner-fold{border-radius:0;box-shadow:none;border:0;border-block-start:1px solid var(--line)}
   details.fold>summary,details.fold .f-body{padding-inline:0}
+  details.fold>summary .f-title{padding-left:0;border-left:0}
+  details.fold>summary .f-sum{overflow-wrap:anywhere}
   .boss-hero,.insight,.band,.att div{border-radius:4px}
   .pay-period{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:10px 0;margin-top:12px}
   .pay-period h2,.pay-period p{margin:0}
@@ -736,10 +751,35 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
 @media screen and (min-width:901px) and (max-width:1150px){body:not(.side-mini) .app{grid-template-columns:176px minmax(0,1fr)}}
 @media screen and (max-width:760px){
   #view,.topbar{padding-inline:12px}
+  #modal{padding:12px 8px}
+  #modalBody,#modal.drawer #modalBody{padding-inline:12px}
+  #modalBody:has(.confirm){margin-top:0}
+  .topbar .tb-gap{display:none}
+  .topbar .gmonth{flex-wrap:wrap}
+  .topbar .filechip{flex-basis:100%;min-width:0}
+  .topbar .filechip .fm-panel,.topbar .gs-res{width:100%;max-width:100%}
+  .qtip-box{position:fixed;inset:auto 12px 12px;width:auto;max-width:none;transform:none}
+  .topbar .gsearch,.topbar .gsearch input{max-width:100%;min-width:0}
+  .form{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+  .home-start .drop strong{font-size:1.05rem}
   .md-list.panel{padding:0;border-right:0;max-height:240px}
   .md-detail .paybox{grid-template-columns:repeat(2,minmax(0,1fr))}
   .md-detail .pb-net{grid-column:1/-1}
   .md-detail .pb-col:nth-child(1){border-left:0}
+}
+@media screen and (max-width:640px){
+  .topbar{position:relative}
+  details.fold>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}
+  details.fold>summary .f-sum{grid-column:1;grid-row:2}
+  details.fold>summary .f-sum:empty{display:none}
+  details.fold>summary .f-chev{grid-column:2;grid-row:1}
+  #modal.drawer .slip-head{position:sticky;display:block;padding:10px 0}
+  #modal.drawer .slip-head>div:first-child{padding-inline-end:58px}
+  #modal.drawer .slip-head .row{gap:6px;margin-top:8px}
+  #modal.drawer .slip-head .btn{min-height:32px;padding:4px 8px;font-size:.82rem}
+  #modal.drawer .slip-head #closeModal{position:absolute;right:0;top:10px}
+  tr.focusday td{box-shadow:none}
+  table.rtable tr.focusday{border-bottom:1px solid var(--line)}
 }
 </style>
 </head>
@@ -1997,11 +2037,10 @@ if (typeof module !== 'undefined') module.exports = PT;
     var has = R && R.days.length;
     var h = '';
     if (!has) {
-      if (!FILE.key) h += dataFileCard();
-      h += '<section class="card hero"><h1>兼職人員薪資核算</h1><p class="lead">匯入原本的班表和打卡紀錄 Excel，系統自動算出每人每天的工時、薪資、津貼、加班費，以及各專案人力成本。<b>原始檔案不需要先修改。</b></p>' + dropZone(true) +
-        '<ol class="steps"><li><b>匯入</b>班表與打卡紀錄</li><li>看<b>待處理清單</b>（缺卡、早退…）</li><li>看<b>薪資明細</b>、列印<b>薪資單</b>，給主管<b>月報</b></li></ol>' +
-        '<p class="safe">' + ico('lock') + ' 資料只在這台電腦的瀏覽器裡計算，不會上傳到任何地方。沒有使用薪資資料檔時，關閉或重新整理頁面後資料就會清除。</p>' +
-        '<p class="muted">需要手動輸入資料？請到「匯入資料」下載空白範本。</p></section>';
+      h = '<section class="home-start"><h1>總覽</h1><p class="lead">匯入班表與打卡紀錄，即可核對薪資及各專案人力成本。原始 Excel 不需修改。</p>' +
+        dropZone(true) + '<p class="muted small">沒有匯入檔案？可到<button class="link" data-goto="import">匯入資料</button>下載空白範本。</p></section>';
+      h += dataFileCard();
+      h += '<p class="home-privacy muted small">' + ico('lock') + ' 資料只在本機瀏覽器計算。未存成薪資資料檔時，關閉或重新整理頁面會清除資料。</p>';
       return h;
     }
     var ms = monthsList(), total = 0, byM = monthTotals();
@@ -2474,11 +2513,21 @@ if (typeof module !== 'undefined') module.exports = PT;
     // 上一位／下一位：看的就是上方選的月份時沿用名單篩選；從別的月份點進來時，用那個月份的全部人員（不改動上方共用月份）
     var list = month === UI.month ? personList() : R.people.filter(function (x) { return x.month === month; }).sort(function (a, b) { return a.eid < b.eid ? -1 : 1; });
     var i = list.findIndex(function (x) { return x.eid === eid; });
-    var scroll = $('#modal').hidden ? 0 : $('#modal').scrollTop;
-    openModal(slipHTML(p, { prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : null }));
-    $('#modal').classList.add('drawer'); // 右側滑出，背後名單保留位置；← → 換上一位／下一位
-    if (personModal._keep) { $('#modal').scrollTop = scroll; personModal._keep = false; }
-    if (focusDate) { var fr = document.querySelector('#modal tr[data-date="' + focusDate + '"]'); if (fr) { fr.classList.add('focusday'); var nx = fr.nextElementSibling, dt = nx && nx.querySelector('details'); if (dt) dt.open = true; fr.scrollIntoView({ block: 'center' }); } }
+    var scroll = $('#modalBody').scrollTop;
+    openModal(slipHTML(p, { prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : null }), 'drawer');
+    if (personModal._keep) { $('#modalBody').scrollTop = scroll; personModal._keep = false; }
+    if (focusDate) {
+      var body = $('#modalBody'), row = body.querySelector('tr[data-date="' + focusDate + '"]');
+      if (row) {
+        row.classList.add('focusday');
+        var details = row.nextElementSibling?.querySelector('details');
+        if (details) details.open = true;
+        var headerHeight = body.querySelector('.slip-head').offsetHeight;
+        var rowTop = row.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+        var visibleHeight = body.clientHeight - headerHeight;
+        body.scrollTop = rowTop - headerHeight - Math.max(12, visibleHeight / 3);
+      }
+    }
     $('#printSlip').onclick = function () { PROG[month] = PROG[month] || {}; PROG[month].slips = Date.now(); markDirty(); printHTML(slipHTML(p)); };
     $('#printSimple').onclick = function () { PROG[month] = PROG[month] || {}; PROG[month].slips = Date.now(); markDirty(); printHTML(simpleSlipHTML(p)); };
     $('#closeModal').onclick = function () { closeModal(); render(); };
@@ -3323,8 +3372,31 @@ if (typeof module !== 'undefined') module.exports = PT;
     $('#mwAdd').onclick = function () { S.minWage.push({ from: '', hourly: '', note: '' }); saveSettings(); render(); };
     $('#resetRules').onclick = function () { confirmBox('恢復預設值？', '所有規則（包含公司新增的時段、備註規則、支援專案）會回到依逐字稿設定的預設值。', '恢復', function () { S = JSON.parse(JSON.stringify(PT.DEFAULTS)); try { localStorage.removeItem('pt-rule-settings'); } catch (e) { /* 忽略 */ } commit('規則恢復預設值'); render(); toast('已恢復預設值'); }); };
   }
-  function openModal(html) { var m = $('#modal'); m.classList.remove('drawer'); $('#modalBody').innerHTML = html; m.hidden = false; document.body.classList.add('modal-open'); $('#modalBody').scrollTop = 0; m.scrollTop = 0; $('#modalBody').focus(); }
-  function closeModal() { $('#modal').hidden = true; document.body.classList.remove('modal-open'); }
+  var modalTrigger;
+  function openModal(html, mode) {
+    var modal = $('#modal'), body = $('#modalBody');
+    if (modal.hidden) modalTrigger = document.activeElement;
+    modal.classList.toggle('drawer', mode === 'drawer');
+    body.innerHTML = html;
+    var heading = body.querySelector('h1,h2,h3');
+    if (heading) {
+      heading.id = heading.id || 'modalTitle';
+      modal.setAttribute('aria-labelledby', heading.id);
+    } else modal.removeAttribute('aria-labelledby');
+    modal.hidden = false;
+    $('.app').inert = true;
+    document.body.classList.add('modal-open');
+    body.scrollTop = 0;
+    modal.scrollTop = 0;
+    body.focus({ preventScroll: true });
+  }
+  function closeModal() {
+    $('#modal').hidden = true;
+    $('.app').inert = false;
+    document.body.classList.remove('modal-open');
+    if (modalTrigger?.isConnected) modalTrigger.focus({ preventScroll: true });
+    modalTrigger = null;
+  }
   function confirmBox(title, msg, okText, fn) {
     openModal('<div class="confirm"><h2>' + esc(title) + '</h2><p>' + msg + '</p><div class="row"><button class="btn" id="cOk">' + esc(okText) + '</button><button class="btn ghost" id="cNo">取消</button></div></div>');
     $('#cOk').onclick = function () { var r = document.querySelector('#modal input[name=ver]:checked'); var v = r ? r.value : null; closeModal(); fn(v); };
