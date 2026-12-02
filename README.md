@@ -10,7 +10,7 @@
 ## 怎麼用（給薪資承辦）
 
 - **線上版**：打開本 repo 的 GitHub Pages 網址（在右側 About 欄）。
-- **離線版**：到 [Releases](../../releases) 下載 `PT薪資核算系統.html`，存在電腦上，用 Chrome 或 Edge 打開。
+- **離線版**：到 [Releases](../../releases) 下載最新版的 `pt-payroll-v__.html`（PT薪資核算系統離線版），存在電腦上，用 Chrome 或 Edge 打開。
 
 詳細操作見 [docs/使用說明.docx](docs/使用說明.docx)。
 
