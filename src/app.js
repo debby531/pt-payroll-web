@@ -553,7 +553,7 @@
     var unNotified = hold.filter(function (d) { return d.status === 'missing' && !UI.notified[d.eid + '|' + d.date]; }).length;
     var pg = PROG[m] || {}, tm = function (t) { return new Date(t).toLocaleDateString('zh-TW'); };
     var steps = [
-      ['import', '匯入班表與打卡', hasSched && hasPunch, hasSched && hasPunch ? '已匯入' : (hasSched ? '還缺打卡紀錄' : '還缺班表'), 'home'],
+      ['import', '匯入班表與打卡', hasSched && hasPunch, hasSched && hasPunch ? '已匯入' : (hasSched ? '還缺打卡紀錄' : '還缺班表'), 'import'],
       ['pending', '處理待處理（缺卡補登等）', !hold.length, (hold.length ? hold.length + ' 天待處理' + (unNotified ? '，' + unNotified + ' 天還沒通知' : '，都已通知') : '沒有待處理') + (function () { var pi = payInfo(m); return pi ? '｜發薪日 ' + payDateText(pi) : ''; })(), 'pending'],
       ['pay', '列印薪資單給同仁', !!pg.slips, pg.slips ? tm(pg.slips) + ' 已列印' : '尚未列印', 'pay'],
       ['boss', '給主管月報', !!pg.report, pg.report ? tm(pg.report) + ' 已列印' : '尚未列印', 'boss'],
@@ -561,7 +561,7 @@
     ];
     var h = '<ol class="progress">' + steps.map(function (s, i) {
       var cur = !s[2] && steps.slice(0, i).every(function (x) { return x[2]; });
-      return '<li class="' + (s[2] ? 'done' : cur ? 'cur' : '') + '"><span class="pg-dot">' + (s[2] ? '✓' : i + 1) + '</span><div><b>' + s[1] + '</b><small>' + s[3] + '</small></div>' + (s[0] === 'import' ? '' : '<button class="btn ' + (cur ? '' : 'ghost') + ' sm" data-step="' + s[4] + '" data-m="' + m + '">' + (cur ? '去處理' : '查看') + '</button>') + '</li>';
+      return '<li class="' + (s[2] ? 'done' : cur ? 'cur' : '') + '"><span class="pg-dot">' + (s[2] ? '✓' : i + 1) + '</span><div><b>' + s[1] + '</b><small>' + s[3] + '</small></div>' + ('<button class="btn ' + (cur ? '' : 'ghost') + ' sm" data-step="' + s[4] + '" data-m="' + m + '">' + (cur ? '去處理' : '查看') + '</button>') + '</li>';
     }).join('') + '</ol>';
     return panel('<h2>本月工作進度</h2>' + h, 'progcard');
   }
@@ -1098,10 +1098,14 @@
     var all = UI.month === '全部', list = filteredPeople(), tab = UI.payTab || 'person', net = 0;
     list.forEach(function (p) { var ex = extrasFor(p.eid, p.month); net += p.t.total + ex.add - ex.ded; });
     var tools = (all ? '' : '<button class="btn" id="printAll">' + ico('download') + ' 列印這 ' + list.length + ' 人的薪資單</button>') + '<button class="btn ghost" id="payExport">匯出這份名單</button>' +
-      (all ? '' : (CLOSED[UI.month] ? '<button class="btn ghost" id="reopenMonth">解除關帳</button>' : '<button class="btn ghost" id="closeMonth">' + ico('lock') + ' 這個月薪資已發放，關帳</button>')) +
       tip('「列印這 N 人的薪資單」與「匯出這份名單」都只處理目前篩選的人。關帳後再補登或修正，會另外列出補發／扣回差額。');
     var h = pageHead('薪資明細　' + (all ? '全部月份' : monthLabel(UI.month)) + (CLOSED[UI.month] ? ' <span class="tag good">已關帳</span>' : ''), list.length + ' 人・實發合計 ' + money(net) + ' 元', tools);
-    if (!all) h += closedCard(UI.month);
+    if (!all) {
+      h += '<section class="pay-period"><div><h2>' + monthLabel(UI.month) + '關帳</h2><p class="muted">' +
+        (CLOSED[UI.month] ? '已保留發放時的實發金額。' : '薪資發放後，記下當時的實發金額。') + '</p></div>' +
+        (CLOSED[UI.month] ? '<button class="btn ghost" id="reopenMonth">解除關帳</button>' : '<button class="btn ghost" id="closeMonth">' + ico('lock') + ' 關帳</button>') +
+        '</section>' + closedCard(UI.month);
+    }
     var tabs = [['person', '個人明細'], ['list', '名單總表'], ['daily', '每日明細']].concat(all ? [] : [['extras', '其他加扣項']]);
     if (!tabs.some(function (x) { return x[0] === tab; })) tab = 'person';
     h += '<div class="subtabs">' + tabs.map(function (x) { return '<button data-paytab="' + x[0] + '" class="' + (x[0] === tab ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>';
@@ -1117,13 +1121,26 @@
     var sel = list.filter(function (x) { return x.eid === UI.personEid; })[0] || list[0]; UI.personEid = sel.eid;
     var left = '<div class="md-list panel flush-top">' + payFilters(true) + '<div class="ms-list" id="msList">' + list.map(function (p) {
       var ex = extrasFor(p.eid, p.month);
-      return '<button type="button" class="ms-item' + (p === sel ? ' on' : '') + '" data-pick="' + esc(p.eid) + '"><span class="ms-name"><b>' + esc(p.eid) + '</b> ' + esc(mask(p.name)) + (p.t.holdDays ? ' <span class="tag warn">待處理</span>' : '') + '</span><span class="num">' + money(p.t.total + ex.add - ex.ded) + '</span></button>';
+      return '<button type="button" class="ms-item' + (p === sel ? ' on' : '') + '" aria-pressed="' + (p === sel) + '" data-pick="' + esc(p.eid) + '"><span class="ms-name"><b>' + esc(p.eid) + '</b> ' + esc(mask(p.name)) + (p.t.holdDays ? ' <span class="tag warn">待處理</span>' : '') + '</span><span class="num">' + money(p.t.total + ex.add - ex.ded) + '</span></button>';
     }).join('') + '</div><p class="muted small ms-foot">↑ ↓ 換人</p></div>';
     return '<div class="md">' + left + '<div class="md-detail panel">' + (all ? personAllHTML(sel.eid) : personDetailHTML(sel)) + '</div></div>';
   }
+  function selectPayPerson(eid, focusList) {
+    var list = $('#msList'), scroll = list.scrollTop;
+    UI.personEid = eid;
+    render();
+    list = $('#msList');
+    list.scrollTop = scroll;
+    var selected = list.querySelector('[aria-pressed="true"]');
+    if (selected.offsetTop < list.scrollTop) list.scrollTop = selected.offsetTop;
+    if (selected.offsetTop + selected.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = selected.offsetTop + selected.offsetHeight - list.clientHeight;
+    }
+    if (focusList) selected.focus({ preventScroll: true });
+  }
   function personDetailHTML(p) {
     // 薪資單本身已有應發、扣項、實發與每日明細，這裡不再重複放合計卡
-    return '<div class="row md-tools"><button class="btn ghost sm" data-pp="simple">列印簡易版</button><button class="btn ghost sm" data-pp="detail">列印詳細版</button><button class="btn ghost sm" data-pp="modal">＋ 加扣項</button></div>' + slipHTML(p);
+    return slipHTML(p, null, '<div class="row md-tools"><button class="btn ghost sm" data-pp="simple">列印簡易版</button><button class="btn ghost sm" data-pp="detail">列印詳細版</button><button class="btn ghost sm" data-pp="modal">新增加扣項</button></div>');
   }
   function personAllHTML(eid) {
     var ms = R.people.filter(function (x) { return x.eid === eid; });
@@ -1188,21 +1205,21 @@
     if (d.support) s += '，支援 ' + d.support + ' 專案';
     return s;
   }
-  function slipHTML(p, nav) {
+  function slipHTML(p, nav, inlineTools) {
     var t = p.t;
     var h = '<article class="slip detail">';
     h += '<div class="slip-head"><div><p class="slip-kind">薪資單・詳細版</p><h2>' + esc(p.name) + '　<small>' + esc(p.eid) + '・' + esc(p.home) + '專案</small></h2><p class="muted">' + monthLabel(p.month) + '</p></div>';
     if (nav) h += '<div class="screen-only row"><button class="btn ghost" id="prevP" ' + (nav.prev ? '' : 'disabled') + '>← 上一位</button><button class="btn ghost" id="nextP" ' + (nav.next ? '' : 'disabled') + '>下一位 →</button><button class="btn" id="printSimple">列印簡易版</button><button class="btn" id="printSlip">列印詳細版</button><button class="btn ghost" id="closeModal">關閉</button></div>';
     h += '</div>';
     if (nav) h += '<div class="screen-only">' + innerFold('ex-edit', '＋ 其他加扣項（獎金、勞健保）' + (extrasFor(p.eid, p.month).items.length ? '：' + extrasFor(p.eid, p.month).items.length + ' 筆' : ''), extrasEditor(p), false) + '</div>';
-    h += payBox(p) + closedNote(p) + attStrip(p);
+    h += payBox(p) + (inlineTools || '') + closedNote(p) + attStrip(p);
     var rulesHtml = '<div class="rules2"><div><h3>計薪時段表（A～D 專案）</h3>' + rateTable(p) + '</div><div><h3>其他規則</h3><ul class="small-list">' +
       '<li><b>休息</b>：' + restTierText() + '。休息時間沒有薪水和津貼。</li>' +
       '<li><b>遲到</b>：晚幾分鐘扣幾分鐘（秒數不算），遲到不扣津貼。</li>' +
       '<li><b>加班</b>：一天超過 8 小時的部分；前 2 小時 ×' + S.ot1 + '，之後 ×' + S.ot2 + '。加班時薪 = 時段時薪 + 當月平均每小時津貼' + (t.otMin ? '（本月 ' + p.aph + ' 元 = 津貼 ' + money(p.allowTotal) + ' ÷ ' + PT.fmtDur(p.normalTotal) + '，進位）' : '') + '。</li>' +
       '<li><b>國定假日</b>：薪資 ×' + S.holidayMult + '，津貼不加倍；超過 8 小時以加班時薪 ×' + S.otHolidayMult + '。</li>' +
       '<li><b>進位</b>：薪資、加班費無條件進位到元。晚走未備註不算加班。</li></ul></div></div>';
-    h += nav ? innerFold('slip-rules', '計薪規則（時段表、休息、加班、國定假日）', rulesHtml, false) : rulesHtml;
+    h += nav || inlineTools ? innerFold('slip-rules', '計薪規則（時段表、休息、加班、國定假日）', rulesHtml, false) : rulesHtml;
     h += '<h3 class="pb">每日明細</h3><div class="tbl-wrap"><table class="days rtable"><thead><tr><th>日期</th><th>班表</th><th>打卡</th><th class="num">扣休息</th><th class="num">扣遲到</th><th class="num">計薪工時</th><th class="num">加班</th><th class="num">薪資</th><th class="num">津貼</th><th class="num">加班費</th><th class="num">小計</th></tr></thead><tbody>';
     p.days.forEach(function (d) {
       var ok = d.status === 'ok';
@@ -1359,7 +1376,7 @@
   }
   function simpleSlipHTML(p) {
     var h = '<article class="slip simple"><div class="slip-head"><div><p class="slip-kind">薪資單</p><h2>' + esc(p.name) + '　<small>' + esc(p.eid) + '・' + esc(p.home) + '專案</small></h2><p class="muted">' + monthLabel(p.month) + '</p></div></div>';
-    h += payBox(p) + closedNote(p) + attStrip(p);
+    h += payBox(p) + (inlineTools || '') + closedNote(p) + attStrip(p);
     h += '<p class="legend-line">時薪：' + PT.rateText(S) + '｜晚班津貼（每小時）：' + (S.allowBands || []).map(function (b) { return PT.bandLabel(b) + ' ' + b.amt + ' 元'; }).join('、') + '｜一天超過 8 小時算加班</p>';
     var days = p.days, half = Math.ceil(days.length / 2);
     var tbl = function (arr) {
@@ -1665,8 +1682,11 @@
   }
   function viewBoss() {
     var m = curMonth(), ms = monthsList(), ps = costProjList(), tm = ms.length > 6 ? ms.slice(-6) : ms;
-    var h = '<section class="card"><div class="head-row"><h1>人力成本</h1></div>' +
-      '<div class="row screen-only"><button class="btn" id="printBoss">列印 ' + monthLabel(m) + ' 月報 / 存成 PDF</button>' + tip('一頁摘要，可直接交給主管（不含個人姓名與薪資）。列印的是上方選的月份；選「全部月份」時印最新月份。') + '</div>';
+    var totals = monthTotals(), previous = ms[ms.indexOf(m) - 1], total = totals[m] || 0;
+    var h = '<section class="card">' + pageHead('人力成本', monthLabel(m) + ' ' + money(total) + ' 元' +
+      (previous ? '・較上月 ' + chg(total, totals[previous] || 0) : ''),
+      '<button class="btn" id="printBoss">列印 ' + monthLabel(m) + ' 月報 / 存成 PDF</button>' +
+      tip('一頁摘要，可直接交給主管（不含個人姓名與薪資）。列印的是上方選的月份；選「全部月份」時印最新月份。'));
     // 專案 × 月份總表（上方選的月份標藍）
     var colT = {}, all = 0;
     h += '<h2>各專案每月人力成本（元）</h2><div class="tbl-wrap"><table class="rtable costsum"><thead><tr><th>專案</th>' + tm.map(function (x) { return '<th class="num' + (x === UI.month ? ' cur' : '') + '">' + (+x.slice(5)) + ' 月</th>'; }).join('') + '<th class="num">合計</th></tr></thead><tbody>' +
@@ -1947,7 +1967,7 @@
     });
     var bb = $('#bundleBtn'); if (bb) bb.onclick = bundleDialog;
     document.querySelectorAll('[data-paytab]').forEach(function (b) { b.onclick = function () { UI.payTab = b.dataset.paytab; UI.dPage = 0; render(); }; });
-    document.querySelectorAll('[data-pick]').forEach(function (b) { b.onclick = function () { UI.personEid = b.dataset.pick; render(); }; });
+    document.querySelectorAll('[data-pick]').forEach(function (b) { b.onclick = function () { selectPayPerson(b.dataset.pick, true); }; });
     var msl = $('#msList'); if (msl) { msl.scrollTop = UI.msScroll || 0; var on = msl.querySelector('.on'); if (on && (on.offsetTop < msl.scrollTop || on.offsetTop > msl.scrollTop + msl.clientHeight - 30)) on.scrollIntoView({ block: 'nearest' }); msl.onscroll = function () { UI.msScroll = msl.scrollTop; }; }
     var pf = $('#pickFiles'); if (pf) pf.onclick = function () { $('#hiddenFile').click(); };
     document.querySelectorAll('[data-ptab]').forEach(function (b) { b.onclick = function () { UI.pendTab = b.dataset.ptab; render(); }; });
@@ -2164,7 +2184,7 @@
       if (e.key === '/' && !open) { var gi = $('#gsearch input'); if (gi) { e.preventDefault(); gi.focus(); } return; }
       if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !open && UI.tab === 'pay' && (UI.payTab || 'person') === 'person') {
         var pl = filteredPeople(), pi = pl.map(function (x) { return x.eid; }).indexOf(UI.personEid), pj = pi + (e.key === 'ArrowUp' ? -1 : 1);
-        if (pj >= 0 && pj < pl.length) { e.preventDefault(); UI.personEid = pl[pj].eid; render(); }
+        if (pj >= 0 && pj < pl.length) { e.preventDefault(); selectPayPerson(pl[pj].eid, tg.matches('.ms-item')); }
         return;
       }
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
