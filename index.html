@@ -584,6 +584,17 @@ table.costsum .cur{background:var(--accent-soft)}
   table.rtable td.mx,table.rtable th.mx{display:none}
   table.pay tr,table.daily tr{padding:6px 0}
 }
+/* ==== 第 3 批：搜尋、右側薪資單、規則唯讀 ==== */
+.gsearch{position:relative}
+.gsearch input{width:min(260px,60vw);padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+.gs-res{left:0;right:auto;width:300px}
+#modal.drawer{justify-content:flex-end;align-items:stretch;padding:0}
+#modal.drawer #modalBody{max-width:min(880px,96vw);min-height:100%;border-radius:0;margin:0}
+fieldset.rules-fs{border:0;padding:0;margin:0;min-width:0}
+fieldset.rules-fs[disabled] input,fieldset.rules-fs[disabled] select,fieldset.rules-fs[disabled] button{opacity:.6;cursor:not-allowed}
+h2.grp{margin:16px 0 8px;color:var(--text-2);font-size:.95rem;letter-spacing:.05em}
+.rules-bar2 .row{justify-content:space-between}
+@media screen and (max-width:640px){.gsearch{order:4;flex-basis:100%}.gsearch input{width:100%}}
 </style>
 </head>
 <body>
@@ -591,6 +602,7 @@ table.costsum .cur{background:var(--accent-soft)}
 <header class="top">
   <div class="bar1">
     <div class="brand">PT 兼職薪資核算 <span class="ver">第11版</span><small><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> 資料只在本機瀏覽器計算，不上傳</small></div>
+    <div id="gsearch" class="gsearch" hidden><input type="search" placeholder="搜尋同仁（員編或姓名）  /" aria-label="搜尋同仁"><div class="gs-res fm-panel menu-list" hidden></div></div>
     <button type="button" id="importBtn" class="btn sm"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg> 匯入 Excel</button>
     <div id="setMenu" class="filechip"></div>
     <span id="fileChip" class="chip off"></span>
@@ -1588,6 +1600,26 @@ if (typeof module !== 'undefined') module.exports = PT;
     var doit = function () { clearTimeout(lockTimer); FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; DB = { sched: {}, punch: {}, imports: [], extras: [] }; LOG = []; CLOSED = {}; PROG = {}; UI.notified = {}; R = null; UI.month = null; renderChip(); go('home'); };
     confirmBox('關閉資料檔？', '畫面上的資料會清除；資料檔本身<b>不會</b>被刪除，之後可以再開啟。' + (FILE.dirty ? '<br><b class="bad">目前有變更尚未存檔！</b>' : ''), '關閉', doit);
   }
+  function bundleDialog() {
+    var m = curMonth(), list = R.people.filter(function (p) { return p.month === m; }).sort(function (a, b) { return a.eid < b.eid ? -1 : 1; });
+    openModal('<div class="confirm"><h2>一鍵產出 ' + monthLabel(m) + ' 報表</h2>' +
+      '<label class="chk"><input type="checkbox" id="bxXlsx" checked> 完整 Excel 報表（下載）</label>' +
+      '<label class="chk"><input type="checkbox" id="bxBoss" checked> 主管月報（列印／存成 PDF）</label>' +
+      '<label class="chk"><input type="checkbox" id="bxSlip" checked> 全部同仁薪資單（' + list.length + ' 人）：<select id="bxVer"><option value="simple">簡易版</option><option value="detail">詳細版</option></select></label>' +
+      '<p class="muted small">月報和薪資單會合在同一個列印視窗，目的地選「另存為 PDF」即可存成一個檔案。檔案含個人姓名與薪資，請存放在公司規定的位置。</p>' +
+      '<div class="row"><button class="btn" id="bxOk">產出</button><button class="btn ghost" id="bxNo">取消</button></div></div>');
+    $('#bxNo').onclick = closeModal;
+    $('#bxOk').onclick = function () {
+      var x = $('#bxXlsx').checked, b = $('#bxBoss').checked, s = $('#bxSlip').checked, ver = $('#bxVer').value;
+      closeModal(); PROG[m] = PROG[m] || {};
+      if (x) doExport();
+      var html = '';
+      if (b) { html += bossReport(m); PROG[m].report = Date.now(); }
+      if (s) { html += list.map(function (p) { return ver === 'detail' ? slipHTML(p) : simpleSlipHTML(p); }).join(''); PROG[m].slips = Date.now(); }
+      markDirty(); render();
+      if (html) setTimeout(function () { printHTML(html); }, x ? 400 : 0);
+    };
+  }
   function progressCard() {
     var ms = monthsList(); if (!ms.length) return '';
     var m = curMonth();
@@ -1607,7 +1639,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       var cur = !s[2] && steps.slice(0, i).every(function (x) { return x[2]; });
       return '<li class="' + (s[2] ? 'done' : cur ? 'cur' : '') + '"><span class="pg-dot">' + (s[2] ? '✓' : i + 1) + '</span><div><b>' + s[1] + '</b><small>' + s[3] + '</small></div>' + (s[0] === 'import' ? '' : '<button class="btn ' + (cur ? '' : 'ghost') + ' sm" data-step="' + s[4] + '" data-m="' + m + '">' + (cur ? '去處理' : '查看') + '</button>') + '</li>';
     }).join('') + '</ol>';
-    return card(monthLabel(m) + ' 的工作進度', h, 'progcard');
+    return card(monthLabel(m) + ' 的工作進度', h + '<p class="row"><button class="btn ghost" id="bundleBtn">' + ico('download') + ' 一鍵產出本月報表</button>' + tip('一次產出：完整 Excel、主管月報、全部同仁薪資單（月報與薪資單合在同一個列印視窗）。') + '</p>', 'progcard');
   }
   function dataFileCard() {
     var h;
@@ -1758,7 +1790,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     var hc = holdCount();
     $('#navPend').textContent = hc ? hc : '';
     $('#navPend').hidden = !hc;
-    renderSide(); renderKpi();
+    renderSide(); renderKpi(); renderSearch();
     var diff = rulesDiff(), rb = $('#rulesBar');
     rb.hidden = !diff.length;
     if (diff.length) rb.innerHTML = '' + ico('alert') + ' 目前使用的規則與預設值（依逐字稿）不同：' + esc(diff.join('、')) + '。<button class="link" data-goto="rules">查看規則設定</button>';
@@ -1943,7 +1975,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       var oneAct = acts.length === 1 && !items.some(function (d) { return d.unknownNotes && d.unknownNotes.length === 1; });
       h += '</section><details class="card fold" data-fold="' + esc(gk) + '"' + (gOpen ? ' open' : '') + '><summary><span class="f-title">' + g.title + '</span><span class="f-sum"><span class="count">' + items.length + ' 筆</span></span><span class="f-chev" aria-hidden="true">▾</span></summary><div class="f-body"><p class="muted">' + g.desc + (oneAct ? '<br><b>怎麼處理：</b>' + esc(acts[0]) : '') + '</p>';
       if (g.st[0] === 'badcell') h += '<p class="row"><button class="btn ghost" id="copyPM">複製「班表問題」給專案主管</button><span class="muted small">依專案整理，方便專案主管確認或修正班表。</span></p>';
-      h += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr>' + (isMiss ? '<th>已通知</th>' : '') + '<th>日期</th><th>員編</th><th>姓名</th><th>專案</th><th>班表</th><th>上班打卡</th><th>下班打卡</th><th>原因</th>' + (oneAct ? '' : '<th>怎麼處理</th>') + '</tr></thead><tbody>' +
+      h += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr>' + (isMiss ? '<th><label class="chk" title="整類全部標記／取消已通知"><input type="checkbox" data-notifyall="1"' + (items.every(function (d) { return UI.notified[d.eid + "|" + d.date]; }) ? ' checked' : '') + ' aria-label="全部已通知"> 已通知</label></th>' : '') + '<th>日期</th><th>員編</th><th>姓名</th><th>專案</th><th>班表</th><th>上班打卡</th><th>下班打卡</th><th>原因</th>' + (oneAct ? '' : '<th>怎麼處理</th>') + '</tr></thead><tbody>' +
         items.map(function (d) {
           var k = d.eid + '|' + d.date;
           return '<tr class="click' + (UI.notified[k] ? ' done' : '') + '" data-dday="' + esc(d.eid) + '|' + d.date.slice(0, 7) + '|' + d.date + '" tabindex="0" title="點一下看這位同仁的薪資單">' + (isMiss ? td('已通知', '<input type="checkbox" class="big-chk" data-notify="' + esc(k) + '"' + (UI.notified[k] ? ' checked' : '') + ' aria-label="已通知">') : '') +
@@ -2217,6 +2249,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     var i = list.findIndex(function (x) { return x.eid === eid; });
     var scroll = $('#modal').hidden ? 0 : $('#modal').scrollTop;
     openModal(slipHTML(p, { prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : null }));
+    $('#modal').classList.add('drawer'); // 右側滑出，背後名單保留位置；← → 換上一位／下一位
     if (personModal._keep) { $('#modal').scrollTop = scroll; personModal._keep = false; }
     if (focusDate) { var fr = document.querySelector('#modal tr[data-date="' + focusDate + '"]'); if (fr) { fr.classList.add('focusday'); var nx = fr.nextElementSibling, dt = nx && nx.querySelector('details'); if (dt) dt.open = true; fr.scrollIntoView({ block: 'center' }); } }
     $('#printSlip').onclick = function () { PROG[month] = PROG[month] || {}; PROG[month].slips = Date.now(); markDirty(); printHTML(slipHTML(p)); };
@@ -2383,6 +2416,27 @@ if (typeof module !== 'undefined') module.exports = PT;
     var acts = { hol: function () { UI.open = UI.open || {}; UI.open['國定假日'] = true; go('rules'); }, rules: function () { go('rules'); }, log: function () { go('log'); }, help: function () { go('help'); } };
     a.querySelectorAll('[data-act]').forEach(function (b) { b.onclick = function () { a.querySelector('details').open = false; acts[b.dataset.act](); }; });
     var nt = $('#nameToggle'); if (nt) nt.onchange = function () { UI.showNames = nt.checked; render(); };
+  }
+  // 全域搜尋：輸入員編或姓名，直接打開那個人的薪資單（看的是上方選的月份）
+  function renderSearch() {
+    var box = $('#gsearch'); if (!box) return;
+    box.hidden = !(R && R.days.length);
+    if (renderSearch.bound) return; renderSearch.bound = true;
+    var inp = box.querySelector('input'), res = box.querySelector('.gs-res');
+    var find = function () {
+      var q = inp.value.trim(); if (!q || !R) return [];
+      var seen = {}, out = [];
+      R.people.forEach(function (p) { if (seen[p.eid]) return; if (p.eid.toUpperCase().indexOf(q.toUpperCase()) >= 0 || (p.name || '').indexOf(q) >= 0) { seen[p.eid] = 1; out.push(p); } });
+      return out.sort(function (a, b) { return a.eid < b.eid ? -1 : 1; }).slice(0, 8);
+    };
+    var open = function (eid) { res.hidden = true; inp.value = ''; inp.blur(); personModal(eid, UI.month === '全部' ? '全部' : curMonth()); };
+    inp.oninput = function () {
+      var l = find(); res.hidden = !inp.value.trim();
+      res.innerHTML = l.length ? l.map(function (p) { return '<button type="button" class="side-link" data-gs="' + esc(p.eid) + '">' + esc(p.eid) + ' ' + esc(mask(p.name)) + ' <span class="muted small">' + esc(p.home) + '專案</span></button>'; }).join('') : '<p class="muted small" style="margin:6px 10px">找不到符合的同仁</p>';
+      res.querySelectorAll('[data-gs]').forEach(function (b) { b.onclick = function () { open(b.dataset.gs); }; });
+    };
+    inp.onkeydown = function (e) { if (e.key === 'Enter') { var l = find(); if (l.length) open(l[0].eid); } else if (e.key === 'Escape') { inp.value = ''; res.hidden = true; inp.blur(); } };
+    document.addEventListener('click', function (e) { if (!box.contains(e.target)) res.hidden = true; });
   }
   function renderKpi() {
     var k = $('#kpi'); if (!k) return;
@@ -2808,7 +2862,23 @@ if (typeof module !== 'undefined') module.exports = PT;
     var changed = keys.some(function (k) { return d.indexOf(names[k]) >= 0; });
     return esc(text) + (changed ? ' <span class="tag warn">已修改</span>' : '');
   }
+  // 規則設定：預設唯讀（避免誤改），按「編輯規則」才能修改；完成時列出改了什麼，可保留或全部復原
+  var RULE_COMMON = ['國定假日', '時薪', '發薪日與補登通知'];
   function viewRules() {
+    var html = viewRulesRaw(), parts = html.split(/(?=<details class="card fold)/), intro = parts.shift(), common = [], adv = [];
+    parts.forEach(function (s) { var m = /data-fold="([^"]+)"/.exec(s); (m && RULE_COMMON.indexOf(m[1]) >= 0 ? common : adv).push(s); });
+    var ed = !!UI.rulesEdit;
+    var bar = '<section class="card rules-bar2"><div class="row"><b>' + (ed ? ico('alert') + ' 編輯中：修改會立即重新計算' : ico('lock') + ' 目前是唯讀，避免誤改') + '</b>' +
+      (ed ? '<button class="btn" id="rulesDone">完成編輯</button>' : '<button class="btn ghost" id="rulesEdit">編輯規則</button>') + '</div></section>';
+    return intro + bar + '<fieldset class="rules-fs"' + (ed ? '' : ' disabled') + '><h2 class="grp">常用</h2>' + common.join('') + '<h2 class="grp">進階</h2>' + adv.join('') + '</fieldset>';
+  }
+  function rulesChangedSince(snap) {
+    var old = JSON.parse(snap), D = { holidays: '國定假日', rateNormal: '基本時薪', rateBands: '時薪時段', supportRates: '支援專案時薪', allowBands: '晚班津貼', restTiers: '休息時數', restBefore19: '休息位置（19 點前上班）', restFrom19: '休息位置（19 點後上班）', restNight: '休息位置（大夜）', noteRules: '班表備註規則', ot1: '加班前 2 小時倍率', ot2: '加班第 3 小時起倍率', holidayMult: '國定假日薪資倍數', otHolidayMult: '國定假日加班倍數', minWage: '最低工資表', earlyLeave: '早退處理', payday: '發薪日與補登通知' };
+    var out = [];
+    Object.keys(S).concat(Object.keys(old)).forEach(function (k) { if (out.indexOf(D[k] || k) < 0 && JSON.stringify(S[k]) !== JSON.stringify(old[k])) out.push(D[k] || k); });
+    return out;
+  }
+  function viewRulesRaw() {
     var h = card('', '<h1>規則設定</h1><p class="lead" style="margin:0">預設是這家公司（依訪談逐字稿）的規則。點任一項目展開，就能「＋新增」「刪除」或修改；改了會立即重新計算，並寫入變更紀錄。</p>', 'slim');
     h += fold('國定假日', ruleSum(['holidays'], '已設定 ' + S.holidays.length + ' 天' + (S.holidays.length ? '：' + S.holidays.slice(0, 3).map(function (x) { return (x.date || '').slice(5).replace('-', '/') + ' ' + x.name; }).join('、') + (S.holidays.length > 3 ? '…' : '') : '')), '<p class="muted">國定假日上班薪資 ×' + S.holidayMult + '，津貼不加倍；超過 8 小時的部分以加班費時薪 ×' + S.otHolidayMult + '。跨日班整段算在上班那一天。</p>' +
       '<div class="cal-wrap">' + calendarHTML() + '<div><h3>已設定 ' + S.holidays.length + ' 天</h3><ul class="exlist hol-list">' + S.holidays.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).map(function (x) { var i = S.holidays.indexOf(x); return '<li><b>' + (x.date || '（未填日期）').replace(/-/g, '/') + '</b> ' + esc(x.name) + ' <button class="btn ghost sm" data-hdel="' + i + '">刪除</button></li>'; }).join('') + '</ul>' +
@@ -2874,6 +2944,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       '<h2>主管摘要</h2><p>本月總額、和上月比較、各專案排名，以及「為什麼變多或變少」（工時、國定假日加給、津貼、加班費各影響多少）。月報不含個人姓名與薪資。</p>' +
       '<h2>手動輸入資料</h2><p>「匯入資料」分頁可下載空白範本。班表每格填「1800」換行「2400」（Alt+Enter 換行），或「18:00-24:00」；休假填「休」；例外在下一行寫「支援E專案」或「用餐0.5小時」。</p>' +
       '<h2>個資與安全</h2><ul><li>這個網頁不會連線到網路，所有計算都在您的電腦上完成。</li><li>關閉或重新整理頁面後，匯入的資料就會清除；只會記住「規則設定」（不含個資）。</li><li>清單預設只顯示部分姓名（如 陳○安），需要時勾選右上角「顯示完整姓名」。</li></ul>' +
+      '<h2>快捷鍵與搜尋</h2><ul><li>上方搜尋框輸入員編或姓名，按 Enter 直接打開那位同仁的薪資單；按 <b>/</b> 可以直接跳到搜尋框。</li><li><b>←</b> <b>→</b>：換上一個／下一個月份；薪資單開著時，換上一位／下一位同仁。</li><li><b>Esc</b>：關閉視窗。</li></ul>' +
       '<h2>常見問題</h2><dl><dt>為什麼某人某天沒算錢？</dt><dd>請看待處理清單或個人薪資單，那天會寫原因（例如缺下班卡）。</dd><dt>遲到幾秒會扣嗎？</dt><dd>不會，秒數不算，滿 1 分鐘才扣。</dd><dt>畫面上方出現黃色提醒？</dt><dd>代表有人改過規則設定，請確認是否正確，或按「恢復預設值」。</dd></dl></section>';
   }
 
@@ -2895,6 +2966,8 @@ if (typeof module !== 'undefined') module.exports = PT;
       var f = function () { var k = b.dataset.sort; UI.sort = { key: k, dir: UI.sort.key === k ? -UI.sort.dir : (['eid', 'name', 'home'].indexOf(k) >= 0 ? 1 : -1) }; render(); };
       b.onclick = f; b.onkeydown = function (e) { if (e.key === 'Enter') f(); };
     });
+    var bb = $('#bundleBtn'); if (bb) bb.onclick = bundleDialog;
+    document.querySelectorAll('[data-notifyall]').forEach(function (c) { c.onclick = function (e) { e.stopPropagation(); c.closest('table').querySelectorAll('[data-notify]').forEach(function (x) { if (c.checked) UI.notified[x.dataset.notify] = 1; else delete UI.notified[x.dataset.notify]; }); markDirty(); render(); }; });
     var sx = $('#showX'); if (sx) sx.onchange = function () { UI.showX = sx.checked; render(); };
     var sxd = $('#showXd'); if (sxd) sxd.onchange = function () { UI.showXd = sxd.checked; render(); };
     var pe = $('#payExport'); if (pe) pe.onclick = exportPayList;
@@ -2953,6 +3026,14 @@ if (typeof module !== 'undefined') module.exports = PT;
     if (UI.tab === 'rules') bindRules();
   }
   function bindRules() {
+    var re = $('#rulesEdit'); if (re) re.onclick = function () { UI.rulesEdit = true; UI.rulesSnap = JSON.stringify(S); render(); };
+    var rd = $('#rulesDone'); if (rd) rd.onclick = function () {
+      var ch = rulesChangedSince(UI.rulesSnap || JSON.stringify(S));
+      if (!ch.length) { UI.rulesEdit = false; render(); toast('沒有修改'); return; }
+      openModal('<div class="confirm"><h2>確認規則的修改</h2><p>這次編輯改了：</p><ul class="exlist">' + ch.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul><p class="muted small">已套用並重新計算。要保留，或全部復原成編輯前的規則？</p><div class="row"><button class="btn" id="rkKeep">保留修改</button><button class="btn ghost" id="rkUndo">全部復原</button></div></div>');
+      $('#rkKeep').onclick = function () { UI.rulesEdit = false; closeModal(); render(); toast('已保留修改'); };
+      $('#rkUndo').onclick = function () { S = JSON.parse(UI.rulesSnap); saveSettings(); UI.rulesEdit = false; closeModal(); commit('復原規則設定', ch.join('、')); render(); toast('已復原成編輯前的規則'); };
+    };
     function upd(label, extra) { commit(label || '修改規則設定', extra); saveSettings(); render(); toast('已套用新設定並重新計算'); }
     [['rateNormal', '基本時薪'], ['ot1', '加班前2小時倍率'], ['ot2', '加班第3小時起倍率'], ['holidayMult', '國定假日薪資倍數'], ['otHolidayMult', '國定假日加班倍數']].forEach(function (a) {
       var el = $('#' + a[0]); el.onchange = function () { var v = parseFloat(el.value); if (!(v > 0)) { toast('請輸入正確數字'); return; } S[a[0]] = v; upd('修改規則：' + a[1], '改為 ' + v); };
@@ -2997,7 +3078,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     $('#mwAdd').onclick = function () { S.minWage.push({ from: '', hourly: '', note: '' }); saveSettings(); render(); };
     $('#resetRules').onclick = function () { confirmBox('恢復預設值？', '所有規則（包含公司新增的時段、備註規則、支援專案）會回到依逐字稿設定的預設值。', '恢復', function () { S = JSON.parse(JSON.stringify(PT.DEFAULTS)); try { localStorage.removeItem('pt-rule-settings'); } catch (e) { /* 忽略 */ } commit('規則恢復預設值'); render(); toast('已恢復預設值'); }); };
   }
-  function openModal(html) { var m = $('#modal'); $('#modalBody').innerHTML = html; m.hidden = false; document.body.classList.add('modal-open'); $('#modalBody').scrollTop = 0; m.scrollTop = 0; $('#modalBody').focus(); }
+  function openModal(html) { var m = $('#modal'); m.classList.remove('drawer'); $('#modalBody').innerHTML = html; m.hidden = false; document.body.classList.add('modal-open'); $('#modalBody').scrollTop = 0; m.scrollTop = 0; $('#modalBody').focus(); }
   function closeModal() { $('#modal').hidden = true; document.body.classList.remove('modal-open'); }
   function confirmBox(title, msg, okText, fn) {
     openModal('<div class="confirm"><h2>' + esc(title) + '</h2><p>' + msg + '</p><div class="row"><button class="btn" id="cOk">' + esc(okText) + '</button><button class="btn ghost" id="cNo">取消</button></div></div>');
@@ -3070,6 +3151,19 @@ if (typeof module !== 'undefined') module.exports = PT;
     $('#rulesBar').onclick = function (e) { if (e.target.dataset.goto) go(e.target.dataset.goto); };
     $('#modal').onclick = function (e) { if (e.target.id === 'modal') closeModal(); };
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
+    // 快捷鍵：/ 搜尋同仁；← → 換月份（薪資單面板開著時換上一位／下一位）
+    document.addEventListener('keydown', function (e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      var tg = e.target, typing = tg && (/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName) || tg.isContentEditable);
+      if (typing || !(R && R.days.length)) return;
+      var md = $('#modal'), open = !md.hidden;
+      if (e.key === '/' && !open) { var gi = $('#gsearch input'); if (gi) { e.preventDefault(); gi.focus(); } return; }
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (open) { if (md.classList.contains('drawer')) { var nb = $(e.key === 'ArrowLeft' ? '#prevP' : '#nextP'); if (nb && !nb.disabled) { e.preventDefault(); nb.click(); } } return; }
+      var ms = monthsList(), i = ms.indexOf(UI.month); if (i < 0) return;
+      var j = i + (e.key === 'ArrowLeft' ? -1 : 1); if (j < 0 || j >= ms.length) return;
+      e.preventDefault(); UI.month = ms[j]; UI.dPage = 0; render();
+    });
     document.addEventListener('dragover', function (e) { e.preventDefault(); });
     document.addEventListener('drop', function (e) { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length && !e.target.closest('#drop')) addFiles(e.dataTransfer.files); });
     window.addEventListener('beforeunload', function (e) { if (DB.imports.length && (!FILE.key || FILE.dirty)) { e.preventDefault(); e.returnValue = ''; } });
