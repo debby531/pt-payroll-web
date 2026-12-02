@@ -2211,6 +2211,18 @@
     try { if (localStorage.getItem('pt-side-mini') === '1') document.body.classList.add('side-mini'); } catch (e) { /* 忽略 */ }
     $('#sbToggle').onclick = function () { var on = document.body.classList.toggle('side-mini'); try { localStorage.setItem('pt-side-mini', on ? '1' : '0'); } catch (e) { /* 忽略 */ } };
     $('#exportBtn').onclick = exportConfirm;
+    // 深色／淺色：跟系統 → 淺色 → 深色 輪流切換，記在這台電腦
+    var THEMES = { system: ['auto', '跟系統'], light: ['sun', '淺色'], dark: ['moon', '深色'] }, themePref = 'system';
+    try { themePref = localStorage.getItem('pt-theme') || 'system'; } catch (e) { /* 忽略 */ }
+    var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    var applyTheme = function () {
+      var eff = themePref === 'system' ? (mq && mq.matches ? 'dark' : 'light') : themePref;
+      document.documentElement.setAttribute('data-theme', eff);
+      var tb = $('#themeBtn'); if (tb) { tb.innerHTML = ico(THEMES[themePref][0]) + ' ' + THEMES[themePref][1]; tb.title = '外觀：' + THEMES[themePref][1] + '（點一下切換）'; }
+    };
+    applyTheme();
+    if (mq && mq.addEventListener) mq.addEventListener('change', function () { if (themePref === 'system') applyTheme(); });
+    $('#themeBtn').onclick = function () { themePref = { system: 'light', light: 'dark', dark: 'system' }[themePref]; try { localStorage.setItem('pt-theme', themePref); } catch (e) { /* 忽略 */ } applyTheme(); };
     $('#nameToggle').onchange = function () { UI.showNames = this.checked; render(); };
     $('#hiddenFile').onchange = function () { addFiles(this.files); this.value = ''; };
     $('#importBtn').onclick = function () { $('#hiddenFile').click(); };
