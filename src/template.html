@@ -781,13 +781,32 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
   tr.focusday td{box-shadow:none}
   table.rtable tr.focusday{border-bottom:1px solid var(--line)}
 }
+/* ==== 規則設定：左邊項目＋右邊內容 ==== */
+.rs{display:grid;grid-template-columns:280px minmax(0,1fr);gap:12px;align-items:start}
+.rs-nav{position:sticky;top:58px;padding:6px;margin:0;max-height:calc(100vh - 76px);overflow:auto}
+.rs-grp{font-size:.75rem;color:var(--text-2);padding:10px 10px 4px;letter-spacing:.05em}
+.rs-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;border:0;border-left:3px solid transparent;background:none;padding:8px 10px;text-align:left;cursor:pointer;border-radius:4px}
+.rs-item small{color:var(--text-2);font-size:.8rem;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rs-item:hover{background:var(--surface-2)}
+.rs-item.on{background:var(--accent-soft);border-left-color:var(--accent)}
+fieldset.rules-fs.panel{margin:0;padding:14px 18px;min-width:0}
+.rs-sec{display:none}
+.rs-sec.on{display:block}
+.rs-sec>h2:first-child{margin-top:0}
+/* 顏色只留三種意義：紅＝要處理、綠＝完成、深藍＝可以點；其他灰黑 */
+h2.grp{border-left-color:var(--line)}
+.pending-page .pending-unread,td.pending-unread{color:var(--bad)}
+:root[data-theme="light"]{--warn:var(--bad);--warn-bg:#f9eded}
+:root[data-theme="dark"]{--warn:var(--bad);--warn-bg:#3a1d1f}
+.chg.up,.chg.down{color:var(--text-2)}
+@media screen and (max-width:1100px){.rs{grid-template-columns:1fr}.rs-nav{position:static;max-height:none}}
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol><symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18.5 14.8c2 .7 3.5 2.4 3.5 5.2"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M8 17v-5"/><path d="M13 17V8"/><path d="M18 17v-8"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 3v5h7V3"/><path d="M7 21v-7h10v7"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.5v.7"/><path d="M12 17h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 21h16"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol><symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.3 1 2.2h5.2c0-.9.4-1.7 1-2.2A6 6 0 0 0 12 3z"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol><symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18.5 14.8c2 .7 3.5 2.4 3.5 5.2"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M8 17v-5"/><path d="M13 17V8"/><path d="M18 17v-8"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 3v5h7V3"/><path d="M7 21v-7h10v7"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.5v.7"/><path d="M12 17h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 21h16"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol><symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.3 1 2.2h5.2c0-.9.4-1.7 1-2.2A6 6 0 0 0 12 3z"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol><symbol id="i-auto" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol></svg>
 <div class="app">
 <aside id="sidebar" aria-label="導覽">
-  <div class="sb-brand"><b class="lbl">PT 兼職薪資核算</b><span class="ver lbl">第11版</span></div>
+  <div class="sb-brand"><b class="lbl">PT 兼職薪資核算</b><span class="ver lbl">第12版</span></div>
   <nav id="nav" aria-label="功能">
     <div class="sb-group lbl">每月作業</div>
       <button data-tab="home" title="總覽"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg><span class="lbl">總覽</span></button>
@@ -797,11 +816,10 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
       <button data-tab="boss" title="人力成本"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span class="lbl">人力成本</span></button>
     <div class="sb-group lbl">設定</div>
       <button data-tab="rules" title="規則設定"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg><span class="lbl">規則設定</span></button>
-      <button data-tab="hol" title="國定假日"><svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg><span class="lbl">國定假日</span></button>
       <button data-tab="log" title="變更紀錄"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg><span class="lbl">變更紀錄</span></button>
       <button data-tab="help" title="使用說明"><svg class="ico" aria-hidden="true"><use href="#i-help"/></svg><span class="lbl">使用說明</span></button>
   </nav>
-  <div class="sb-foot"><p class="muted small lbl"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> 資料只在本機瀏覽器計算，不上傳</p><button type="button" id="sbToggle" class="side-link" title="收合／展開側欄"><span class="sb-arrow">«</span><span class="lbl"> 收合側欄</span></button></div>
+  <div class="sb-foot"><p class="muted small lbl"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> 資料只在本機計算</p><button type="button" id="sbToggle" class="side-link" title="收合／展開側欄"><span class="sb-arrow">«</span><span class="lbl"> 收合側欄</span></button></div>
 </aside>
 <div class="app-main">
   <header class="topbar">
@@ -810,6 +828,7 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
     <span class="tb-gap"></span>
     <button type="button" id="importBtn" class="btn ghost sm"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg> 匯入 Excel</button>
     <button type="button" id="exportBtn" class="btn ghost sm" hidden><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> 下載完整報表</button>
+    <button type="button" id="themeBtn" class="btn ghost sm" title="切換深色／淺色"></button>
     <label class="chk tb-names"><input type="checkbox" id="nameToggle"> 顯示完整姓名</label>
     <span id="fileChip" class="chip off"></span>
     <input type="file" id="hiddenFile" multiple accept=".xlsx,.xls,.xlsm,.csv" hidden>
