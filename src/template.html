@@ -664,6 +664,21 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
 /* 小螢幕：側欄自動變窄條（不另外設計手機版） */
 @media screen and (max-width:900px){.app{grid-template-columns:56px minmax(0,1fr)}#sidebar .lbl,#sidebar .sb-foot p{display:none}#sidebar nav#nav button{justify-content:center;padding:10px 0}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media print{#sidebar,.topbar,.page-head,.subtabs{display:none!important}.app{display:block}}
+/* ==== 薪資明細：左右兩欄 ==== */
+.md{display:grid;grid-template-columns:330px minmax(0,1fr);gap:12px;align-items:start}
+.md-list{position:sticky;top:58px;max-height:calc(100vh - 76px);display:flex;flex-direction:column;padding:10px;margin:0}
+.md-list .toolbar.compact{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
+.md-list .toolbar.compact input{grid-column:1/-1;min-width:0}
+.ms-list{overflow:auto;flex:1;border-top:1px solid var(--line)}
+.ms-item{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:0;border-bottom:1px solid var(--line);background:none;padding:7px 8px;text-align:left;cursor:pointer;font-size:.92rem}
+.ms-item:hover{background:var(--surface-2)}
+.ms-item.on{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+.ms-item .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.ms-foot{margin:6px 0 0}
+.md-detail{margin:0;min-width:0}
+.md-tools{justify-content:flex-end;margin:0 0 8px}
+.flush-wrap>.card:first-child,.flush-wrap>section:first-child{border-top-left-radius:0}
+@media screen and (max-width:1100px){.md{grid-template-columns:1fr}.md-list{position:static;max-height:360px}}
 </style>
 </head>
 <body>
@@ -678,7 +693,6 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
       <button data-tab="pending" title="② 待處理"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg><span class="lbl">② 待處理</span><span class="badge" id="navPend" hidden></span></button>
       <button data-tab="pay" title="③ 薪資明細"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span class="lbl">③ 薪資明細</span></button>
       <button data-tab="boss" title="④ 人力成本"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span class="lbl">④ 人力成本</span></button>
-      <button data-tab="daily" title="每日查詢"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg><span class="lbl">每日查詢</span></button>
     <div class="sb-group lbl">設定</div>
       <button data-tab="rules" title="規則設定"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg><span class="lbl">規則設定</span></button>
       <button data-tab="hol" title="國定假日"><svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg><span class="lbl">國定假日</span></button>

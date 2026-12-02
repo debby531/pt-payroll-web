@@ -706,6 +706,7 @@
   }
 
   function render() {
+    if (UI.tab === 'daily') { UI.tab = 'pay'; UI.payTab = 'daily'; }
     var has = R && R.days.length;
     $$('#nav button').forEach(function (b) {
       b.classList.toggle('on', b.dataset.tab === UI.tab && !(b.dataset.tab === 'rules' && UI.holNav));
@@ -1079,21 +1080,52 @@
     return '<th class="sortable' + (cls ? ' ' + cls : '') + (on ? ' on' : '') + '" data-sort="' + key + '" tabindex="0" title="點一下排序">' + label + arrow + '</th>';
   }
   function viewPay() {
-    if (UI.payView === 'person') return card('', '<div class="toolbar">' + payViewToggle() + '</div>', 'slim') + viewPerson();
-    return viewPayList();
+    var all = UI.month === '全部', list = filteredPeople(), tab = UI.payTab || 'person', net = 0;
+    list.forEach(function (p) { var ex = extrasFor(p.eid, p.month); net += p.t.total + ex.add - ex.ded; });
+    var tools = (all ? '' : '<button class="btn" id="printAll">' + ico('download') + ' 列印這 ' + list.length + ' 人的薪資單</button>') + '<button class="btn ghost" id="payExport">匯出這份名單</button>' +
+      (all ? '' : (CLOSED[UI.month] ? '<button class="btn ghost" id="reopenMonth">解除關帳</button>' : '<button class="btn ghost" id="closeMonth">' + ico('lock') + ' 這個月薪資已發放，關帳</button>')) +
+      tip('「列印這 N 人的薪資單」與「匯出這份名單」都只處理目前篩選的人。關帳後再補登或修正，會另外列出補發／扣回差額。');
+    var h = pageHead('薪資明細　' + (all ? '全部月份' : monthLabel(UI.month)) + (CLOSED[UI.month] ? ' <span class="tag good">已關帳</span>' : ''), list.length + ' 人・實發合計 ' + money(net) + ' 元', tools);
+    if (!all) h += closedCard(UI.month);
+    var tabs = [['person', '個人明細'], ['list', '名單總表'], ['daily', '每日明細']].concat(all ? [] : [['extras', '其他加扣項']]);
+    if (!tabs.some(function (x) { return x[0] === tab; })) tab = 'person';
+    h += '<div class="subtabs">' + tabs.map(function (x) { return '<button data-paytab="' + x[0] + '" class="' + (x[0] === tab ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>';
+    if (tab === 'list') return h + payTable();
+    if (tab === 'daily') return h + '<div class="flush-wrap">' + viewDaily() + '</div>';
+    if (tab === 'extras') return h + '<div class="flush-wrap">' + extrasListCard() + '</div>';
+    return h + payMasterDetail(list);
+  }
+  // 個人明細：左邊名單、右邊這個人的薪資明細（↑ ↓ 換人）
+  function payMasterDetail(list) {
+    var all = UI.month === '全部';
+    if (!list.length) return panel(payFilters(true) + '<p class="muted">沒有符合條件的同仁。</p>', 'flush-top');
+    var sel = list.filter(function (x) { return x.eid === UI.personEid; })[0] || list[0]; UI.personEid = sel.eid;
+    var left = '<div class="md-list panel flush-top">' + payFilters(true) + '<div class="ms-list" id="msList">' + list.map(function (p) {
+      var ex = extrasFor(p.eid, p.month);
+      return '<button type="button" class="ms-item' + (p === sel ? ' on' : '') + '" data-pick="' + esc(p.eid) + '"><span class="ms-name"><b>' + esc(p.eid) + '</b> ' + esc(mask(p.name)) + (p.t.holdDays ? ' <span class="tag warn">待處理</span>' : '') + '</span><span class="num">' + money(p.t.total + ex.add - ex.ded) + '</span></button>';
+    }).join('') + '</div><p class="muted small ms-foot">↑ ↓ 換人</p></div>';
+    return '<div class="md">' + left + '<div class="md-detail panel">' + (all ? personAllHTML(sel.eid) : personDetailHTML(sel)) + '</div></div>';
+  }
+  function personDetailHTML(p) {
+    // 薪資單本身已有應發、扣項、實發與每日明細，這裡不再重複放合計卡
+    return '<div class="row md-tools"><button class="btn ghost sm" data-pp="simple">列印簡易版</button><button class="btn ghost sm" data-pp="detail">列印詳細版</button><button class="btn ghost sm" data-pp="modal">＋ 加扣項</button></div>' + slipHTML(p);
+  }
+  function personAllHTML(eid) {
+    var ms = R.people.filter(function (x) { return x.eid === eid; });
+    return '<h2 style="margin-top:0">' + esc(mask(ms[0].name)) + '　<small class="muted">' + esc(eid) + '・' + esc(ms[0].home) + '專案・各月份合計</small></h2>' +
+      '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>月份</th><th class="num">計薪天數</th><th class="num">正常工時</th><th class="num">加班</th><th class="num">薪資</th><th class="num">津貼</th><th class="num">加班費</th><th class="num">小計</th><th>待處理</th><th></th></tr></thead><tbody>' +
+      ms.map(function (p) { var t = p.t; return '<tr>' + td('月份', monthLabel(p.month), 'nowrap') + td('計薪天數', t.paidDays, 'num') + td('正常工時', hm(t.normalMin), 'num') + td('加班', hm(t.otMin), 'num') + td('薪資', money(t.wage), 'num') + td('津貼', money(t.allowance), 'num') + td('加班費', money(t.otPay), 'num') + td('小計', money(t.total), 'num strong') + td('待處理', t.holdDays ? '<span class="tag warn">' + t.holdDays + ' 天</span>' : '—') + td('', '<button class="btn ghost sm" data-month="' + p.month + '">看這個月</button>') + '</tr>'; }).join('') +
+      '</tbody></table></div>';
   }
   // 欄位：xcol＝勾「顯示更多欄位」才出現；mx＝手機版不顯示（手機只看員編、姓名、實發，點進去看薪資單）
-  function viewPayList() {
-    var rc = rateKeys(), list = filteredPeople(), all = UI.month === '全部';
-    var h = '<section class="card"><div class="head-row"><h1>' + (all ? '全部月份合計' : monthLabel(UI.month)) + '　薪資明細' + (CLOSED[UI.month] ? ' <span class="tag good">已關帳</span>' : '') + '</h1>' + payViewToggle() + '</div>' +
-      '<div class="toolbar"><label>專案 <select data-filtersel="proj">' + ['全部'].concat(projList()).map(function (p) { return '<option value="' + p + '"' + (UI.proj === p ? ' selected' : '') + '>' + (p === '全部' ? '全部專案' : p + '專案') + '</option>'; }).join('') + '</select></label>' +
-      '<label>只看 <select data-filtersel="filter">' + [['all', '全部人員'], ['hold', '有待處理'], ['ot', '有加班'], ['late', '有遲到']].map(function (x) { return '<option value="' + x[0] + '"' + (UI.filter === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
-      '<input type="search" id="q" placeholder="搜尋員編或姓名" value="' + esc(UI.q) + '" aria-label="搜尋員編或姓名"></div>' +
-      '<div class="row">' + (all ? '' : '<button class="btn" id="printAll">列印這 ' + list.length + ' 人的薪資單</button>') + '<button class="btn ghost" id="payExport">匯出這份名單</button>' +
-      (all ? '' : (CLOSED[UI.month] ? '<button class="btn ghost" id="reopenMonth">解除關帳</button>' : '<button class="btn ghost" id="closeMonth">' + ico('lock') + ' 這個月薪資已發放，關帳</button>')) +
-      '<label class="chk"><input type="checkbox" id="showX"' + (UI.showX ? ' checked' : '') + '> 顯示更多欄位</label>' +
-      tip('點任一列可看薪資單、新增獎金或扣款。時數以「小時:分鐘」表示（8:30 是 8 小時 30 分）。點欄位名稱可以排序。「匯出這份名單」只匯出目前篩選的人與全部欄位。關帳後再補登或修正，會另外列出補發／扣回差額。') + '</div>';
-    if (!all) h += closedCard(UI.month).replace(/^<section class="card[^"]*">/, '<div class="sub">').replace(/<\/section>$/, '</div>');
+  // 篩選列：專案、只看、搜尋（個人明細與名單總表共用）
+  function payFilters(compact) {
+    return '<div class="toolbar' + (compact ? ' compact' : '') + '"><select data-filtersel="proj" aria-label="專案">' + ['全部'].concat(projList()).map(function (p) { return '<option value="' + p + '"' + (UI.proj === p ? ' selected' : '') + '>' + (p === '全部' ? '全部專案' : p + '專案') + '</option>'; }).join('') + '</select>' +
+      '<select data-filtersel="filter" aria-label="只看">' + [['all', '全部人員'], ['hold', '有待處理'], ['ot', '有加班'], ['late', '有遲到']].map(function (x) { return '<option value="' + x[0] + '"' + (UI.filter === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
+      '<input type="search" id="q" placeholder="搜尋員編或姓名" value="' + esc(UI.q) + '" aria-label="搜尋員編或姓名"></div>';
+  }
+  function payTable() {
+    var rc = rateKeys(), list = filteredPeople();
     var T = { paidDays: 0, holdDays: 0, wage: 0, allowance: 0, otPay: 0, total: 0, otMin: 0, lateMin: 0, restMin: 0, holidayMin: 0, supportMin: 0, normalMin: 0, rate: {}, add: 0, ded: 0 };
     list.forEach(function (p) { var t = p.t, ex = extrasFor(p.eid, p.month); T.add += ex.add; T.ded += ex.ded; ['paidDays', 'holdDays', 'wage', 'allowance', 'otPay', 'total', 'otMin', 'lateMin', 'restMin', 'holidayMin', 'supportMin', 'normalMin'].forEach(function (k) { T[k] += t[k]; }); rc.forEach(function (r) { T.rate[r] = (T.rate[r] || 0) + (t.rateMin[r] || 0); }); });
     var body = '<div class="tbl-wrap sticky2 tall' + (UI.showX ? '' : ' hide-x') + '"><table class="pay rtable"><thead><tr>' + th('員編', 'eid') + th('姓名', 'name') + th('專案', 'home', 'mx') + th('計薪<br>天數', 'days', 'num xcol') +
@@ -1109,9 +1141,7 @@
     });
     body += '</tbody><tfoot><tr>' + td('', '合計（' + list.length + ' 人）', 'nowrap') + '<td class="m-hide">' + (T.holdDays ? '<span class="tag warn">待處理 ' + T.holdDays + ' 天</span>' : '') + '</td><td class="m-hide mx"></td>' + td('計薪天數', T.paidDays, 'num xcol') + rc.map(function (r) { return td('平日 ' + r, hm(T.rate[r] || 0), 'num xcol'); }).join('') +
       td('國定假日', hm(T.holidayMin), 'num xcol') + td('支援他專案', hm(T.supportMin), 'num xcol') + td('正常工時', hm(T.normalMin), 'num mx') + td('加班', hm(T.otMin), 'num xcol') + td('遲到扣', T.lateMin + '分', 'num xcol') + td('休息扣', hm(T.restMin), 'num xcol') + td('薪資', money(T.wage), 'num mx') + td('津貼', money(T.allowance), 'num mx') + td('加班費', money(T.otPay), 'num mx') + td('小計', money(T.total), 'num xcol') + td('其他加項', money(T.add), 'num xcol') + td('扣項', money(T.ded), 'num xcol') + td('實發', money(T.total + T.add - T.ded), 'num strong') + '</tr></tfoot></table></div>';
-    h += body + '</section>';
-    if (!all) h += extrasListCard();
-    return h;
+    return panel(payFilters() + '<p class="row" style="margin:8px 0"><label class="chk"><input type="checkbox" id="showX"' + (UI.showX ? ' checked' : '') + '> 顯示更多欄位</label>' + tip('點任一列看那位同仁的個人明細。時數以「小時:分鐘」表示（8:30 是 8 小時 30 分）。點欄位名稱可以排序。') + '</p>' + body, 'flush-top');
   }
   /* 匯出目前篩選結果（全部欄位，含完整姓名） */
   function exportRows(fname, sheet, rows) {
@@ -1430,7 +1460,7 @@
     UI.dList = list;
     var per = window.innerWidth <= 640 ? 30 : 100, pages = Math.max(1, Math.ceil(list.length / per)), pg = Math.min(UI.dPage || 0, pages - 1);
     var sum = { w: 0, a: 0, o: 0 }; list.forEach(function (d) { if (d.status === 'ok') { sum.w += d.wage; sum.a += d.allowance; sum.o += d.otPay; } });
-    var h = card('', '<div class="head-row"><h1>每日查詢 ' + tip('所有人、所有天的計算結果，一張表查詢。點任一列可以開啟那個人當月的薪資單。「匯出這份清單」只匯出目前篩選的天數與全部欄位。') + '</h1></div>' +
+    var h = card('', 
       '<div class="toolbar"><label>成本歸屬專案 <select data-filtersel="dProj"><option value="">全部</option>' + costProjList().map(function (p) { return '<option' + (dp === p ? ' selected' : '') + ' value="' + p + '">' + p + '專案</option>'; }).join('') + '</select></label>' +
       '<label>狀態 <select data-filtersel="dSt">' + [['', '全部'], ['ok', '已計薪'], ['hold', '待處理（暫不計薪）'], ['info', '參考（有打卡沒排班）'], ['ot', '有加班'], ['late', '有遲到'], ['hol', '國定假日']].map(function (x) { return '<option value="' + x[0] + '"' + (st === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
       '<input type="search" id="dq" data-search="dQ" placeholder="搜尋員編或姓名" value="' + esc(UI.dQ || '') + '"></div>' +
@@ -1878,7 +1908,7 @@
       '<h2>主管摘要</h2><p>本月總額、和上月比較、各專案排名，以及「為什麼變多或變少」（工時、國定假日加給、津貼、加班費各影響多少）。月報不含個人姓名與薪資。</p>' +
       '<h2>手動輸入資料</h2><p>「匯入資料」分頁可下載空白範本。班表每格填「1800」換行「2400」（Alt+Enter 換行），或「18:00-24:00」；休假填「休」；例外在下一行寫「支援E專案」或「用餐0.5小時」。</p>' +
       '<h2>個資與安全</h2><ul><li>這個網頁不會連線到網路，所有計算都在您的電腦上完成。</li><li>關閉或重新整理頁面後，匯入的資料就會清除；只會記住「規則設定」（不含個資）。</li><li>清單預設只顯示部分姓名（如 陳○安），需要時勾選右上角「顯示完整姓名」。</li></ul>' +
-      '<h2>快捷鍵與搜尋</h2><ul><li>上方搜尋框輸入員編或姓名，按 Enter 直接打開那位同仁的薪資單；按 <b>/</b> 可以直接跳到搜尋框。</li><li><b>←</b> <b>→</b>：換上一個／下一個月份；薪資單開著時，換上一位／下一位同仁。</li><li><b>Esc</b>：關閉視窗。</li></ul>' +
+      '<h2>快捷鍵與搜尋</h2><ul><li>上方搜尋框輸入員編或姓名，按 Enter 直接打開那位同仁的薪資單；按 <b>/</b> 可以直接跳到搜尋框。</li><li><b>←</b> <b>→</b>：換上一個／下一個月份；薪資單開著時，換上一位／下一位同仁。</li><li><b>↑</b> <b>↓</b>：在「薪資明細 → 個人明細」換上一位／下一位。</li><li><b>Esc</b>：關閉視窗。</li></ul>' +
       '<h2>常見問題</h2><dl><dt>為什麼某人某天沒算錢？</dt><dd>請看待處理清單或個人薪資單，那天會寫原因（例如缺下班卡）。</dd><dt>遲到幾秒會扣嗎？</dt><dd>不會，秒數不算，滿 1 分鐘才扣。</dd><dt>畫面上方出現黃色提醒？</dt><dd>代表有人改過規則設定，請確認是否正確，或按「恢復預設值」。</dd></dl></section>';
   }
 
@@ -1901,6 +1931,9 @@
       b.onclick = f; b.onkeydown = function (e) { if (e.key === 'Enter') f(); };
     });
     var bb = $('#bundleBtn'); if (bb) bb.onclick = bundleDialog;
+    document.querySelectorAll('[data-paytab]').forEach(function (b) { b.onclick = function () { UI.payTab = b.dataset.paytab; UI.dPage = 0; render(); }; });
+    document.querySelectorAll('[data-pick]').forEach(function (b) { b.onclick = function () { UI.personEid = b.dataset.pick; render(); }; });
+    var msl = $('#msList'); if (msl) { msl.scrollTop = UI.msScroll || 0; var on = msl.querySelector('.on'); if (on && (on.offsetTop < msl.scrollTop || on.offsetTop > msl.scrollTop + msl.clientHeight - 30)) on.scrollIntoView({ block: 'nearest' }); msl.onscroll = function () { UI.msScroll = msl.scrollTop; }; }
     var pf = $('#pickFiles'); if (pf) pf.onclick = function () { $('#hiddenFile').click(); };
     document.querySelectorAll('[data-ptab]').forEach(function (b) { b.onclick = function () { UI.pendTab = b.dataset.ptab; render(); }; });
     document.querySelectorAll('[data-notifyall]').forEach(function (c) { c.onclick = function (e) { e.stopPropagation(); c.closest('table').querySelectorAll('[data-notify]').forEach(function (x) { if (c.checked) UI.notified[x.dataset.notify] = 1; else delete UI.notified[x.dataset.notify]; }); markDirty(); render(); }; });
@@ -1909,7 +1942,7 @@
     var pe = $('#payExport'); if (pe) pe.onclick = exportPayList;
     var de = $('#dExport'); if (de) de.onclick = exportDailyList;
     var q = $('#q'); if (q) q.oninput = function () { UI.q = q.value; var pos = q.selectionStart; render(); var n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
-    $$('[data-person]').forEach(function (r) { r.onclick = function () { personModal(r.dataset.person); }; r.onkeydown = function (e) { if (e.key === 'Enter') personModal(r.dataset.person); }; });
+    $$('[data-person]').forEach(function (r) { r.onclick = function () { if (UI.tab === 'pay') { UI.payTab = 'person'; UI.personEid = r.dataset.person; render(); return; } personModal(r.dataset.person); }; r.onkeydown = function (e) { if (e.key === 'Enter') personModal(r.dataset.person); }; });
     $$('[data-export]').forEach(function (b) { b.onclick = exportConfirm; });
     $$('[data-notify]').forEach(function (c) { c.onclick = function (e) { e.stopPropagation(); if (c.checked) UI.notified[c.dataset.notify] = 1; else delete UI.notified[c.dataset.notify]; markDirty(); render(); }; });
     $$('[data-pnotice]').forEach(function (b) { b.onclick = function () {
@@ -2103,6 +2136,11 @@
       if (typing || !(R && R.days.length)) return;
       var md = $('#modal'), open = !md.hidden;
       if (e.key === '/' && !open) { var gi = $('#gsearch input'); if (gi) { e.preventDefault(); gi.focus(); } return; }
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !open && UI.tab === 'pay' && (UI.payTab || 'person') === 'person') {
+        var pl = filteredPeople(), pi = pl.map(function (x) { return x.eid; }).indexOf(UI.personEid), pj = pi + (e.key === 'ArrowUp' ? -1 : 1);
+        if (pj >= 0 && pj < pl.length) { e.preventDefault(); UI.personEid = pl[pj].eid; render(); }
+        return;
+      }
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       if (open) { if (md.classList.contains('drawer')) { var nb = $(e.key === 'ArrowLeft' ? '#prevP' : '#nextP'); if (nb && !nb.disabled) { e.preventDefault(); nb.click(); } } return; }
       var ms = monthsList(), i = ms.indexOf(UI.month); if (i < 0) return;
