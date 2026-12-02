@@ -20,3 +20,32 @@ test('7–9 月：人力成本 3,272,203 元、55 人、待補登 12 筆', async
   await expect(kpi.filter({ hasText: '待補登' })).toContainText('12 筆');
   expect(errors).toEqual([]);
 });
+
+test('待處理開啟薪資單時，抽屜內捲動並保留關閉按鈕', async ({ page }) => {
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  const dir = path.resolve(__dirname, '../testdata');
+  const files = fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f));
+  await page.locator('#hiddenFile').setInputFiles(files);
+  await page.locator('#nav [data-tab=pending]').click();
+
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.locator('.pend tbody tr').first().focus();
+    await page.keyboard.press('Enter');
+
+    const drawer = page.locator('#modal.drawer #modalBody');
+    await expect(drawer.locator('.focusday')).toBeInViewport();
+    await expect(drawer.locator('.focusday + tr details')).toHaveJSProperty('open', true);
+    await expect(drawer.getByRole('button', { name: '關閉' })).toBeInViewport();
+    expect(await drawer.evaluate(panel => ({
+      top: panel.getBoundingClientRect().top,
+      height: panel.clientHeight,
+      scrolled: panel.scrollTop > 0,
+      overlayScroll: panel.parentElement.scrollTop,
+    }))).toEqual({ top: 0, height: 840, scrolled: true, overlayScroll: 0 });
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#modal')).toBeHidden();
+    await expect(page.locator('.pend tbody tr').first()).toBeFocused();
+  }
+});

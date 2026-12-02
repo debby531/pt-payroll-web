@@ -767,11 +767,10 @@
     var has = R && R.days.length;
     var h = '';
     if (!has) {
-      if (!FILE.key) h += dataFileCard();
-      h += '<section class="card hero"><h1>兼職人員薪資核算</h1><p class="lead">匯入原本的班表和打卡紀錄 Excel，系統自動算出每人每天的工時、薪資、津貼、加班費，以及各專案人力成本。<b>原始檔案不需要先修改。</b></p>' + dropZone(true) +
-        '<ol class="steps"><li><b>匯入</b>班表與打卡紀錄</li><li>看<b>待處理清單</b>（缺卡、早退…）</li><li>看<b>薪資明細</b>、列印<b>薪資單</b>，給主管<b>月報</b></li></ol>' +
-        '<p class="safe">' + ico('lock') + ' 資料只在這台電腦的瀏覽器裡計算，不會上傳到任何地方。沒有使用薪資資料檔時，關閉或重新整理頁面後資料就會清除。</p>' +
-        '<p class="muted">需要手動輸入資料？請到「匯入資料」下載空白範本。</p></section>';
+      h = '<section class="home-start"><h1>總覽</h1><p class="lead">匯入班表與打卡紀錄，即可核對薪資及各專案人力成本。原始 Excel 不需修改。</p>' +
+        dropZone(true) + '<p class="muted small">沒有匯入檔案？可到<button class="link" data-goto="import">匯入資料</button>下載空白範本。</p></section>';
+      h += dataFileCard();
+      h += '<p class="home-privacy muted small">' + ico('lock') + ' 資料只在本機瀏覽器計算。未存成薪資資料檔時，關閉或重新整理頁面會清除資料。</p>';
       return h;
     }
     var ms = monthsList(), total = 0, byM = monthTotals();
@@ -1244,11 +1243,21 @@
     // 上一位／下一位：看的就是上方選的月份時沿用名單篩選；從別的月份點進來時，用那個月份的全部人員（不改動上方共用月份）
     var list = month === UI.month ? personList() : R.people.filter(function (x) { return x.month === month; }).sort(function (a, b) { return a.eid < b.eid ? -1 : 1; });
     var i = list.findIndex(function (x) { return x.eid === eid; });
-    var scroll = $('#modal').hidden ? 0 : $('#modal').scrollTop;
-    openModal(slipHTML(p, { prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : null }));
-    $('#modal').classList.add('drawer'); // 右側滑出，背後名單保留位置；← → 換上一位／下一位
-    if (personModal._keep) { $('#modal').scrollTop = scroll; personModal._keep = false; }
-    if (focusDate) { var fr = document.querySelector('#modal tr[data-date="' + focusDate + '"]'); if (fr) { fr.classList.add('focusday'); var nx = fr.nextElementSibling, dt = nx && nx.querySelector('details'); if (dt) dt.open = true; fr.scrollIntoView({ block: 'center' }); } }
+    var scroll = $('#modalBody').scrollTop;
+    openModal(slipHTML(p, { prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : null }), 'drawer');
+    if (personModal._keep) { $('#modalBody').scrollTop = scroll; personModal._keep = false; }
+    if (focusDate) {
+      var body = $('#modalBody'), row = body.querySelector('tr[data-date="' + focusDate + '"]');
+      if (row) {
+        row.classList.add('focusday');
+        var details = row.nextElementSibling?.querySelector('details');
+        if (details) details.open = true;
+        var headerHeight = body.querySelector('.slip-head').offsetHeight;
+        var rowTop = row.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+        var visibleHeight = body.clientHeight - headerHeight;
+        body.scrollTop = rowTop - headerHeight - Math.max(12, visibleHeight / 3);
+      }
+    }
     $('#printSlip').onclick = function () { PROG[month] = PROG[month] || {}; PROG[month].slips = Date.now(); markDirty(); printHTML(slipHTML(p)); };
     $('#printSimple').onclick = function () { PROG[month] = PROG[month] || {}; PROG[month].slips = Date.now(); markDirty(); printHTML(simpleSlipHTML(p)); };
     $('#closeModal').onclick = function () { closeModal(); render(); };
@@ -2093,8 +2102,31 @@
     $('#mwAdd').onclick = function () { S.minWage.push({ from: '', hourly: '', note: '' }); saveSettings(); render(); };
     $('#resetRules').onclick = function () { confirmBox('恢復預設值？', '所有規則（包含公司新增的時段、備註規則、支援專案）會回到依逐字稿設定的預設值。', '恢復', function () { S = JSON.parse(JSON.stringify(PT.DEFAULTS)); try { localStorage.removeItem('pt-rule-settings'); } catch (e) { /* 忽略 */ } commit('規則恢復預設值'); render(); toast('已恢復預設值'); }); };
   }
-  function openModal(html) { var m = $('#modal'); m.classList.remove('drawer'); $('#modalBody').innerHTML = html; m.hidden = false; document.body.classList.add('modal-open'); $('#modalBody').scrollTop = 0; m.scrollTop = 0; $('#modalBody').focus(); }
-  function closeModal() { $('#modal').hidden = true; document.body.classList.remove('modal-open'); }
+  var modalTrigger;
+  function openModal(html, mode) {
+    var modal = $('#modal'), body = $('#modalBody');
+    if (modal.hidden) modalTrigger = document.activeElement;
+    modal.classList.toggle('drawer', mode === 'drawer');
+    body.innerHTML = html;
+    var heading = body.querySelector('h1,h2,h3');
+    if (heading) {
+      heading.id = heading.id || 'modalTitle';
+      modal.setAttribute('aria-labelledby', heading.id);
+    } else modal.removeAttribute('aria-labelledby');
+    modal.hidden = false;
+    $('.app').inert = true;
+    document.body.classList.add('modal-open');
+    body.scrollTop = 0;
+    modal.scrollTop = 0;
+    body.focus({ preventScroll: true });
+  }
+  function closeModal() {
+    $('#modal').hidden = true;
+    $('.app').inert = false;
+    document.body.classList.remove('modal-open');
+    if (modalTrigger?.isConnected) modalTrigger.focus({ preventScroll: true });
+    modalTrigger = null;
+  }
   function confirmBox(title, msg, okText, fn) {
     openModal('<div class="confirm"><h2>' + esc(title) + '</h2><p>' + msg + '</p><div class="row"><button class="btn" id="cOk">' + esc(okText) + '</button><button class="btn ghost" id="cNo">取消</button></div></div>');
     $('#cOk').onclick = function () { var r = document.querySelector('#modal input[name=ver]:checked'); var v = r ? r.value : null; closeModal(); fn(v); };
