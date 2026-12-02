@@ -888,49 +888,61 @@
 
   /* ---------- 待處理 ---------- */
   function viewPending() {
-    var list = pending();
-    list = list.filter(inMonth);
+    var allPending = pending();
+    var list = allPending.filter(function (d) { return inMonth(d) && matchesPendingFilters(d); });
     var pq = (UI.pendQ || '').trim();
-    if (pq) list = list.filter(function (d) { return d.eid.toUpperCase().indexOf(pq.toUpperCase()) >= 0 || (d.name || '').indexOf(pq) >= 0 || (d.home + '專案').indexOf(pq) >= 0; });
+    var projects = [...new Set(allPending.map(function (d) { return d.home; }))].sort();
     var groups = [
       { st: ['missing'], title: '缺卡・待補登', desc: '補登前這天不計薪資、津貼、加班，也不算入當月工時與人力成本。' },
       { st: ['early'], title: '早退・待確認', desc: '逐字稿沒有早退規則，比照缺卡先不計薪。' },
       { st: ['badcell', 'rule', 'badpunch', 'dup'], title: '資料需確認', desc: '班表或打卡內容系統無法判斷，這天先不計薪。' },
       { st: ['nosched'], title: '參考：有打卡但沒排班', desc: '不影響薪資，只提醒您看一下。' }
     ];
-    var miss = list.filter(function (d) { return d.status === 'missing'; });
-    var un = miss.filter(function (d) { return !UI.notified[d.eid + '|' + d.date]; }).length;
-    var pin = miss.length && UI.month !== '全部' ? payInfo(UI.month) : null, other = holdCount('all') - holdCount();
+    var projects = [...new Set(pending().map(function (d) { return d.home; }))].sort();
+    if (UI.pendProject) list = list.filter(function (d) { return d.home === UI.pendProject; });
+    var gs = groups.map(function (g) { return { g: g, items: list.filter(function (d) { return g.st.indexOf(d.status) >= 0; }) }; }).filter(function (x) { return x.items.length; });
+    var cur = gs.filter(function (x) { return x.g.st[0] === UI.pendTab; })[0] || gs[0];
+    var showNotice = cur && cur.g.st[0] === 'missing';
+    var un = UI.pendStatus === 'sent' ? 0 : noticeList().length;
+    var pin = showNotice && UI.month !== '全部' ? payInfo(UI.month) : null, other = holdCount('all') - holdCount();
     var sum = (list.length ? '共 <b>' + list.length + '</b> 筆' : '沒有需要處理的資料') + (other > 0 ? '・其他月份還有 ' + other + ' 筆 <button class="link" data-month="全部">看全部月份</button>' : '');
     var tools = '<input type="search" id="pq" data-search="pendQ" placeholder="搜尋員編、姓名或專案" value="' + esc(UI.pendQ || '') + '" aria-label="搜尋">' +
-      (miss.length ? '<button class="btn" data-sendnotice="' + esc(UI.month) + '"' + (un ? '' : ' disabled') + '>' + ico('mail') + ' 寄出補登通知' + (un ? '（' + un + ' 筆）' : '') + '</button>' +
+      '<select data-filtersel="pendProject" aria-label="專案"><option value="">所有專案</option>' + projects.map(function (project) {
+        return '<option value="' + esc(project) + '"' + (UI.pendProject === project ? ' selected' : '') + '>' + esc(project) + ' 專案</option>';
+      }).join('') + '</select>' +
+      (showNotice ? '<select data-filtersel="pendStatus" aria-label="通知狀態"><option value="">所有通知狀態</option><option value="pending"' + (UI.pendStatus === 'pending' ? ' selected' : '') + '>待通知</option><option value="sent"' + (UI.pendStatus === 'sent' ? ' selected' : '') + '>已通知</option></select>' : '') +
+      (showNotice ? '<button class="btn" data-sendnotice="' + esc(UI.month) + '"' + (un ? '' : ' disabled') + '>' + ico('mail') + ' 查看補登通知' + (un ? '（' + un + ' 筆）' : '') + '</button>' +
         '<button class="btn ghost" id="copyNotice"' + (un ? '' : ' disabled') + '>' + ico('copy') + ' 複製整份名單</button>' : '') +
       '<button class="btn ghost" data-export="1">匯出 Excel</button>' +
-      (miss.length ? (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : '<button class="link small" data-goto="rules">設定發薪日</button>') : '') +
-      tip('以下資料系統<b>沒有修改、也沒有補值</b>，只做標記；處理完成後重新匯入更新後的檔案即可重算。點任一列可看那位同仁的薪資單。「寄出補登通知」：逐位確認內容後用逐則複製或下載清單寄出，寄出後自動標記已通知；「複製整份名單」：把還沒通知的人整理成一段文字；每列「複製通知」只複製那位同仁的訊息。訊息含完整姓名，請注意傳送對象。系統不會自己寄出訊息。');
+      (showNotice ? (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : '<button class="link small" data-goto="rules">設定發薪日</button>') : '') +
+      tip('補登後請重新匯入更新後的檔案。點資料列可核對薪資明細。通知內含完整姓名，請確認收件人。實際傳送後，再回清單標記已通知。');
     var h = pageHead('待處理　' + (UI.month === '全部' ? '全部月份' : monthLabel(UI.month)), sum, tools);
-    var gs = groups.map(function (g) { return { g: g, items: list.filter(function (d) { return g.st.indexOf(d.status) >= 0; }) }; }).filter(function (x) { return x.items.length; });
-    if (!gs.length) return h + panel('<p class="good-box" style="margin:0">✓ 這個範圍沒有需要處理的資料。</p>');
-    var cur = gs.filter(function (x) { return x.g.st[0] === UI.pendTab; })[0] || gs[0];
-    // 次分頁：每一類一個，有資料才出現
-    h += '<div class="subtabs">' + gs.map(function (x) { return '<button data-ptab="' + x.g.st[0] + '" class="' + (x === cur ? 'on' : '') + '">' + x.g.title + ' <span class="count">' + x.items.length + '</span></button>'; }).join('') + '</div>';
+    if (!gs.length) return '<section class="pending-page">' + h + panel('<p class="good-box" style="margin:0">✓ 這個範圍沒有需要處理的資料。</p>') + '</section>';
+    h += '<div class="subtabs pending-tabs">' + gs.map(function (x) { return '<button data-ptab="' + x.g.st[0] + '" class="' + (x === cur ? 'on' : '') + '">' + x.g.title + ' <span class="count">' + x.items.length + '</span></button>'; }).join('') + '</div>';
     var g = cur.g, items = cur.items, isMiss = g.st[0] === 'missing';
+    if (isMiss && UI.pendStatus) items = items.filter(function (d) {
+      return Boolean(UI.notified[d.eid + '|' + d.date]) === (UI.pendStatus === 'sent');
+    });
     var acts = items.map(function (d) { return d.action; }).filter(function (a, i, arr) { return arr.indexOf(a) === i; });
     var oneAct = acts.length === 1 && !items.some(function (d) { return d.unknownNotes && d.unknownNotes.length === 1; });
     var desc = oneAct ? (isMiss ? '' : g.desc + ' ') + '<b>怎麼處理：</b>' + esc(acts[0]) : g.desc;
-    var body = '<p class="muted small" style="margin-top:0">' + desc + (isMiss ? '　已通知 ' + items.filter(function (d) { return UI.notified[d.eid + '|' + d.date]; }).length + '／' + items.length : '') + '</p>';
+    var body = '<p class="muted small" style="margin-top:0">' + desc + '　顯示 ' + items.length + ' 筆' + (isMiss ? ' · 待通知 ' + items.filter(function (d) { return !UI.notified[d.eid + '|' + d.date]; }).length + ' 筆' : '') + '</p>';
     if (g.st[0] === 'badcell') body += '<p class="row"><button class="btn ghost sm" id="copyPM">' + ico('copy') + ' 複製「班表問題」給專案主管</button>' + tip('依專案整理，方便專案主管確認或修正班表。') + '</p>';
-    body += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr>' + (isMiss ? '<th><label class="chk" title="整類全部標記／取消已通知"><input type="checkbox" data-notifyall="1"' + (items.every(function (d) { return UI.notified[d.eid + '|' + d.date]; }) ? ' checked' : '') + ' aria-label="全部已通知"> 已通知</label></th>' : '') + '<th>日期</th><th>員編</th><th>姓名</th><th>專案</th><th>班表</th><th>上班打卡</th><th>下班打卡</th><th>原因</th>' + (oneAct ? '' : '<th>怎麼處理</th>') + (isMiss ? '<th></th>' : '') + '</tr></thead><tbody>' +
+    if (!items.length) return '<section class="pending-page">' + h + panel(body + '<p class="muted">這個範圍沒有符合的資料。</p>', 'flush-top') + '</section>';
+    body += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr><th>日期</th><th>員工</th><th>專案</th><th>班表</th><th>打卡紀錄</th><th>原因</th>' + (oneAct ? '' : '<th>怎麼處理</th>') + (isMiss ? '<th>通知狀態</th><th>操作</th>' : '') + '</tr></thead><tbody>' +
       items.map(function (d) {
         var k = d.eid + '|' + d.date;
-        return '<tr class="click' + (UI.notified[k] ? ' done' : '') + '" data-dday="' + esc(d.eid) + '|' + d.date.slice(0, 7) + '|' + d.date + '" tabindex="0" title="點一下看這位同仁的薪資單">' + (isMiss ? td('已通知', '<input type="checkbox" class="big-chk" data-notify="' + esc(k) + '"' + (UI.notified[k] ? ' checked' : '') + ' aria-label="已通知">') : '') +
-          td('日期', shortDate(d.date) + '（' + d.wk + '）', 'nowrap') + td('員編', esc(d.eid)) + td('姓名', esc(mask(d.name)), 'nowrap') + td('專案', esc(d.home)) + td('班表', '<span title="班表原文：' + esc(String(d.raw == null ? '' : d.raw).replace(/\n/g, ' ')) + '">' + esc(shiftText(d.raw)) + '</span>', 'raw') +
-          td('上班打卡', d.punchIn != null ? PT.secText(d.punchIn) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap') +
-          td('下班打卡', d.punchOut != null ? PT.secText(d.punchOut) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap') +
-          td('原因', esc(d.reason)) + (oneAct ? '' : td('怎麼處理', esc(d.action) + (d.unknownNotes && d.unknownNotes.length === 1 ? '<br><button class="btn ghost sm" data-ign="' + esc(d.unknownNotes[0]) + '">＋新增備註規則</button>' : ''))) +
-          (isMiss ? td('', '<button class="btn ghost sm" data-pnotice="' + esc(d.eid) + '" title="複製這位同仁的補登通知">' + ico('copy') + ' 複製通知</button>', 'nowrap') : '') + '</tr>';
+        var done = Boolean(UI.notified[k]);
+        return '<tr class="click" data-dday="' + esc(d.eid) + '|' + d.date.slice(0, 7) + '|' + d.date + '" tabindex="0" title="點一下看這位同仁的薪資單">' +
+          td('日期', shortDate(d.date) + '（' + d.wk + '）', 'nowrap') +
+          td('員工', '<div><b>' + esc(mask(d.name)) + '</b><small>' + esc(d.eid) + '</small></div>', 'nowrap') + td('專案', esc(d.home)) +
+          td('班表', '<span title="班表原文：' + esc(String(d.raw == null ? '' : d.raw).replace(/\n/g, ' ')) + '">' + esc(shiftText(d.raw)) + '</span>', 'raw') +
+          td('打卡紀錄', '<div>上班 ' + (d.punchIn != null ? PT.secText(d.punchIn) : '—') + '<small>下班 ' + (d.punchOut != null ? PT.secText(d.punchOut) : '—') + '</small></div>', 'nowrap') +
+          td('原因', esc(d.reason), isMiss ? 'pending-reason' : '') + (oneAct ? '' : td('怎麼處理', esc(d.action) + (d.unknownNotes && d.unknownNotes.length === 1 ? '<br><button class="btn ghost sm" data-ign="' + esc(d.unknownNotes[0]) + '">＋新增備註規則</button>' : ''))) +
+          (isMiss ? td('通知狀態', done ? '已通知' : '待通知', done ? 'pending-sent' : 'pending-unread') +
+            td('操作', '<div class="pending-actions"><button class="link" data-pnotice="' + esc(k) + '">查看通知</button><button class="link" data-notify="' + esc(k) + '">' + (done ? '取消標記' : '標記已通知') + '</button></div>') : '') + '</tr>';
       }).join('') + '</tbody></table></div>';
-    return h + panel(body, 'flush-top');
+    return '<section class="pending-page">' + h + panel(body, 'flush-top') + '</section>';
   }
   function pmText() {
     var by = {};
@@ -943,8 +955,13 @@
     return name + ' 您好：系統比對班表與打卡紀錄，發現以下日期打卡不完整，該日薪資暫不計算，請盡快至打卡系統完成補登，謝謝。\n' +
       list.map(function (d) { return '・' + shortDate(d.date) + '（' + d.wk + '）班表 ' + shiftText(d.raw) + '：' + d.missType; }).join('\n');
   }
+  function matchesPendingFilters(d) {
+    var query = (UI.pendQ || '').trim().toUpperCase();
+    return (!UI.pendProject || d.home === UI.pendProject) &&
+      (!query || [d.eid.toUpperCase(), d.name || '', d.home + '專案'].some(function (value) { return value.indexOf(query) >= 0; }));
+  }
   function noticeList() {
-    return pending().filter(function (d) { return d.status === 'missing' && inMonth(d) && !UI.notified[d.eid + '|' + d.date]; });
+    return pending().filter(function (d) { return d.status === 'missing' && inMonth(d) && matchesPendingFilters(d) && !UI.notified[d.eid + '|' + d.date]; });
   }
   /* ---------- 發薪前提醒＋承辦確認後寄出補登通知（逐字稿 17:50） ----------
      系統不連網，不會自己寄出：系統找出要通知的人、寫好訊息、發薪前提醒；
@@ -973,14 +990,14 @@
     var ppl = {}; r.list.forEach(function (d) { ppl[d.eid] = 1; });
     return '<section class="card remind"><div class="row"><b>' + ico('alert') + ' ' + monthLabel(r.month) + '薪資 ' + payDateText(r) + ' 發放</b><span>還有 <b>' + Object.keys(ppl).length + ' 位</b>同仁（' + r.list.length + ' 天）缺卡、尚未通知補登。</span><button class="btn sm" data-sendnotice="' + r.month + '">準備補登通知</button></div></section>';
   }
-  function sendNoticeDialog(m) {
-    var list = unnotifiedMissing(m);
+  function sendNoticeDialog(m, usePendingFilters) {
+    var list = usePendingFilters ? noticeList() : unnotifiedMissing(m);
     if (!list.length) { toast('沒有需要通知的同仁'); return; }
     var by = {}, order = [];
     list.forEach(function (d) { if (!by[d.eid]) { by[d.eid] = []; order.push(d.eid); } by[d.eid].push(d); });
     order.sort();
     var pi = m !== '全部' ? payInfo(m) : null;
-    openModal('<div class="confirm wide"><h2>寄出補登通知前確認</h2>' +
+    openModal('<div class="confirm wide"><h2>確認補登通知</h2>' +
       '<p>' + (m === '全部' ? '全部月份' : monthLabel(m)) + (pi ? '（發薪日 ' + payDateText(pi) + '）' : '') + '：共 <b>' + order.length + ' 位</b>同仁、' + list.length + ' 天缺卡尚未通知。請逐則確認收件人與內容，可以直接修改訊息；不需要寄的請取消勾選。</p>' +
       '<div class="sn-list">' + order.map(function (eid) {
         var l = by[eid];
@@ -991,33 +1008,31 @@
       '<label class="radio"><input type="radio" name="snway" value="xlsx"> <b>下載通知清單（Excel）</b>：員編、姓名、缺卡日期、訊息，可用 Outlook 合併列印一次寄出</label>' +
       '<p class="muted small">訊息含同仁完整姓名，請確認傳送對象。系統不會自己寄出，也不會把資料傳到任何地方。企業回覆聯絡方式後，可再加入「直接開啟 Email」等寄送方式。</p>' +
       '<div class="row"><button class="btn" id="snOk">確認，下一步</button><button class="btn ghost" id="snNo">取消</button></div></div>');
-    var upd = function () { var n = $$('#modal [data-snon]').filter(function (c) { return c.checked; }).length; $('#snOk').textContent = n ? '確認寄出（' + n + ' 人）' : '請至少勾選 1 位'; $('#snOk').disabled = !n; };
+    var upd = function () { var n = $$('#modal [data-snon]').filter(function (c) { return c.checked; }).length; $('#snOk').textContent = n ? '準備通知（' + n + ' 人）' : '請至少勾選 1 位'; $('#snOk').disabled = !n; };
     $$('#modal [data-snon]').forEach(function (c) { c.onchange = upd; }); upd();
     $('#snNo').onclick = closeModal;
     $('#snOk').onclick = function () {
       var picked = $$('#modal [data-snon]').filter(function (c) { return c.checked; }).map(function (c) { var eid = c.dataset.snon; return { eid: eid, days: by[eid], msg: $('#modal [data-snmsg="' + eid + '"]').value }; });
       var way = (document.querySelector('#modal input[name=snway]:checked') || {}).value;
-      var mark = function (p) { p.days.forEach(function (d) { UI.notified[d.eid + '|' + d.date] = 1; }); };
-      var logIt = function (ps, how) { logOnly('寄出補登通知', (m === '全部' ? '全部月份' : monthLabel(m)) + '：' + ps.length + ' 人（' + ps.map(function (p) { return p.eid; }).join('、') + '），方式：' + how); };
+      var logIt = function (ps, how) { logOnly('準備補登通知', (m === '全部' ? '全部月份' : monthLabel(m)) + '：' + ps.length + ' 人（' + ps.map(function (p) { return p.eid; }).join('、') + '），方式：' + how); };
       if (way === 'xlsx') {
         var rows = [['員工編號', '姓名', '專案', '缺卡日期', '缺卡類型', '通知內容']];
         picked.forEach(function (p) { rows.push([p.eid, p.days[0].name, p.days[0].home + '專案', p.days.map(function (d) { return shortDate(d.date); }).join('、'), p.days.map(function (d) { return d.missType; }).join('、'), p.msg]); });
         var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), '補登通知');
         XLSX.writeFile(wb, '補登通知清單_' + (m === '全部' ? '全部月份' : m.replace('-', '')) + '.xlsx');
-        picked.forEach(mark); logIt(picked, '下載通知清單'); markDirty(); closeModal(); render(); toast('已下載通知清單，並標記 ' + picked.length + ' 人為「已通知」');
+        logIt(picked, '下載通知清單'); closeModal(); render(); toast('已下載清單。傳送後請在待處理頁標記已通知。');
         return;
       }
-      // 逐則複製：每複製一則就標記那位同仁已通知
       var sent = {};
-      openModal('<div class="confirm wide"><h2>寄出補登通知</h2><p>依序按「複製」，貼到給該同仁的 LINE、簡訊或 Email 送出。複製後會標記「已通知」。</p><div class="sn-list">' +
+      openModal('<div class="confirm wide"><h2>逐則複製補登通知</h2><p>依序按「複製」，貼到給該同仁的 LINE、簡訊或 Email 送出。傳送後請在待處理頁標記已通知。</p><div class="sn-list">' +
         picked.map(function (p, i) { return '<div class="notice" data-snrow="' + i + '"><div class="notice-top"><b>' + esc(p.eid) + ' ' + esc(mask(p.days[0].name)) + '</b><span class="muted small">' + p.days.length + ' 天</span><span class="tag good" hidden>已複製</span><button class="btn sm" data-sncopy="' + i + '">' + ico('copy') + ' 複製</button></div><pre class="notice-msg">' + esc(p.msg) + '</pre></div>'; }).join('') +
         '</div><p class="muted small" id="snProg">已複製 0／' + picked.length + ' 人</p><div class="row"><button class="btn" id="snDone">完成</button></div></div>');
       $$('#modal [data-sncopy]').forEach(function (b) { b.onclick = function () {
-        var i = +b.dataset.sncopy, p = picked[i]; copyText(p.msg); mark(p); sent[i] = 1; markDirty();
+        var i = +b.dataset.sncopy, p = picked[i]; copyText(p.msg); sent[i] = 1;
         var row = document.querySelector('#modal [data-snrow="' + i + '"]'); row.classList.add('done'); row.querySelector('.tag').hidden = false; b.classList.add('ghost');
         $('#snProg').textContent = '已複製 ' + Object.keys(sent).length + '／' + picked.length + ' 人';
       }; });
-      $('#snDone').onclick = function () { var ps = picked.filter(function (p, i) { return sent[i]; }); if (ps.length) logIt(ps, '逐則複製'); closeModal(); render(); if (ps.length < picked.length) toast('還有 ' + (picked.length - ps.length) + ' 人沒有複製，仍列在待通知'); };
+      $('#snDone').onclick = function () { var ps = picked.filter(function (p, i) { return sent[i]; }); if (ps.length) logIt(ps, '逐則複製'); closeModal(); render(); if (ps.length < picked.length) toast('還有 ' + (picked.length - ps.length) + ' 人的通知尚未複製'); };
     };
   }
 
@@ -1877,7 +1892,7 @@
       '</tbody></table></div><p class="row"><button class="btn ghost" id="mwAdd">＋新增一列</button><a class="btn ghost" href="https://www.mol.gov.tw/" target="_blank" rel="noopener noreferrer">勞動部官網 ↗</a><a class="btn ghost" href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030001" target="_blank" rel="noopener noreferrer">勞動基準法全文 ↗</a></p><p class="muted small">按鈕只會另開官方網頁，本系統不會傳送任何資料。</p>');
     var P = S.payday || {};
     h += fold('發薪日與補登通知', ruleSum(['payday'], P.day > 0 ? '每月 ' + P.day + ' 日發放' + (P.nextMonth ? '上個月' : '當月') + '薪資，發薪前 ' + P.remindDays + ' 天提醒' : '尚未設定（不會提醒）'),
-      '<p class="muted">只用來在發薪前提醒您通知缺卡同仁補登，<b>不影響薪資計算</b>。系統不會自己寄出訊息：按「寄出補登通知」後，由您逐則確認內容再寄出。</p>' +
+      '<p class="muted">只用來在發薪前提醒您通知缺卡同仁補登，<b>不影響薪資計算</b>。系統不會自己寄出訊息：按「查看補登通知」後，由您確認內容並傳送，再回待處理頁標記已通知。</p>' +
       '<h3>發薪日 <span class="tag warn">待企業確認</span></h3><div class="form"><label>每月 <input type="number" id="payDay" min="0" max="31" step="1" value="' + (P.day || 0) + '" style="width:5em"> 日（0＝不設定）</label>' +
       '<label>發放 <select id="payNext"><option value="1"' + (P.nextMonth ? ' selected' : '') + '>上個月的薪資</option><option value="0"' + (P.nextMonth ? '' : ' selected') + '>當月的薪資</option></select></label>' +
       '<label>發薪前 <input type="number" id="payRemind" min="0" max="31" step="1" value="' + (P.remindDays || 0) + '" style="width:5em"> 天開始提醒</label></div>' +
@@ -1928,7 +1943,7 @@
     $$('[data-filter]').forEach(function (b) { b.onclick = function () { UI.filter = b.dataset.filter; render(); }; });
     $$('[data-sort]').forEach(function (b) {
       var f = function () { var k = b.dataset.sort; UI.sort = { key: k, dir: UI.sort.key === k ? -UI.sort.dir : (['eid', 'name', 'home'].indexOf(k) >= 0 ? 1 : -1) }; render(); };
-      b.onclick = f; b.onkeydown = function (e) { if (e.key === 'Enter') f(); };
+      b.onclick = f; b.onkeydown = function (e) { if (e.target === r && e.key === 'Enter') f(); };
     });
     var bb = $('#bundleBtn'); if (bb) bb.onclick = bundleDialog;
     document.querySelectorAll('[data-paytab]').forEach(function (b) { b.onclick = function () { UI.payTab = b.dataset.paytab; UI.dPage = 0; render(); }; });
@@ -1936,7 +1951,6 @@
     var msl = $('#msList'); if (msl) { msl.scrollTop = UI.msScroll || 0; var on = msl.querySelector('.on'); if (on && (on.offsetTop < msl.scrollTop || on.offsetTop > msl.scrollTop + msl.clientHeight - 30)) on.scrollIntoView({ block: 'nearest' }); msl.onscroll = function () { UI.msScroll = msl.scrollTop; }; }
     var pf = $('#pickFiles'); if (pf) pf.onclick = function () { $('#hiddenFile').click(); };
     document.querySelectorAll('[data-ptab]').forEach(function (b) { b.onclick = function () { UI.pendTab = b.dataset.ptab; render(); }; });
-    document.querySelectorAll('[data-notifyall]').forEach(function (c) { c.onclick = function (e) { e.stopPropagation(); c.closest('table').querySelectorAll('[data-notify]').forEach(function (x) { if (c.checked) UI.notified[x.dataset.notify] = 1; else delete UI.notified[x.dataset.notify]; }); markDirty(); render(); }; });
     var sx = $('#showX'); if (sx) sx.onchange = function () { UI.showX = sx.checked; render(); };
     var sxd = $('#showXd'); if (sxd) sxd.onchange = function () { UI.showXd = sxd.checked; render(); };
     var pe = $('#payExport'); if (pe) pe.onclick = exportPayList;
@@ -1944,13 +1958,25 @@
     var q = $('#q'); if (q) q.oninput = function () { UI.q = q.value; var pos = q.selectionStart; render(); var n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
     $$('[data-person]').forEach(function (r) { r.onclick = function () { if (UI.tab === 'pay') { UI.payTab = 'person'; UI.personEid = r.dataset.person; render(); return; } personModal(r.dataset.person); }; r.onkeydown = function (e) { if (e.key === 'Enter') personModal(r.dataset.person); }; });
     $$('[data-export]').forEach(function (b) { b.onclick = exportConfirm; });
-    $$('[data-notify]').forEach(function (c) { c.onclick = function (e) { e.stopPropagation(); if (c.checked) UI.notified[c.dataset.notify] = 1; else delete UI.notified[c.dataset.notify]; markDirty(); render(); }; });
-    $$('[data-pnotice]').forEach(function (b) { b.onclick = function () {
-      var eid = b.dataset.pnotice, list = pending().filter(function (d) { return d.status === 'missing' && d.eid === eid && inMonth(d); });
-      if (!list.length) return; copyText(noticeMsg(list[0].name, list)); list.forEach(function (d) { UI.notified[d.eid + '|' + d.date] = 1; }); markDirty(); render();
+    $$('[data-notify]').forEach(function (button) { button.onclick = function () {
+      var key = button.dataset.notify;
+      if (UI.notified[key]) delete UI.notified[key]; else UI.notified[key] = 1;
+      markDirty();
+      render();
+      var next = $$('[data-notify]').find(function (item) { return item.dataset.notify === key; });
+      (next || $('[data-filtersel="pendStatus"]') || $('#pq')).focus();
     }; });
-    $$('[data-sendnotice]').forEach(function (b) { b.onclick = function () { sendNoticeDialog(b.dataset.sendnotice); }; });
-    var cn = $('#copyNotice'); if (cn) cn.onclick = function () { var l = noticeList(); copyText(noticeText(l)); l.forEach(function (d) { UI.notified[d.eid + '|' + d.date] = 1; }); markDirty(); render(); };
+    $$('[data-pnotice]').forEach(function (button) { button.onclick = function () {
+      var day = pending().find(function (d) { return d.status === 'missing' && d.eid + '|' + d.date === button.dataset.pnotice; });
+      if (!day) return;
+      openModal('<div class="confirm"><h2>補登通知</h2><textarea class="notice-msg" rows="5" aria-label="通知內容" readonly>' +
+        esc(noticeMsg(day.name, [day])) + '</textarea><p class="muted">傳送後請在待處理頁標記已通知。</p>' +
+        '<div class="row"><button class="btn" id="pendingCopy">複製通知文字</button><button class="btn ghost" id="pendingClose">關閉</button></div></div>');
+      $('#pendingCopy').onclick = function () { copyText(noticeMsg(day.name, [day])); };
+      $('#pendingClose').onclick = function () { closeModal(); button.focus(); };
+    }; });
+    $$('[data-sendnotice]').forEach(function (b) { b.onclick = function () { sendNoticeDialog(b.dataset.sendnotice, Boolean(b.closest('.pending-page'))); }; });
+    var cn = $('#copyNotice'); if (cn) cn.onclick = function () { copyText(noticeText(noticeList())); };
     var pa = $('#printAll'); if (pa) pa.onclick = function () {
       var list = filteredPeople();
       confirmBox('列印 ' + list.length + ' 人的薪資單', '<label class="radio"><input type="radio" name="ver" value="simple" checked> <b>簡易版</b>：每人 1 頁，只有金額與每日簡表</label><label class="radio"><input type="radio" name="ver" value="detail"> <b>詳細版</b>：含計薪時段表、每日明細與「每天怎麼算」附頁</label><p>薪資單含個人姓名與薪資，請交給本人，勿外流。如要存成 PDF，請在列印視窗的「目的地」選「另存為 PDF」。</p>', '開始列印', function (v) { PROG[UI.month] = PROG[UI.month] || {}; PROG[UI.month].slips = Date.now(); markDirty(); printHTML(list.map(function (p) { return v === 'detail' ? slipHTML(p) : simpleSlipHTML(p); }).join('')); });
@@ -1978,7 +2004,7 @@
       else if (a === 'modal') personModal(p.eid, m);
     }; });
     $$('[data-dpage]').forEach(function (b) { b.onclick = function () { UI.dPage = +b.dataset.dpage; render(); window.scrollTo(0, 0); }; });
-    $$('[data-dday]').forEach(function (r) { var f = function () { var x = r.dataset.dday.split('|'); personModal(x[0], x[1], x[2]); }; r.onclick = function (e) { if (e.target.closest('input,button,a,label,select')) return; f(); }; r.onkeydown = function (e) { if (e.key === 'Enter') f(); }; });
+    $$('[data-dday]').forEach(function (r) { var f = function () { var x = r.dataset.dday.split('|'); personModal(x[0], x[1], x[2]); }; r.onclick = function (e) { if (e.target.closest('input,button,a,label,select')) return; f(); }; r.onkeydown = function (e) { if (e.target === r && e.key === 'Enter') f(); }; });
     $$('[data-msel]').forEach(function (sl) { sl.onchange = function () { UI.month = sl.value; UI.dPage = 0; render(); }; });
     $$('[data-search]').forEach(function (inp) { inp.oninput = function () { UI[inp.dataset.search] = inp.value; UI.dPage = 0; var pos = inp.selectionStart, id = inp.id; render(); var n = $('#' + id); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }; });
     $$('[data-filtersel]').forEach(function (sl) { sl.onchange = function () { UI[sl.dataset.filtersel] = sl.value; UI.dPage = 0; render(); }; });
@@ -2055,8 +2081,8 @@
     $('#cNo').onclick = closeModal;
   }
   function copyText(t) {
-    function fallback() { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('已複製，可直接貼上；已標記為「已通知」'); } catch (e) { toast('無法自動複製，請手動選取'); } ta.remove(); }
-    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(function () { toast('已複製，可直接貼上；已標記為「已通知」'); }, fallback); else fallback();
+    function fallback() { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { toast(document.execCommand('copy') ? '已複製，可直接貼上' : '無法自動複製，請手動選取'); } catch (e) { toast('無法自動複製，請手動選取'); } ta.remove(); }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(function () { toast('已複製，可直接貼上'); }, fallback); else fallback();
   }
 
   /* ---------- 匯出 ---------- */

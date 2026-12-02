@@ -679,6 +679,30 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
 .md-tools{justify-content:flex-end;margin:0 0 8px}
 .flush-wrap>.card:first-child,.flush-wrap>section:first-child{border-top-left-radius:0}
 @media screen and (max-width:1100px){.md{grid-template-columns:1fr}.md-list{position:static;max-height:360px}}
+/* 待處理清單 */
+.pending-page .page-head{gap:12px}
+.pending-page .pending-tabs{gap:20px;overflow-x:auto}
+.pending-page .pending-tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:9px 0;margin:0;white-space:nowrap}
+.pending-page .pending-tabs button.on{border-bottom-color:var(--accent);color:var(--accent)}
+.pending-page .pending-tabs .count{background:none;color:var(--text-2);padding:0 3px}
+.pending-page .panel{border:0;border-radius:0;padding:12px 0 0}
+.pending-page .tbl-wrap{border:0;border-radius:0}
+.pending-page table.pend th,.pending-page table.pend td{border-inline:0;padding:10px 12px}
+.pending-page table.pend th{background:var(--surface-2)}
+.pending-page table.pend small{display:block;color:var(--text-2);font-size:.8rem}
+.pending-page .pending-reason{color:var(--bad);font-weight:600}
+.pending-page .pending-unread{color:var(--warn);white-space:nowrap}
+.pending-page .pending-sent{color:var(--good);white-space:nowrap}
+.pending-actions{display:flex;flex-wrap:wrap;gap:4px 16px}
+@media (prefers-color-scheme:light){
+  .pending-page{--accent:#294867;--warn:#815008;--bad:#8b2930}
+}
+:root[data-theme="light"] .pending-page{--accent:#294867;--warn:#815008;--bad:#8b2930}
+@media screen and (max-width:640px){
+  .pending-page .ph-tools input[type=search]{min-width:0;width:100%}
+  .pending-page table.pend td{padding:4px 6px}
+  .pending-actions{justify-content:flex-end}
+}
 </style>
 </head>
 <body>
