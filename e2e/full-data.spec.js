@@ -12,7 +12,10 @@ test('7–9 月：人力成本 3,272,203 元、55 人、待補登 12 筆', async
   const files = fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f));
   await page.locator('#hiddenFile').setInputFiles(files);
   const kpi = page.locator('.kpi-i');
-  await expect(kpi.filter({ hasText: '人力成本合計' })).toContainText('3,272,203 元');
+  // 預設顯示最新月份（9 月）；上方月份切到「全部月份」看 7–9 月合計
+  await expect(page.locator('.gmonth select')).toHaveValue('2026-09');
+  await page.locator('.gmonth select').selectOption('全部');
+  await expect(kpi.filter({ hasText: '人力成本' })).toContainText('3,272,203 元');
   await expect(kpi.filter({ hasText: '計薪人數' })).toContainText('55 人');
   await expect(kpi.filter({ hasText: '待補登' })).toContainText('12 筆');
   expect(errors).toEqual([]);
