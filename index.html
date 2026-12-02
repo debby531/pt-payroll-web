@@ -871,6 +871,24 @@ fieldset.rules-fs[disabled] .cal-wrap button{display:inline-flex!important}
 fieldset.rules-fs[disabled] .hol-list button{display:none!important}
 input.tm{width:5.2em;text-align:center;font-variant-numeric:tabular-nums}
 .addrule{border-style:solid!important;border-width:1px!important;background:var(--surface-2)!important}
+/* ==== 規則內容：表格 ==== */
+table.rtbl{width:100%;border-collapse:collapse;margin:6px 0 12px;font-size:.92rem}
+table.rtbl th,table.rtbl td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:middle}
+table.rtbl thead th{background:var(--surface-2);font-weight:700;font-size:.85rem;position:static}
+table.rtbl th.num,table.rtbl td.num{text-align:right}
+table.rtbl tbody th{background:var(--surface-2);font-weight:700;width:12em;white-space:nowrap}
+table.rtbl tr.base td{background:var(--surface-2)}
+table.rtbl input[type=number]{width:6em;text-align:right}
+table.rtbl.kv td:nth-child(2){white-space:nowrap}
+fieldset.rules-fs[disabled] .ed-only{display:none!important}
+.rs-sec .box-body>h3:first-child{margin-top:0}
+.rest2{display:grid;grid-template-columns:1fr;gap:4px}
+table.rtbl input,table.rtbl select{height:30px;min-height:0;padding:2px 6px;font-size:.92rem}
+table.rtbl input[type=text]:not(.tm){width:100%}
+table.rtbl .rest-tbl input,table.rest-tbl input[type=number]{width:4.5em}
+fieldset.rules-fs[disabled] table.rtbl input,fieldset.rules-fs[disabled] table.rtbl select{height:auto;padding:0;width:auto;min-width:0;field-sizing:content}
+fieldset.rules-fs[disabled] table.rtbl input[type=text]:not(.tm){width:100%}
+fieldset.rules-fs[disabled] table.rtbl td.num input{text-align:right;width:4em}
 </style>
 </head>
 <body>
@@ -3121,16 +3139,20 @@ if (typeof module !== 'undefined') module.exports = PT;
     });
     return bad;
   }
-  function bandEditor(key, valLabel, unit) {
+  function bandEditor(key, valLabel, unit, baseInput) {
     var bands = bandsOf(key), f = key === 'A' ? 'amt' : 'rate';
-    return '<div class="bands">' + (bands.length ? bands.map(function (b, i) {
-      return '<div class="band"><input type="text" inputmode="numeric" maxlength="5" placeholder="21:00" class="tm" data-bk="' + key + '" data-bi="' + i + '" data-bf="from" value="' + tm2(b.from) + '" aria-label="開始"><span>到</span><input type="text" inputmode="numeric" maxlength="5" placeholder="21:00" class="tm" data-bk="' + key + '" data-bi="' + i + '" data-bf="to" value="' + tm2(b.to) + '" aria-label="結束">' +
-        '<span>' + valLabel + '</span><input type="number" step="1" data-bk="' + key + '" data-bi="' + i + '" data-bf="' + f + '" value="' + b[f] + '" aria-label="' + valLabel + '"><span>' + unit + '</span>' +
-        '<span class="muted small">' + (b.to === 0 ? '（到半夜 12 點）' : b.to < b.from ? '（跨日到隔天）' : '') + '</span><button class="btn ghost sm" data-bdel="' + key + '" data-bi="' + i + '">刪除</button></div>';
-    }).join('') : '<p class="muted small">目前沒有特別時段。</p>') +
-      (overlaps(bands, key === 'A') ? '<p class="alert warn-bg">有時段重疊，重疊的部分以上面那一列為準。</p>' : '') +
-      '<button class="btn ghost sm" data-badd="' + key + '">＋新增時段</button></div>';
+    var tm = function (i, which, v) { return '<input type="text" inputmode="numeric" maxlength="5" placeholder="21:00" class="tm" data-bk="' + key + '" data-bi="' + i + '" data-bf="' + which + '" value="' + tm2(v) + '" aria-label="' + (which === 'from' ? '開始' : '結束') + '">'; };
+    var h = '<table class="rtbl"><thead><tr><th>開始</th><th>結束</th><th class="num">' + valLabel + '（' + unit + '）</th><th>說明</th><th class="ed-only"></th></tr></thead><tbody>';
+    if (baseInput) h += '<tr class="base"><td colspan="2">其他時段（基本）</td><td class="num">' + baseInput + '</td><td class="muted small">沒有列在下方時段的時間</td><td class="ed-only"></td></tr>';
+    h += bands.map(function (b, i) {
+      return '<tr><td>' + tm(i, 'from', b.from) + '</td><td>' + tm(i, 'to', b.to) + '</td><td class="num"><input type="number" step="1" data-bk="' + key + '" data-bi="' + i + '" data-bf="' + f + '" value="' + b[f] + '" aria-label="' + valLabel + '"></td>' +
+        '<td class="muted small">' + (b.to === 0 ? '到半夜 12 點' : b.to < b.from ? '跨日到隔天' : '') + '</td><td class="ed-only"><button class="btn ghost sm" data-bdel="' + key + '" data-bi="' + i + '">刪除</button></td></tr>';
+    }).join('');
+    if (!bands.length && !baseInput) h += '<tr><td colspan="5" class="muted">目前沒有時段</td></tr>';
+    h += '</tbody></table>';
+    return h + (overlaps(bands, key === 'A') ? '<p class="alert warn-bg">有時段重疊，重疊的部分以上面那一列為準。</p>' : '') + '<p class="ed-only"><button class="btn ghost sm" data-badd="' + key + '">＋新增時段</button></p>';
   }
+
   function restTierText() {
     var t = (S.restTiers || []).slice().sort(function (a, b) { return a.over - b.over; });
     if (!t.length) return '不扣休息';
@@ -3257,6 +3279,10 @@ if (typeof module !== 'undefined') module.exports = PT;
   }
 
   /* ---------- 規則設定 ---------- */
+  // 規則表格：一列一個設定。kv＝「項目｜設定｜說明」
+  function kvTable(rows) {
+    return '<table class="rtbl kv"><tbody>' + rows.map(function (r) { return '<tr><th scope="row">' + r[0] + '</th><td>' + r[1] + '</td><td class="muted small">' + (r[2] || '') + '</td></tr>'; }).join('') + '</tbody></table>';
+  }
   function num(id, v, step) { return '<input type="number" id="' + id + '" value="' + v + '" step="' + (step || 1) + '" inputmode="decimal">'; }
   function ruleSum(keys, text) {
     var d = rulesDiff(), names = { holidays: '國定假日', rateNormal: '基本時薪', rateBands: '時薪時段', supportRates: '支援專案時薪', allowBands: '晚班津貼時段', restTiers: '休息時數', restBefore19: '休息位置(19點前上班)', restFrom19: '休息位置(19點後上班)', noteRules: '班表備註規則', ot1: '加班倍率(前2小時)', ot2: '加班倍率(第3小時起)', holidayMult: '國定假日薪資倍數', otHolidayMult: '國定假日加班倍數', minWage: '最低工資表', earlyLeave: '早退處理', backpayNote: '補發說明' };
@@ -3298,32 +3324,32 @@ if (typeof module !== 'undefined') module.exports = PT;
   function viewRulesRaw() {
     var h = card('', '<h1>規則設定</h1><p class="lead" style="margin:0">預設是這家公司（依訪談逐字稿）的規則。點任一項目展開，就能「＋新增」「刪除」或修改；改了會立即重新計算，並寫入變更紀錄。</p>', 'slim');
     h += fold('國定假日', ruleSum(['holidays'], '已設定 ' + S.holidays.length + ' 天' + (S.holidays.length ? '：' + S.holidays.slice(0, 3).map(function (x) { return (x.date || '').slice(5).replace('-', '/') + ' ' + x.name; }).join('、') + (S.holidays.length > 3 ? '…' : '') : '')), '<p class="muted">國定假日上班薪資 ×' + S.holidayMult + '，津貼不加倍；超過 8 小時的部分以加班費時薪 ×' + S.otHolidayMult + '。跨日班整段算在上班那一天。</p>' +
-      '<div class="cal-wrap">' + calendarHTML() + '<div><h3>已設定 ' + S.holidays.length + ' 天</h3><ul class="exlist hol-list">' + S.holidays.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).map(function (x) { var i = S.holidays.indexOf(x); return '<li><b>' + (x.date || '（未填日期）').replace(/-/g, '/') + '</b> ' + esc(x.name) + ' <button class="btn ghost sm" data-hdel="' + i + '">刪除</button></li>'; }).join('') + '</ul>' +
+      '<div class="cal-wrap">' + calendarHTML() + '<div><table class="rtbl hol-list"><thead><tr><th>日期</th><th>名稱</th><th class="ed-only"></th></tr></thead><tbody>' + (S.holidays.length ? S.holidays.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).map(function (x) { var i = S.holidays.indexOf(x); return '<tr><td class="nowrap">' + (x.date || '（未填日期）').replace(/-/g, '/') + '</td><td>' + esc(x.name) + '</td><td class="ed-only"><button class="btn ghost sm" data-hdel="' + i + '">刪除</button></td></tr>'; }).join('') : '<tr><td colspan="3" class="muted">尚未設定</td></tr>') + '</tbody></table>' +
       '<div class="addrule"><b>＋從行事曆檔加入</b><span class="muted small">可以匯入 Google 日曆或 Outlook 匯出的 .ics 檔，或政府「行政機關辦公日曆表」CSV，再勾選要加入的日子。</span><div class="row"><button class="btn sm" id="calImport">選擇行事曆檔</button><a class="btn ghost sm" href="https://data.gov.tw/dataset/14718" target="_blank" rel="noopener noreferrer">下載政府辦公日曆表 ↗</a></div></div></div></div>');
-    h += fold('時薪', ruleSum(['rateNormal', 'rateBands', 'supportRates'], PT.rateText(S) + '｜支援專案：' + Object.keys(S.supportRates).sort().join('、')), '<h3>一般專案（A～D）</h3><div class="form"><label>基本時薪（沒有列在下方時段的時間） ' + num('rateNormal', S.rateNormal) + '</label></div>' + bandEditor('N', '時薪', '元') +
-      Object.keys(S.supportRates).sort().map(function (L) { var c = S.supportRates[L]; return '<h3>支援 ' + L + ' 專案' + (L === 'E' ? '' : ' <span class="tag">公司新增</span> <button class="btn ghost sm" data-spdel="' + L + '">刪除這個專案</button>') + (PT.rateValid(c) ? '' : ' <span class="tag warn">時薪未填完整</span>') + '</h3><div class="form"><label>基本時薪 <input type="number" data-spbase="' + L + '" value="' + (c.base || '') + '"' + (c.base > 0 ? '' : ' class="need"') + '></label></div>' + bandEditor(L, '時薪', '元'); }).join('') +
+    h += fold('時薪', ruleSum(['rateNormal', 'rateBands', 'supportRates'], PT.rateText(S) + '｜支援專案：' + Object.keys(S.supportRates).sort().join('、')), '<h3>一般專案（A～D）</h3>' + bandEditor('N', '時薪', '元', num('rateNormal', S.rateNormal)) +
+      Object.keys(S.supportRates).sort().map(function (L) { var c = S.supportRates[L]; return '<h3>支援 ' + L + ' 專案' + (L === 'E' ? '' : ' <span class="tag">公司新增</span> <button class="btn ghost sm" data-spdel="' + L + '">刪除這個專案</button>') + (PT.rateValid(c) ? '' : ' <span class="tag warn">時薪未填完整</span>') + '</h3>' + bandEditor(L, '時薪', '元', '<input type="number" data-spbase="' + L + '" value="' + (c.base || '') + '"' + (c.base > 0 ? '' : ' class="need"') + '>'); }).join('') +
       '<p class="muted small">時段的結束時間比開始早，表示跨日到隔天（例如 22:00 到 08:00）；結束時間填 00:00 表示到半夜 12 點。時薪以上班那天起算，跨日班過了半夜仍延續同一個時段。</p>' +
       '<div class="addrule"><b>＋新增規則：支援其他專案</b><span class="muted small">班表出現「支援F專案」這類備註時使用。新增後請填基本時薪與各時段時薪。</span><div class="row"><input id="spNew" maxlength="1" placeholder="專案代號，例如 F" style="width:12em"><button class="btn sm" id="spAdd">新增</button></div></div>');
     h += fold('晚班津貼（每小時）', ruleSum(['allowBands'], (S.allowBands || []).map(function (b) { return PT.bandLabel(b) + ' ' + b.amt + ' 元'; }).join('；') || '沒有津貼'), '<p class="muted">照班表時段算；休息時間沒有津貼；遲到不扣津貼。沒有列出的時段沒有津貼。依每天的時鐘時間計算（例如 02:00–08:00 不論哪一天的凌晨都適用）。</p>' + bandEditor('A', '每小時', '元'));
     var tiers = (S.restTiers || []).slice().sort(function (a, b) { return a.over - b.over; });
     var ex19 = S.restBefore19 === 'afterStart' ? '18:00–24:00 的班 → 休 18:00–18:30' : '18:00–24:00 的班 → 休 18:30–19:00';
     var ex19b = S.restFrom19 === 'before21' ? '19:30–24:00 的班 → 休 20:30–21:00' : '19:30–24:00 的班 → 休 19:30–20:00';
-    h += fold('休息', ruleSum(['restTiers', 'restBefore19', 'restFrom19'], restTierText()), '<div class="rest2"><div><h3>① 休多久（依班表時數）</h3><table class="rest-tbl"><thead><tr><th>班表時數</th><th>休息</th></tr></thead><tbody>' +
+    h += fold('休息', ruleSum(['restTiers', 'restBefore19', 'restFrom19'], restTierText()), '<div class="rest2"><div><h3>① 休多久（依班表時數）</h3><table class="rtbl rest-tbl"><thead><tr><th>班表時數</th><th>休息</th></tr></thead><tbody>' +
       '<tr><td>' + (tiers.length ? PT.fmtDur(tiers[0].over) + '（含）以內' : '所有班') + '</td><td>不休息</td></tr>' +
       tiers.map(function (t, i) { var ix = S.restTiers.indexOf(t); return '<tr><td>超過 <input type="number" step="0.5" min="0" data-rt="' + ix + '" data-rf="over" value="' + (t.over / 60) + '"> 小時</td><td>休 <input type="number" step="5" min="0" data-rt="' + ix + '" data-rf="rest" value="' + t.rest + '"> 分 <button class="btn ghost sm" data-rtdel="' + ix + '">刪除</button></td></tr>'; }).join('') +
-      '</tbody></table><button class="btn ghost sm" id="rtAdd">＋新增級距</button><p class="muted small">班表備註可以指定當天的休息時數（例如「用餐0.5小時」）。</p></div>' +
-      '<div><h3>② 休息扣在哪個時段</h3><table class="rest-tbl"><thead><tr><th>什麼時候上班</th><th>休息扣在</th><th>例子</th></tr></thead><tbody>' +
+      '</tbody></table><p class="ed-only"><button class="btn ghost sm" id="rtAdd">＋新增級距</button></p><p class="muted small">班表備註可以指定當天的休息時數（例如「用餐0.5小時」）。</p></div>' +
+      '<div><h3>② 休息扣在哪個時段</h3><table class="rtbl rest-tbl"><thead><tr><th>什麼時候上班</th><th>休息扣在</th><th>例子</th></tr></thead><tbody>' +
       '<tr><td>19:00 以前 <span class="tag">依逐字稿</span></td><td><select id="restBefore19"><option value="before19"' + sel(S.restBefore19, 'before19') + '>緊貼 19:00 之前</option><option value="afterStart"' + sel(S.restBefore19, 'afterStart') + '>一上班就扣</option></select></td><td class="small">' + ex19 + '</td></tr>' +
       '<tr><td>19:00–21:00 <span class="tag">依逐字稿</span></td><td><select id="restFrom19"><option value="afterStart"' + sel(S.restFrom19, 'afterStart') + '>一上班就扣</option><option value="before21"' + sel(S.restFrom19, 'before21') + '>緊貼 21:00 之前</option></select></td><td class="small">' + ex19b + '</td></tr>' +
       '<tr><td>22:00 以後（大夜） <span class="tag warn">待企業確認從幾點開始</span></td><td>半夜 00:00 起</td><td class="small">22:00–06:00 的班 → 休 00:00–01:00</td></tr></tbody></table>' +
       '<p class="muted small">逐字稿 4:09：休息位置「之前有先跟專案確認過」。大夜只說「扣在半夜12點之後」，系統暫定從 00:00 開始，已列入企業確認問題清單。休息時間沒有薪資、也沒有津貼。</p></div></div>');
     var nr = S.noteRules || [];
-    h += fold('班表備註', ruleSum(['noteRules'], '內建 2 種' + ((S.noteRules || []).length ? '＋公司新增 ' + S.noteRules.length + ' 條' : '')), '<table class="rest-tbl"><thead><tr><th>備註</th><th>代表</th><th></th></tr></thead><tbody>' +
+    h += fold('班表備註', ruleSum(['noteRules'], '內建 2 種' + ((S.noteRules || []).length ? '＋公司新增 ' + S.noteRules.length + ' 條' : '')), '<table class="rtbl rest-tbl"><thead><tr><th>備註</th><th>代表</th><th></th></tr></thead><tbody>' +
       '<tr><td>支援○專案（例如「支援E專案」）</td><td>這天時薪改用該專案的時薪，成本算在該專案</td><td><span class="tag">內建</span></td></tr>' +
       '<tr><td>用餐○小時（例如「用餐0.5小時」）</td><td>這天休息改為○小時</td><td><span class="tag">內建</span></td></tr>' +
       nr.map(function (r, i) { return '<tr><td>「' + esc(r.text) + '」</td><td>' + (r.type === 'rest' ? '休息 ' + r.value + ' 小時' : r.type === 'support' ? '算支援 ' + esc(r.value) + ' 專案' : '不影響計薪（照班表時間）') + '</td><td><span class="tag">公司新增</span> <button class="btn ghost sm" data-nrdel="' + i + '">刪除</button></td></tr>'; }).join('') +
       '</tbody></table><p class="muted small">不在表內的備註會列入待處理，避免算錯。</p><button class="btn ghost" id="nrAdd">＋新增備註規則</button>');
-    h += fold('加班與國定假日倍數', ruleSum(['ot1', 'ot2', 'holidayMult', 'otHolidayMult'], '加班 ×' + S.ot1 + '／×' + S.ot2 + '；國定假日薪資 ×' + S.holidayMult), '<div class="form"><label>加班前 2 小時 ' + num('ot1', S.ot1, 0.01) + '</label><label>加班第 3 小時起 ' + num('ot2', S.ot2, 0.01) + '</label><label>國定假日薪資倍數 ' + num('holidayMult', S.holidayMult, 0.5) + '</label><label>國定假日加班倍數 ' + num('otHolidayMult', S.otHolidayMult, 0.5) + '</label></div>');
+    h += fold('加班與國定假日倍數', ruleSum(['ot1', 'ot2', 'holidayMult', 'otHolidayMult'], '加班 ×' + S.ot1 + '／×' + S.ot2 + '；國定假日薪資 ×' + S.holidayMult), kvTable([['加班前 2 小時', '× ' + num('ot1', S.ot1, 0.01), '一天超過 8 小時的前 2 小時'], ['加班第 3 小時起', '× ' + num('ot2', S.ot2, 0.01), ''], ['國定假日薪資', '× ' + num('holidayMult', S.holidayMult, 0.5), '津貼不加倍'], ['國定假日加班', '× ' + num('otHolidayMult', S.otHolidayMult, 0.5), '用加班費時薪計算']]));
     h += fold('最低工資表', ruleSum(['minWage'], (function () { var m = (S.minWage || []).slice().sort(function (a, b) { return a.from < b.from ? -1 : 1; }).pop(); return m ? '最新：' + (m.from || '').replace(/-/g, '/') + ' 起每小時 ' + m.hourly + ' 元' : '未設定'; })()), '<p class="muted">用來檢查時薪是否低於當時的每小時最低工資（只提醒，不會自動改時薪）。</p>' +
       '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>生效日</th><th>每小時最低工資</th><th>備註</th><th></th></tr></thead><tbody>' +
       (S.minWage || []).map(function (m, i) { return '<tr>' + td('生效日', '<input type="date" data-mwd="' + i + '" value="' + m.from + '">') + td('每小時最低工資', '<input type="number" data-mwh="' + i + '" value="' + m.hourly + '" step="1">') + td('備註', '<input type="text" data-mwn="' + i + '" value="' + esc(m.note || '') + '">') + td('', '<button class="btn ghost sm" data-mwdel="' + i + '">刪除</button>') + '</tr>'; }).join('') +
@@ -3331,13 +3357,10 @@ if (typeof module !== 'undefined') module.exports = PT;
     var P = S.payday || {};
     h += fold('發薪日與補登通知', ruleSum(['payday'], P.day > 0 ? '每月 ' + P.day + ' 日發放' + (P.nextMonth ? '上個月' : '當月') + '薪資，發薪前 ' + P.remindDays + ' 天提醒' : '尚未設定（不會提醒）'),
       '<p class="muted">只用來在發薪前提醒您通知缺卡同仁補登，<b>不影響薪資計算</b>。系統不會自己寄出訊息：按「查看補登通知」後，由您確認內容並傳送，再回待處理頁標記已通知。</p>' +
-      '<h3>發薪日 <span class="tag warn">待企業確認</span></h3><div class="form"><label>每月 <input type="number" id="payDay" min="0" max="31" step="1" value="' + (P.day || 0) + '" style="width:5em"> 日（0＝不設定）</label>' +
-      '<label>發放 <select id="payNext"><option value="1"' + (P.nextMonth ? ' selected' : '') + '>上個月的薪資</option><option value="0"' + (P.nextMonth ? '' : ' selected') + '>當月的薪資</option></select></label>' +
-      '<label>發薪前 <input type="number" id="payRemind" min="0" max="31" step="1" value="' + (P.remindDays || 0) + '" style="width:5em"> 天開始提醒</label></div>' +
+      kvTable([['發薪日 <span class="tag warn">待企業確認</span>', '每月 <input type="number" id="payDay" min="0" max="31" step="1" value="' + (P.day || 0) + '" style="width:5em"> 日', '0＝不設定'], ['發放', '<select id="payNext"><option value="1"' + (P.nextMonth ? ' selected' : '') + '>上個月的薪資</option><option value="0"' + (P.nextMonth ? '' : ' selected') + '>當月的薪資</option></select>', ''], ['開始提醒', '發薪前 <input type="number" id="payRemind" min="0" max="31" step="1" value="' + (P.remindDays || 0) + '" style="width:5em"> 天', '首頁和待處理會提醒還沒通知的缺卡同仁']]) +
       '<p class="muted small">例如「每月 5 日發放上個月的薪資、發薪前 3 天提醒」：9 月薪資 10/5 發放，10/2 起首頁和待處理會提醒還沒通知的缺卡同仁。月底沒有那一天時（例如 31 日），以該月最後一天計。</p>');
-    h += fold('早退與缺卡', ruleSum(['earlyLeave', 'backpayNote'], S.earlyLeave === 'hold' ? '早退比照缺卡，當天先不計薪' : '早退扣分鐘數'), '<h3>早退 <span class="tag">假設</span></h3><div class="form col"><label><select id="earlyLeave"><option value="hold"' + sel(S.earlyLeave, 'hold') + '>比照缺卡：當天先不計薪，列入待處理（建議）</option><option value="deduct"' + sel(S.earlyLeave, 'deduct') + '>扣早退分鐘數（逐字稿無依據）</option></select></label></div>' +
-      '<h3>缺卡日補發說明 <span class="tag">待公司規定</span></h3><div class="form col"><label>會印在兼職薪資單上 <input type="text" id="backpayNote" value="' + esc(S.backpayNote) + '"></label></div>');
-    h += fold('固定規則（依逐字稿，不提供修改）', '遲到、加班、進位、缺卡等 6 條', '<ul class="rules"><li>遲到：晚幾分鐘扣幾分鐘（秒數不算），扣上班一開始那段時間的時薪；遲到不扣津貼。</li><li>工時照班表算；晚走沒有備註不算加班；早到不另計。</li><li>扣完休息和遲到後，一天超過 8 小時的部分算加班，取當天最後面的時段，時薪用該時段時薪；加班時數只算加班費。</li><li>加班費時薪 = 時薪 + 當月每小時津貼（當月津貼總額 ÷ 當月正常工時，無條件進位到整數；正常工時含國定假日、不含加班）。</li><li>薪資：每天、每種時薪分開算完再無條件進位；國定假日先乘倍數再進位。加班費：每天各段加總後無條件進位。</li><li>缺卡（忘了上班、下班或整天沒打）：補登前當天不計薪資、津貼、加班，也不算入當月正常工時與津貼、人力成本。</li></ul>' +
+    h += fold('早退與缺卡', ruleSum(['earlyLeave', 'backpayNote'], S.earlyLeave === 'hold' ? '早退比照缺卡，當天先不計薪' : '早退扣分鐘數'), kvTable([['早退 <span class="tag">假設</span>', '<select id="earlyLeave"><option value="hold"' + sel(S.earlyLeave, 'hold') + '>比照缺卡：當天先不計薪，列入待處理（建議）</option><option value="deduct"' + sel(S.earlyLeave, 'deduct') + '>扣早退分鐘數（逐字稿無依據）</option></select>', ''], ['缺卡日補發說明 <span class="tag">待公司規定</span>', '<input type="text" id="backpayNote" value="' + esc(S.backpayNote) + '">', '會印在兼職薪資單上']]));
+    h += fold('固定規則（依逐字稿，不提供修改）', '遲到、加班、進位、缺卡等 6 條', '<table class="rtbl"><thead><tr><th>項目</th><th>規則</th></tr></thead><tbody><tr><th scope="row">遲到</th><td>晚幾分鐘扣幾分鐘（秒數不算），扣上班一開始那段時間的時薪；遲到不扣津貼。</td></tr><tr><th scope="row">工時照班表算；晚走沒有備註不算加班；早到不另計。</th><td>工時照班表算；晚走沒有備註不算加班；早到不另計。</td></tr><tr><th scope="row">扣完休息和遲到後，一天超過 8 小時的部分算加班，取當天最後面的時段，時薪用該時段時薪；加班時數只算加班費。</th><td>扣完休息和遲到後，一天超過 8 小時的部分算加班，取當天最後面的時段，時薪用該時段時薪；加班時數只算加班費。</td></tr><tr><th scope="row">加班費時薪 = 時薪 + 當月每小時津貼（當月津貼總額 ÷ 當月正常工時，無條件進位到整數；正常工時含國定假日、不含加班）。</th><td>加班費時薪 = 時薪 + 當月每小時津貼（當月津貼總額 ÷ 當月正常工時，無條件進位到整數；正常工時含國定假日、不含加班）。</td></tr><tr><th scope="row">薪資</th><td>每天、每種時薪分開算完再無條件進位；國定假日先乘倍數再進位。加班費：每天各段加總後無條件進位。</td></tr><tr><th scope="row">缺卡（忘了上班、下班或整天沒打）</th><td>補登前當天不計薪資、津貼、加班，也不算入當月正常工時與津貼、人力成本。</td></tr></tbody></table>' +
       '<p class="row"><button class="btn ghost" id="resetRules">全部恢復預設值</button></p>');
     return h;
   }
