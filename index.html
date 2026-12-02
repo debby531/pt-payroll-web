@@ -112,6 +112,9 @@ td.raw{white-space:nowrap;font-family:ui-monospace,Consolas,monospace;font-size:
 tr.click{cursor:pointer}
 tr.click:hover td{background:var(--accent-soft)}
 tr.holdrow td{background:var(--warn-bg)}
+.remind{border-left:4px solid var(--warn)}
+.sn-list{display:grid;gap:10px;margin:8px 0 12px}
+textarea.notice-msg{width:100%;box-sizing:border-box;border:1px solid var(--line);resize:vertical;color:inherit}
 tr.focusday td{background:var(--accent-soft);box-shadow:inset 0 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
 tr.exp td{padding:0 10px 6px;border-bottom:1px solid var(--line)}
 tr.exp summary{cursor:pointer;color:var(--accent);font-size:.88rem;padding:2px 0}
@@ -630,7 +633,8 @@ var PT = (function () {
     ],
     noteRules: [],              // 公司新增的班表備註規則：{ text, type: ignore|rest|support, value }
     backpayNote: '補登完成、重新計算後，依公司規定補發。', // 缺卡日的補發說明（顯示在薪資單）
-    earlyLeave: 'hold'          // 早退：hold=比照缺卡暫不計薪 / deduct=扣早退分鐘（假設）
+    earlyLeave: 'hold',         // 早退：hold=比照缺卡暫不計薪 / deduct=扣早退分鐘（假設）
+    payday: { day: 0, nextMonth: true, remindDays: 3 } // 發薪日（只用來提醒補登通知，不影響計算；day 0＝未設定）
   };
 
   /* ---------- 小工具 ---------- */
@@ -1552,7 +1556,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     var pg = PROG[m] || {}, tm = function (t) { return new Date(t).toLocaleDateString('zh-TW'); };
     var steps = [
       ['import', '匯入班表與打卡', hasSched && hasPunch, hasSched && hasPunch ? '已匯入' : (hasSched ? '還缺打卡紀錄' : '還缺班表'), 'home'],
-      ['pending', '處理待處理（缺卡補登等）', !hold.length, hold.length ? hold.length + ' 天待處理' + (unNotified ? '，' + unNotified + ' 天還沒通知' : '，都已通知') : '沒有待處理', 'pending'],
+      ['pending', '處理待處理（缺卡補登等）', !hold.length, (hold.length ? hold.length + ' 天待處理' + (unNotified ? '，' + unNotified + ' 天還沒通知' : '，都已通知') : '沒有待處理') + (function () { var pi = payInfo(m); return pi ? '｜發薪日 ' + payDateText(pi) : ''; })(), 'pending'],
       ['pay', '列印薪資單給同仁', !!pg.slips, pg.slips ? tm(pg.slips) + ' 已列印' : '尚未列印', 'pay'],
       ['boss', '給主管月報', !!pg.report, pg.report ? tm(pg.report) + ' 已列印' : '尚未列印', 'boss'],
       ['close', '關帳', !!CLOSED[m], CLOSED[m] ? tm(CLOSED[m].at) + ' 已關帳' : '發薪後再關帳', 'pay']
@@ -1794,7 +1798,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       }
     };
     var lay = homeLayout();
-    h = '<div class="home-tools"><button class="btn ghost sm" id="homeCfg">' + ico('settings') + ' 自訂首頁</button></div>';
+    h = reminderCard() + '<div class="home-tools"><button class="btn ghost sm" id="homeCfg">' + ico('settings') + ' 自訂首頁</button></div>';
     lay.forEach(function (b) { if (b.show && blocks[b.id]) h += blocks[b.id](); });
     if (!lay.some(function (b) { return b.show; })) h += card('', '<p class="muted">首頁的區塊都被隱藏了。按上方「自訂首頁」可以重新選擇。</p>');
     return h;
@@ -1884,7 +1888,11 @@ if (typeof module !== 'undefined') module.exports = PT;
     var miss = list.filter(function (d) { return d.status === 'missing'; });
     if (miss.length) {
       var un = miss.filter(function (d) { return !UI.notified[d.eid + '|' + d.date]; }).length;
-      h += '<p class="row" style="margin-top:12px"><button class="btn" id="copyNotice"' + (un ? '' : ' disabled') + '>複製尚未通知的補登名單（' + un + ' 筆，整份）</button>' + tip('要通知個人，請用下方「缺卡・待補登」裡每位同仁的「複製通知」。複製後自動勾選「已通知」；訊息含姓名，請注意傳送對象。') + '</p>';
+      var pin = UI.month !== '全部' ? payInfo(UI.month) : null;
+      h += '<p class="row" style="margin-top:12px"><button class="btn" data-sendnotice="' + esc(UI.month) + '"' + (un ? '' : ' disabled') + '>' + ico('mail') + ' 寄出補登通知（逐人確認）</button>' +
+        (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : '<button class="link" data-goto="rules">設定發薪日</button>') +
+        tip('先逐位確認收件人與內容，可以修改訊息或取消勾選，再用「逐則複製」或「下載通知清單」寄出；寄出後自動標記「已通知」並寫入變更紀錄。在規則設定填好發薪日，發薪前會在首頁和這裡提醒。系統不會自己寄出訊息。') +
+        '<button class="btn ghost" id="copyNotice"' + (un ? '' : ' disabled') + '>複製尚未通知的補登名單（' + un + ' 筆，整份）</button>' + tip('要通知個人，請用下方「缺卡・待補登」裡每位同仁的「複製通知」。複製後自動勾選「已通知」；訊息含姓名，請注意傳送對象。') + '</p>';
     }
     var firstOpen = true;
     groups.forEach(function (g) {
@@ -1932,6 +1940,81 @@ if (typeof module !== 'undefined') module.exports = PT;
   function noticeList() {
     return pending().filter(function (d) { return d.status === 'missing' && inMonth(d) && !UI.notified[d.eid + '|' + d.date]; });
   }
+  /* ---------- 發薪前提醒＋承辦確認後寄出補登通知（逐字稿 17:50） ----------
+     系統不連網，不會自己寄出：系統找出要通知的人、寫好訊息、發薪前提醒；
+     承辦逐則確認（可改內容、可取消勾選）後，用複製或下載清單的方式寄出。 */
+  function ymd(dt) { return dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate()); }
+  function dayDiff(a, b) { var p = function (s) { return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); }; return Math.round((p(b) - p(a)) / 86400000); }
+  function payInfo(m) { // m：薪資月份 YYYY-MM → 該月薪資的發薪日
+    var P = S.payday || {}; if (!(P.day > 0)) return null;
+    var y = +m.slice(0, 4), mo = +m.slice(5) + (P.nextMonth ? 1 : 0); if (mo > 12) { mo -= 12; y++; }
+    var last = new Date(Date.UTC(y, mo, 0)).getUTCDate(), date = y + '-' + pad(mo) + '-' + pad(Math.min(P.day, last));
+    var left = dayDiff(ymd(new Date()), date);
+    return { month: m, date: date, left: left, remind: left >= 0 && left <= (P.remindDays || 0) };
+  }
+  function unnotifiedMissing(m) {
+    return pending().filter(function (d) { return d.status === 'missing' && (m === '全部' || d.date.slice(0, 7) === m) && !UI.notified[d.eid + '|' + d.date]; });
+  }
+  function payReminder() { // 最近一個還沒到的發薪日，且在提醒期內、還有人沒通知
+    if (!R || !R.days.length) return null;
+    var found = null;
+    monthsList().forEach(function (m) { var pi = payInfo(m); if (pi && pi.remind && !found) { var l = unnotifiedMissing(m); if (l.length) { pi.list = l; found = pi; } } });
+    return found;
+  }
+  function payDateText(pi) { return (+pi.date.slice(5, 7)) + '/' + (+pi.date.slice(8)) + (pi.left === 0 ? '（今天）' : pi.left > 0 ? '（還有 ' + pi.left + ' 天）' : '（已過）'); }
+  function reminderCard() {
+    var r = payReminder(); if (!r) return '';
+    var ppl = {}; r.list.forEach(function (d) { ppl[d.eid] = 1; });
+    return '<section class="card remind"><div class="row"><b>' + ico('alert') + ' ' + monthLabel(r.month) + '薪資 ' + payDateText(r) + ' 發放</b><span>還有 <b>' + Object.keys(ppl).length + ' 位</b>同仁（' + r.list.length + ' 天）缺卡、尚未通知補登。</span><button class="btn sm" data-sendnotice="' + r.month + '">準備補登通知</button></div></section>';
+  }
+  function sendNoticeDialog(m) {
+    var list = unnotifiedMissing(m);
+    if (!list.length) { toast('沒有需要通知的同仁'); return; }
+    var by = {}, order = [];
+    list.forEach(function (d) { if (!by[d.eid]) { by[d.eid] = []; order.push(d.eid); } by[d.eid].push(d); });
+    order.sort();
+    var pi = m !== '全部' ? payInfo(m) : null;
+    openModal('<div class="confirm wide"><h2>寄出補登通知前確認</h2>' +
+      '<p>' + (m === '全部' ? '全部月份' : monthLabel(m)) + (pi ? '（發薪日 ' + payDateText(pi) + '）' : '') + '：共 <b>' + order.length + ' 位</b>同仁、' + list.length + ' 天缺卡尚未通知。請逐則確認收件人與內容，可以直接修改訊息；不需要寄的請取消勾選。</p>' +
+      '<div class="sn-list">' + order.map(function (eid) {
+        var l = by[eid];
+        return '<div class="notice"><label class="notice-top"><input type="checkbox" class="big-chk" data-snon="' + esc(eid) + '" checked> <b>' + esc(eid) + ' ' + esc(mask(l[0].name)) + '</b><span class="muted small">' + esc(l[0].home) + '專案・' + l.length + ' 天</span></label>' +
+          '<textarea class="notice-msg" rows="4" data-snmsg="' + esc(eid) + '" aria-label="' + esc(eid) + ' 的通知內容">' + esc(noticeMsg(l[0].name, l)) + '</textarea></div>';
+      }).join('') + '</div>' +
+      '<h3>寄出方式</h3><label class="radio"><input type="radio" name="snway" value="copy" checked> <b>逐則複製</b>：下一步每位同仁一個「複製」按鈕，貼到 LINE、簡訊或 Email</label>' +
+      '<label class="radio"><input type="radio" name="snway" value="xlsx"> <b>下載通知清單（Excel）</b>：員編、姓名、缺卡日期、訊息，可用 Outlook 合併列印一次寄出</label>' +
+      '<p class="muted small">訊息含同仁完整姓名，請確認傳送對象。系統不會自己寄出，也不會把資料傳到任何地方。企業回覆聯絡方式後，可再加入「直接開啟 Email」等寄送方式。</p>' +
+      '<div class="row"><button class="btn" id="snOk">確認，下一步</button><button class="btn ghost" id="snNo">取消</button></div></div>');
+    var upd = function () { var n = $$('#modal [data-snon]').filter(function (c) { return c.checked; }).length; $('#snOk').textContent = n ? '確認寄出（' + n + ' 人）' : '請至少勾選 1 位'; $('#snOk').disabled = !n; };
+    $$('#modal [data-snon]').forEach(function (c) { c.onchange = upd; }); upd();
+    $('#snNo').onclick = closeModal;
+    $('#snOk').onclick = function () {
+      var picked = $$('#modal [data-snon]').filter(function (c) { return c.checked; }).map(function (c) { var eid = c.dataset.snon; return { eid: eid, days: by[eid], msg: $('#modal [data-snmsg="' + eid + '"]').value }; });
+      var way = (document.querySelector('#modal input[name=snway]:checked') || {}).value;
+      var mark = function (p) { p.days.forEach(function (d) { UI.notified[d.eid + '|' + d.date] = 1; }); };
+      var logIt = function (ps, how) { logOnly('寄出補登通知', (m === '全部' ? '全部月份' : monthLabel(m)) + '：' + ps.length + ' 人（' + ps.map(function (p) { return p.eid; }).join('、') + '），方式：' + how); };
+      if (way === 'xlsx') {
+        var rows = [['員工編號', '姓名', '專案', '缺卡日期', '缺卡類型', '通知內容']];
+        picked.forEach(function (p) { rows.push([p.eid, p.days[0].name, p.days[0].home + '專案', p.days.map(function (d) { return shortDate(d.date); }).join('、'), p.days.map(function (d) { return d.missType; }).join('、'), p.msg]); });
+        var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), '補登通知');
+        XLSX.writeFile(wb, '補登通知清單_' + (m === '全部' ? '全部月份' : m.replace('-', '')) + '.xlsx');
+        picked.forEach(mark); logIt(picked, '下載通知清單'); markDirty(); closeModal(); render(); toast('已下載通知清單，並標記 ' + picked.length + ' 人為「已通知」');
+        return;
+      }
+      // 逐則複製：每複製一則就標記那位同仁已通知
+      var sent = {};
+      openModal('<div class="confirm wide"><h2>寄出補登通知</h2><p>依序按「複製」，貼到給該同仁的 LINE、簡訊或 Email 送出。複製後會標記「已通知」。</p><div class="sn-list">' +
+        picked.map(function (p, i) { return '<div class="notice" data-snrow="' + i + '"><div class="notice-top"><b>' + esc(p.eid) + ' ' + esc(mask(p.days[0].name)) + '</b><span class="muted small">' + p.days.length + ' 天</span><span class="tag good" hidden>已複製</span><button class="btn sm" data-sncopy="' + i + '">' + ico('copy') + ' 複製</button></div><pre class="notice-msg">' + esc(p.msg) + '</pre></div>'; }).join('') +
+        '</div><p class="muted small" id="snProg">已複製 0／' + picked.length + ' 人</p><div class="row"><button class="btn" id="snDone">完成</button></div></div>');
+      $$('#modal [data-sncopy]').forEach(function (b) { b.onclick = function () {
+        var i = +b.dataset.sncopy, p = picked[i]; copyText(p.msg); mark(p); sent[i] = 1; markDirty();
+        var row = document.querySelector('#modal [data-snrow="' + i + '"]'); row.classList.add('done'); row.querySelector('.tag').hidden = false; b.classList.add('ghost');
+        $('#snProg').textContent = '已複製 ' + Object.keys(sent).length + '／' + picked.length + ' 人';
+      }; });
+      $('#snDone').onclick = function () { var ps = picked.filter(function (p, i) { return sent[i]; }); if (ps.length) logIt(ps, '逐則複製'); closeModal(); render(); if (ps.length < picked.length) toast('還有 ' + (picked.length - ps.length) + ' 人沒有複製，仍列在待通知'); };
+    };
+  }
+
   function noticeText(list) {
     var by = {};
     list.forEach(function (d) { (by[d.eid] = by[d.eid] || { name: d.name, proj: d.home, items: [] }).items.push(shortDate(d.date) + '（' + d.missType + '）'); });
@@ -2698,6 +2781,13 @@ if (typeof module !== 'undefined') module.exports = PT;
       '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>生效日</th><th>每小時最低工資</th><th>備註</th><th></th></tr></thead><tbody>' +
       (S.minWage || []).map(function (m, i) { return '<tr>' + td('生效日', '<input type="date" data-mwd="' + i + '" value="' + m.from + '">') + td('每小時最低工資', '<input type="number" data-mwh="' + i + '" value="' + m.hourly + '" step="1">') + td('備註', '<input type="text" data-mwn="' + i + '" value="' + esc(m.note || '') + '">') + td('', '<button class="btn ghost sm" data-mwdel="' + i + '">刪除</button>') + '</tr>'; }).join('') +
       '</tbody></table></div><p class="row"><button class="btn ghost" id="mwAdd">＋新增一列</button><a class="btn ghost" href="https://www.mol.gov.tw/" target="_blank" rel="noopener noreferrer">勞動部官網 ↗</a><a class="btn ghost" href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030001" target="_blank" rel="noopener noreferrer">勞動基準法全文 ↗</a></p><p class="muted small">按鈕只會另開官方網頁，本系統不會傳送任何資料。</p>');
+    var P = S.payday || {};
+    h += fold('發薪日與補登通知', ruleSum(['payday'], P.day > 0 ? '每月 ' + P.day + ' 日發放' + (P.nextMonth ? '上個月' : '當月') + '薪資，發薪前 ' + P.remindDays + ' 天提醒' : '尚未設定（不會提醒）'),
+      '<p class="muted">只用來在發薪前提醒您通知缺卡同仁補登，<b>不影響薪資計算</b>。系統不會自己寄出訊息：按「寄出補登通知」後，由您逐則確認內容再寄出。</p>' +
+      '<h3>發薪日 <span class="tag warn">待企業確認</span></h3><div class="form"><label>每月 <input type="number" id="payDay" min="0" max="31" step="1" value="' + (P.day || 0) + '" style="width:5em"> 日（0＝不設定）</label>' +
+      '<label>發放 <select id="payNext"><option value="1"' + (P.nextMonth ? ' selected' : '') + '>上個月的薪資</option><option value="0"' + (P.nextMonth ? '' : ' selected') + '>當月的薪資</option></select></label>' +
+      '<label>發薪前 <input type="number" id="payRemind" min="0" max="31" step="1" value="' + (P.remindDays || 0) + '" style="width:5em"> 天開始提醒</label></div>' +
+      '<p class="muted small">例如「每月 5 日發放上個月的薪資、發薪前 3 天提醒」：9 月薪資 10/5 發放，10/2 起首頁和待處理會提醒還沒通知的缺卡同仁。月底沒有那一天時（例如 31 日），以該月最後一天計。</p>');
     h += fold('早退與缺卡', ruleSum(['earlyLeave', 'backpayNote'], S.earlyLeave === 'hold' ? '早退比照缺卡，當天先不計薪' : '早退扣分鐘數'), '<h3>早退 <span class="tag">假設</span></h3><div class="form col"><label><select id="earlyLeave"><option value="hold"' + sel(S.earlyLeave, 'hold') + '>比照缺卡：當天先不計薪，列入待處理（建議）</option><option value="deduct"' + sel(S.earlyLeave, 'deduct') + '>扣早退分鐘數（逐字稿無依據）</option></select></label></div>' +
       '<h3>缺卡日補發說明 <span class="tag">待公司規定</span></h3><div class="form col"><label>會印在兼職薪資單上 <input type="text" id="backpayNote" value="' + esc(S.backpayNote) + '"></label></div>');
     h += fold('固定規則（依逐字稿，不提供修改）', '遲到、加班、進位、缺卡等 6 條', '<ul class="rules"><li>遲到：晚幾分鐘扣幾分鐘（秒數不算），扣上班一開始那段時間的時薪；遲到不扣津貼。</li><li>工時照班表算；晚走沒有備註不算加班；早到不另計。</li><li>扣完休息和遲到後，一天超過 8 小時的部分算加班，取當天最後面的時段，時薪用該時段時薪；加班時數只算加班費。</li><li>加班費時薪 = 時薪 + 當月每小時津貼（當月津貼總額 ÷ 當月正常工時，無條件進位到整數；正常工時含國定假日、不含加班）。</li><li>薪資：每天、每種時薪分開算完再無條件進位；國定假日先乘倍數再進位。加班費：每天各段加總後無條件進位。</li><li>缺卡（忘了上班、下班或整天沒打）：補登前當天不計薪資、津貼、加班，也不算入當月正常工時與津貼、人力成本。</li></ul>' +
@@ -2760,6 +2850,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       var eid = b.dataset.pnotice, list = pending().filter(function (d) { return d.status === 'missing' && d.eid === eid && inMonth(d); });
       if (!list.length) return; copyText(noticeMsg(list[0].name, list)); list.forEach(function (d) { UI.notified[d.eid + '|' + d.date] = 1; }); markDirty(); render();
     }; });
+    $$('[data-sendnotice]').forEach(function (b) { b.onclick = function () { sendNoticeDialog(b.dataset.sendnotice); }; });
     var cn = $('#copyNotice'); if (cn) cn.onclick = function () { var l = noticeList(); copyText(noticeText(l)); l.forEach(function (d) { UI.notified[d.eid + '|' + d.date] = 1; }); markDirty(); render(); };
     var pa = $('#printAll'); if (pa) pa.onclick = function () {
       var list = filteredPeople();
@@ -2830,6 +2921,13 @@ if (typeof module !== 'undefined') module.exports = PT;
     $$('[data-rtdel]').forEach(function (b) { b.onclick = function () { S.restTiers.splice(+b.dataset.rtdel, 1); upd('修改規則：休息時數', restTierText()); }; });
     $('#rtAdd').onclick = function () { var t = (S.restTiers || []).slice().sort(function (a, b) { return a.over - b.over; }), last = t[t.length - 1]; S.restTiers = (S.restTiers || []).concat([{ over: last ? last.over + 120 : 240, rest: last ? last.rest : 30 }]); upd('新增規則：休息級距', restTierText()); };
     ['restBefore19', 'restFrom19', 'earlyLeave', 'backpayNote'].forEach(function (id) { var el = $('#' + id); el.onchange = function () { S[id] = el.value; upd('修改規則設定'); }; });
+    // 發薪日：只影響提醒，不重新計算薪資
+    ['payDay', 'payNext', 'payRemind'].forEach(function (id) { var el = $('#' + id); if (el) el.onchange = function () {
+      var P = S.payday = S.payday || { day: 0, nextMonth: true, remindDays: 3 }, v = parseInt(el.value, 10);
+      if (id === 'payNext') P.nextMonth = el.value === '1';
+      else { if (!(v >= 0 && v <= 31)) { toast('請輸入 0～31'); return; } if (id === 'payDay') P.day = v; else P.remindDays = v; }
+      saveSettings(); logOnly('修改設定：發薪日與補登通知', P.day > 0 ? '每月 ' + P.day + ' 日發放' + (P.nextMonth ? '上個月' : '當月') + '薪資，發薪前 ' + P.remindDays + ' 天提醒' : '不設定發薪日'); render();
+    }; });
     $$('[data-nrdel]').forEach(function (b) { b.onclick = function () { var r = S.noteRules[+b.dataset.nrdel]; S.noteRules.splice(+b.dataset.nrdel, 1); upd('刪除規則：班表備註', noteRuleText(r)); }; });
     $('#nrAdd').onclick = function () { noteRuleDialog(''); };
     $$('[data-cal]').forEach(function (b) { b.onclick = function () { UI.calMonth = b.dataset.cal; render(); }; });
