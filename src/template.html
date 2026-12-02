@@ -800,6 +800,44 @@ h2.grp{border-left-color:var(--line)}
 :root[data-theme="dark"]{--warn:var(--bad);--warn-bg:#3a1d1f}
 .chg.up,.chg.down{color:var(--text-2)}
 @media screen and (max-width:1100px){.rs{grid-template-columns:1fr}.rs-nav{position:static;max-height:none}}
+/* ==== 區塊框（全站共用） ==== */
+.box{background:var(--surface);border:1px solid var(--line);border-radius:6px;margin:0 0 14px;overflow:hidden}
+.box-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--surface-2)}
+.box-head h2{margin:0;font-size:1rem}
+.box-sum{color:var(--text-2);font-size:.88rem}
+.box-tools{margin-left:auto;display:flex;gap:8px;align-items:center}
+.box-body{padding:12px 16px}
+.box-body>.tbl-wrap{margin:-12px -16px;border:0;border-radius:0}
+.box-body>.tbl-wrap table{margin:0}
+/* ==== 薪資單：實發一行＋應發明細 ==== */
+.paybox2{margin:6px 0 12px}
+.pb-netline{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 8px;padding:10px 0;border-bottom:2px solid var(--text)}
+.pb-netline b{font-size:1.6rem;font-variant-numeric:tabular-nums}
+table.pb-lines{width:100%;border-collapse:collapse;font-size:.92rem}
+table.pb-lines td{padding:4px 0;border:0}
+table.pb-lines td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.pb-lines tr.grp td{padding-top:10px;font-weight:700}
+table.pb-lines tr.grp td small{font-weight:400;color:var(--text-2);margin-left:10px}
+table.pb-lines tr.sub td{color:var(--text-2);padding-left:18px}
+table.pb-lines tr.sub td.num{padding-left:0}
+table.pb-lines tr.sum td{border-top:1px solid var(--line);font-weight:700;padding-top:8px}
+/* 每日明細：點列展開 */
+table.days tr.exp{display:none}
+table.days tr.exp.open{display:table-row}
+table.days tr.xrow{cursor:pointer}
+table.days tr.xrow:hover td{background:var(--surface-2)}
+.xarr{display:inline-block;width:1em;color:var(--text-2);transition:transform .15s}
+table.days tr.xrow.open .xarr{transform:rotate(90deg)}
+table.days tr.exp td{background:var(--surface-2);font-size:.88rem}
+table.days tr.exp ul{margin:4px 0 0;padding-left:18px}
+@media print{table.days tr.exp{display:none!important}.xarr{display:none}}
+/* ==== 人力成本 ==== */
+table.costsum tr.sup td,table.costbar tr.sup td{color:var(--text-2)}
+table.costsum tbody tr.sup:first-of-type td,table.costsum tr.sup td{border-top:1px dashed var(--line)}
+.hbar{display:flex;align-items:center;gap:8px;min-width:220px}
+.hbar span{display:block;height:12px;background:var(--accent);border-radius:2px}
+.hbar b{font-variant-numeric:tabular-nums;white-space:nowrap}
+table.costbar td small{color:var(--text-2)}
 </style>
 </head>
 <body>

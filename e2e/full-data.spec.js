@@ -35,7 +35,8 @@ test('待處理開啟薪資單時，抽屜內捲動並保留關閉按鈕', async
 
     const drawer = page.locator('#modal.drawer #modalBody');
     await expect(drawer.locator('.focusday')).toBeInViewport();
-    await expect(drawer.locator('.focusday + tr details')).toHaveJSProperty('open', true);
+    // 「這天怎麼算」改成點列展開（不再用 details）：從待處理打開時，當天那一列要自動展開
+    await expect(drawer.locator('.focusday + tr.exp')).toHaveClass(/open/);
     await expect(drawer.getByRole('button', { name: '關閉' })).toBeInViewport();
     expect(await drawer.evaluate(panel => ({
       top: panel.getBoundingClientRect().top,
