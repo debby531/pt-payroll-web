@@ -115,3 +115,11 @@ test('缺下班卡：當天待補登、不計薪', () => {
   const d = day('1800\n2200', { outSec: null });
   assert.equal(d.status, 'missing'); assert.equal(d.wage, 0);
 });
+
+test('發薪日設定只用來提醒，不影響任何金額', () => {
+  // 同一個 18–24 遲到 5 分的班：不設發薪日、設每月 5 日，金額必須完全相同
+  const a = day('1800\n2400', { lateSec: 5 * 60 });
+  const s = S(); s.payday = { day: 5, nextMonth: true, remindDays: 3 };
+  const b = day('1800\n2400', { lateSec: 5 * 60, settings: s });
+  assert.deepEqual([b.wage, b.allowance, b.otPay, b.normalMin], [a.wage, a.allowance, a.otPay, a.normalMin]);
+});
