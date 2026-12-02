@@ -63,18 +63,18 @@ git switch <分支> && git fetch && git merge origin/main
    - 動到計算規則（`src/engine.js`）時，**先**在 `tests/engine.test.js` 寫一題手算案例（人工算出答案，算式寫在註解），再改程式。
    - 7–9 月總額（3,272,203 元）如果因此改變，要把 `e2e/full-data.spec.js` 的數字一起改，並在 PR 寫清楚為什麼變。
 4. **跑測試**：`npm test && npm run e2e`，必須全部通過。
-5. **給組員看結果**：說明改了什麼；畫面有變的話，請組員打開 `dist/index.html` 看。
+5. **給組員看結果，並問有沒有問題**：說明改了什麼；畫面有變的話，附上改前／改後的截圖，或請組員打開 `dist/index.html` 看。**一定要等組員回覆「沒問題」才進行下一步**，有問題就繼續改。
 6. **組員同意後**才 commit、`git push -u origin <分支>`，然後開 PR：
    ```bash
    gh pr create --fill
    ```
    PR 內容照 `.github/pull_request_template.md` 填好，用中文寫清楚改了什麼、為什麼。
-7. 告訴組員：PR 已開，**要等另一位審核人核准**才會合併（repo 管理員例外，見「協作流程」）；合併後網站約 1 分鐘自動更新。
+7. 告訴組員：PR 已開，約 1–2 分鐘後 PR 下方會出現**預覽網址**，可以點進去看改完的網站；**要等另一位審核人核准**才會合併（repo 管理員例外，見「協作流程」）；合併後正式網站約 1 分鐘自動更新。
 
 ### D. 幫組員審核別人的 PR
 
 1. `gh pr list` 列出待審的 PR，`gh pr view <編號>` 看說明，`gh pr diff <編號>` 看改了什麼。
-2. `gh pr checkout <編號>`，跑 `npm test && npm run e2e`，打開 `dist/index.html` 實際看一下。
+2. 請組員點 PR 留言裡的**預覽網址**，和正式網站對照看改了哪裡（要看有資料的畫面，把 `testdata/` 的 Excel 拖進去）。需要更仔細檢查時，再 `gh pr checkout <編號>` 跑 `npm test && npm run e2e`。
 3. 用白話向組員說明：改了什麼、有沒有動到計算、有沒有看到問題。
 4. **由組員決定**核准或要求修改，再代為送出：
    - 核准：`gh pr review <編號> --approve -b "<組員的意見>"`
@@ -127,6 +127,7 @@ git switch <分支> && git fetch && git merge origin/main
 - **審核**：每個 PR 都要另一位審核人核准（名單在 `.github/CODEOWNERS`），不能核准自己的 PR。
   - 例外：repo 管理員（debby531）的 PR 可以不等核准，驗算通過後在 PR 頁面勾選「Merge without waiting for requirements to be met」自己合併。
   - 所有人（含管理員）都一定要開 PR、自動驗算一定要通過。
+- **預覽網站**：每個 PR 驗算通過後，機器人會在 PR 留言一個預覽網址（`.../pr-preview/pr-編號/`），點進去就是改完的網站；推新修改會自動更新，PR 關閉或合併後自動刪除。
 - **自動驗算**：PR 開出後，GitHub 會自動組出網頁、跑兩種測試，約 30 秒。沒過就不能合併。
   - PR 只改了文件（README、CLAUDE.md、`docs/`、Issue／PR 範本、CODEOWNERS）時，只跑手算測試，跳過整套驗算。
 - **核准後又推新修改**，核准會失效，要再審一次。
