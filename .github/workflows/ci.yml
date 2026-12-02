@@ -18,6 +18,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      # PR 只改了文件（README、docs/ 等）時，跳過要開瀏覽器的整套驗算
+      - name: 判斷這次改了什麼
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then echo "full=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git diff --name-only ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }})
+          echo "這次改到的檔案："; echo "$changed"
+          code=$(echo "$changed" | grep -Ev '^(README\.md|CLAUDE\.md|docs/|\.github/ISSUE_TEMPLATE/|\.github/pull_request_template\.md|\.github/CODEOWNERS)' || true)
+          if [ -n "$code" ]; then echo "full=true" >> "$GITHUB_OUTPUT"; else echo "full=false" >> "$GITHUB_OUTPUT"; echo "::notice::只改了文件，跳過整套驗算"; fi
+
       - uses: actions/setup-node@v4
         with: { node-version: 20, cache: npm }
       - run: npm ci
@@ -25,9 +37,18 @@ jobs:
         run: python3 build.py
       - name: 手算測試（計算規則）
         run: npm test
+
+      # 測試用瀏覽器存起來重複用，不用每次重新下載
+      - name: 取出存好的測試瀏覽器
+        if: steps.scope.outputs.full == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: 整套驗算（7–9 月測試資料）
+        if: steps.scope.outputs.full == 'true'
         run: |
-          npx playwright install --with-deps chromium
+          npx playwright install chromium
           npx playwright test
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }
