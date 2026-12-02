@@ -1,0 +1,10 @@
+name: 修改或新功能
+description: 畫面要改、功能要加、發現錯誤
+body:
+  - type: textarea
+    id: what
+    attributes: { label: 想改什麼？ }
+    validations: { required: true }
+  - type: textarea
+    id: why
+    attributes: { label: 為什麼？（誰會用到、現在哪裡不方便） }

@@ -1,0 +1,21 @@
+name: 待確認規則（要問承辦）
+description: 逐字稿沒講清楚、需要向薪資承辦確認的計算規則
+title: "[待確認] "
+labels: [待確認]
+body:
+  - type: textarea
+    id: q
+    attributes: { label: 要問承辦的問題（直接念這句）, placeholder: 大夜班要扣的 1 小時休息，算津貼時是扣 0～1 點還是 2 點以後？ }
+    validations: { required: true }
+  - type: textarea
+    id: why
+    attributes: { label: 逐字稿怎麼說、哪裡不清楚 }
+  - type: textarea
+    id: now
+    attributes: { label: 系統目前怎麼做（暫定） }
+  - type: textarea
+    id: example
+    attributes: { label: 例子與影響金額 }
+  - type: textarea
+    id: answer
+    attributes: { label: 承辦回覆（問到後填） }

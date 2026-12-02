@@ -1,0 +1,1787 @@
+/* ===== 畫面與檔案匯入 ===== */
+(function () {
+  'use strict';
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function money(n) { return Math.round(n).toLocaleString('zh-TW'); }
+  function h2(min) { var v = PT.hrs(min); return v ? v.toLocaleString('zh-TW', { maximumFractionDigits: 2 }) : '0'; }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function monthLabel(m) { return +m.slice(0, 4) + ' 年 ' + (+m.slice(5)) + ' 月'; }
+  function shortDate(iso) { return (+iso.slice(5, 7)) + '/' + (+iso.slice(8)); }
+
+  /* ---------- 狀態（只存在記憶體，關閉或重新整理即清空） ---------- */
+  var DB = { sched: {}, punch: {}, imports: [], extras: [] }, extrasSeq = 0;
+  var R = null; // 計算結果
+  var UI = { tab: 'home', month: null, proj: '全部', q: '', showNames: false, pendMonth: '全部', filter: 'all', sort: { key: 'eid', dir: 1 }, notified: {}, bossMonth: null };
+  var S = loadSettings();
+
+  function migrateSettings(o) {
+    if (!o) return o;
+    if (o.rateNight != null && !o.rateBands) o.rateBands = [{ from: 1260, to: 0, rate: o.rateNight }];
+    if (Array.isArray(o.allow) && !o.allowBands) o.allowBands = [{ from: 1140, to: 1320, amt: o.allow[0] }, { from: 1320, to: 120, amt: o.allow[1] }, { from: 120, to: 480, amt: o.allow[2] }];
+    if (o.supportRates) Object.keys(o.supportRates).forEach(function (L) { var r = o.supportRates[L]; if (Array.isArray(r)) o.supportRates[L] = { base: r[0], bands: [{ from: 1140, to: 1260, rate: r[1] }, { from: 1260, to: 1320, rate: r[2] }, { from: 1320, to: 480, rate: r[3] }] }; });
+    if (Array.isArray(o.ignoreNotes) && !o.noteRules) o.noteRules = o.ignoreNotes.map(function (n) { return { text: n, type: 'ignore' }; });
+    return o;
+  }
+  function loadSettings() {
+    var s = JSON.parse(JSON.stringify(PT.DEFAULTS));
+    try { var t = localStorage.getItem('pt-rule-settings'); if (t) { var o = migrateSettings(JSON.parse(t)); Object.keys(o).forEach(function (k) { if (k in s) s[k] = o[k]; }); } } catch (e) { /* 無法讀取就用預設 */ }
+    return s;
+  }
+  function saveSettings() { try { localStorage.setItem('pt-rule-settings', JSON.stringify(S)); } catch (e) { /* 忽略 */ } }
+
+  function mask(name) {
+    if (UI.showNames || !name) return name || '';
+    if (name.length === 1) return name;
+    if (name.length === 2) return name[0] + '○';
+    return name[0] + '○'.repeat(name.length - 2) + name[name.length - 1];
+  }
+
+  /* ---------- Excel 日期處理（不依賴時區） ---------- */
+  var EPOCH = Date.UTC(1899, 11, 30);
+  function serialToParts(v) {
+    var days = Math.floor(v), secs = Math.round((v - days) * 86400);
+    if (secs >= 86400) { days++; secs -= 86400; }
+    var dt = new Date(EPOCH + days * 86400000);
+    return { iso: dt.getUTCFullYear() + '-' + pad(dt.getUTCMonth() + 1) + '-' + pad(dt.getUTCDate()), secs: secs, day: days };
+  }
+  function isoToDay(iso) { var p = iso.split('-'); return Math.round((Date.UTC(+p[0], +p[1] - 1, +p[2]) - EPOCH) / 86400000); }
+  function validIso(y, m, d) { var dt = new Date(Date.UTC(y, m - 1, d)); return dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d; }
+  function parseDateCell(v, yearHint) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') { if (v < 20000 || v > 80000) return null; return serialToParts(v).iso; }
+    var s = String(v).trim(), x;
+    if ((x = /^(\d{4})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})/.exec(s))) { if (validIso(+x[1], +x[2], +x[3])) return x[1] + '-' + pad(+x[2]) + '-' + pad(+x[3]); return null; }
+    if (yearHint && (x = /^(\d{1,2})\s*[\/月]\s*(\d{1,2})\s*日?$/.exec(s))) { if (validIso(yearHint, +x[1], +x[2])) return yearHint + '-' + pad(+x[1]) + '-' + pad(+x[2]); }
+    return null;
+  }
+  // 打卡時間 -> 相對於「日期」當天 00:00 的秒數
+  function parsePunchCell(v, rowIso) {
+    if (v == null || v === '') return { sec: null };
+    if (typeof v === 'number') {
+      if (v < 1) return { sec: Math.round(v * 86400), timeOnly: true };
+      var p = serialToParts(v); return { sec: (p.day - isoToDay(rowIso)) * 86400 + p.secs };
+    }
+    var s = String(v).trim(), x;
+    if ((x = /^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(s))) {
+      var iso = x[1] + '-' + pad(+x[2]) + '-' + pad(+x[3]);
+      return { sec: (isoToDay(iso) - isoToDay(rowIso)) * 86400 + (+x[4]) * 3600 + (+x[5]) * 60 + (+(x[6] || 0)) };
+    }
+    if ((x = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s))) return { sec: (+x[1]) * 3600 + (+x[2]) * 60 + (+(x[3] || 0)), timeOnly: true };
+    return { sec: null, bad: s };
+  }
+  function projLetter(s) {
+    if (s == null) return '';
+    var x = /([A-Za-z])\s*專案/.exec(String(s)); if (x) return x[1].toUpperCase();
+    x = /^\s*([A-Za-z])\s*$/.exec(String(s)); return x ? x[1].toUpperCase() : '';
+  }
+
+  /* ---------- 讀檔 ---------- */
+  function readFile(file) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () {
+        try {
+          var buf = new Uint8Array(fr.result), wb;
+          if (/\.(csv|txt)$/i.test(file.name)) {
+            var txt = new TextDecoder('utf-8').decode(buf);
+            if (txt.indexOf('�') >= 0) { try { txt = new TextDecoder('big5').decode(buf); } catch (e) { /* 保持 utf-8 */ } }
+            wb = XLSX.read(txt.replace(/^﻿/, ''), { type: 'string', raw: true });
+          } else wb = XLSX.read(buf, { type: 'array', cellDates: false });
+          resolve(wb);
+        } catch (e) { reject(e); }
+      };
+      fr.onerror = function () { reject(fr.error); };
+      fr.readAsArrayBuffer(file);
+    });
+  }
+
+  function findHeader(rows, need) {
+    for (var i = 0; i < Math.min(rows.length, 8); i++) {
+      var r = (rows[i] || []).map(function (c) { return c == null ? '' : String(c).trim(); });
+      if (need.every(function (n) { return r.some(function (c) { return c.indexOf(n) >= 0; }); })) return i;
+    }
+    return -1;
+  }
+  function colOf(hdr, names) {
+    for (var i = 0; i < hdr.length; i++) { var c = hdr[i] == null ? '' : String(hdr[i]).replace(/\s/g, ''); if (names.indexOf(c) >= 0) return i; }
+    for (i = 0; i < hdr.length; i++) { c = hdr[i] == null ? '' : String(hdr[i]); if (names.some(function (n) { return c.indexOf(n) >= 0; })) return i; }
+    return -1;
+  }
+
+  function ingest(file, wb) {
+    var rep = { name: file.name, kinds: {}, rows: 0, months: {}, warns: [], sched: {}, punch: {}, shiftKeys: {}, peopleSet: {}, punchRows: 0 };
+    if (wb.SheetNames.indexOf('其他加扣項') >= 0) { // 系統匯出的結果檔：只還原手動輸入的加扣項
+      var xr = XLSX.utils.sheet_to_json(wb.Sheets['其他加扣項'], { header: 1, raw: true, defval: null, blankrows: false }), hd = xr[0] || [];
+      var c = { m: colOf(hd, ['月份']), e: colOf(hd, ['員工編號']), n: colOf(hd, ['姓名']), t: colOf(hd, ['類別']), i: colOf(hd, ['項目']), a: colOf(hd, ['金額']), r: colOf(hd, ['備註']) };
+      rep.extras = [];
+      xr.slice(1).forEach(function (r) {
+        var amt = Math.round(+r[c.a]), m = String(r[c.m] == null ? '' : r[c.m]).trim();
+        if (!r[c.e] || !(amt > 0) || !/^\d{4}-\d{2}$/.test(m)) return;
+        rep.extras.push({ id: 'x' + (++extrasSeq), month: m, eid: String(r[c.e]).trim(), name: r[c.n] == null ? '' : String(r[c.n]), type: String(r[c.t]).indexOf('扣') >= 0 ? 'ded' : 'add', name2: String(r[c.i] || ''), amount: amt, note: r[c.r] == null ? '' : String(r[c.r]), src: rep.name });
+        rep.months[m] = 1;
+      });
+      rep.kinds['其他加扣項'] = 1; rep.rows += rep.extras.length;
+      rep.warns.push('這是系統匯出的結果檔，只讀取「其他加扣項」；薪資仍以班表與打卡檔計算。');
+      return rep;
+    }
+    wb.SheetNames.forEach(function (sn) {
+      var ws = wb.Sheets[sn];
+      var rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: false });
+      if (!rows.length) return;
+      var yh = (/(20\d{2})(\d{2})/.exec(sn) || /(20\d{2})(\d{2})/.exec(file.name) || [])[1];
+      yh = yh ? +yh : null;
+      var hp = findHeader(rows, ['員工編號', '上班']);
+      if (hp >= 0 && colOf(rows[hp], ['上班打卡', '上班']) >= 0 && colOf(rows[hp], ['日期']) >= 0) { ingestPunch(rows, hp, sn, rep); return; }
+      var hs = findHeader(rows, ['員工編號', '姓名']);
+      if (hs >= 0) { ingestSched(rows, hs, sn, rep, yh, file.name); return; }
+      if (/說明/.test(sn)) return;
+      rep.warns.push('工作表「' + sn + '」找不到「員工編號、姓名」或「上班打卡」標題列，已略過。');
+    });
+    return rep;
+  }
+
+  function ingestSched(rows, hi, sn, rep, yh, fname) {
+    var hdr = rows[hi], ci = colOf(hdr, ['員工編號']), cn = colOf(hdr, ['姓名']), cp = colOf(hdr, ['專案']);
+    var dcols = [];
+    hdr.forEach(function (v, i) { var d = parseDateCell(v, yh); if (d) dcols.push({ i: i, d: d }); });
+    if (dcols.length < 1) { rep.warns.push('班表「' + sn + '」的標題列沒有日期，已略過。'); return; }
+    var sheetProj = projLetter(sn) || projLetter(fname);
+    var n = 0;
+    for (var r = hi + 1; r < rows.length; r++) {
+      var row = rows[r] || [], eid = row[ci] == null ? '' : String(row[ci]).trim();
+      if (!eid) continue;
+      var proj = cp >= 0 ? projLetter(row[cp]) || sheetProj : sheetProj;
+      if (!proj) { rep.warns.push('班表「' + sn + '」看不出是哪個專案（工作表或檔名請包含「A專案」這類字樣），已略過。'); return; }
+      n++;
+      dcols.forEach(function (dc) {
+        var raw = row[dc.i];
+        var key = eid + '|' + dc.d;
+        var rec = { eid: eid, name: row[cn] == null ? '' : String(row[cn]).trim(), home: proj, date: dc.d, raw: raw == null ? '' : String(raw), parsed: PT.parseShift(raw), src: rep.name + '／' + sn };
+        var prev = rep.sched[key];
+        if (prev && !prev.parsed.off && !prev.parsed.blank && !rec.parsed.off && !rec.parsed.blank) rec.dup = prev.src + ' 與 ' + rec.src;
+        if (!prev || !(rec.parsed.off || rec.parsed.blank) || rec.dup) rep.sched[key] = rec;
+        if (!rec.parsed.off && !rec.parsed.blank) rep.shiftKeys[key] = 1;
+        rep.peopleSet[eid] = 1;
+        rep.months[dc.d.slice(0, 7)] = 1;
+      });
+    }
+    rep.kinds['班表'] = 1; rep.rows += n;
+  }
+
+  function ingestPunch(rows, hi, sn, rep) {
+    var hdr = rows[hi];
+    var c = { p: colOf(hdr, ['專案']), e: colOf(hdr, ['員工編號']), n: colOf(hdr, ['姓名']), d: colOf(hdr, ['日期']), i: colOf(hdr, ['上班打卡', '上班']), o: colOf(hdr, ['下班打卡', '下班']) };
+    var n = 0;
+    for (var r = hi + 1; r < rows.length; r++) {
+      var row = rows[r] || [], eid = row[c.e] == null ? '' : String(row[c.e]).trim();
+      if (!eid) continue;
+      var iso = parseDateCell(row[c.d], null);
+      if (!iso) { rep.warns.push('打卡「' + sn + '」第 ' + (r + 1) + ' 列的日期看不懂（' + row[c.d] + '），已略過，請檢查。'); continue; }
+      var a = parsePunchCell(row[c.i], iso), b = parsePunchCell(row[c.o], iso);
+      if (a.bad || b.bad) rep.warns.push('打卡「' + sn + '」第 ' + (r + 1) + ' 列的時間看不懂，該欄視為沒打卡，請檢查。');
+      if (b.timeOnly && a.sec != null && b.sec != null && b.sec <= a.sec) b.sec += 86400; // 只有時間時，下班早於上班視為隔天
+      n++;
+      rep.punch[eid + '|' + iso] = { eid: eid, name: row[c.n] == null ? '' : String(row[c.n]).trim(), proj: projLetter(row[c.p]), date: iso, inSec: a.sec, outSec: b.sec, src: rep.name + '／' + sn };
+      rep.months[iso.slice(0, 7)] = 1;
+    }
+    rep.kinds['打卡紀錄'] = 1; rep.rows += n; rep.punchRows += n;
+  }
+
+  function addFiles(files) {
+    files = Array.prototype.slice.call(files).filter(function (f) { return /\.(xlsx|xlsm|xls|csv|txt)$/i.test(f.name); });
+    if (!files.length) { toast('請選擇 Excel（.xlsx / .xls）或 CSV 檔'); return; }
+    showBusy(true);
+    Promise.all(files.map(function (f) {
+      return readFile(f).then(function (wb) { return ingest(f, wb); }, function (e) { return { name: f.name, error: '檔案無法開啟（' + (e && e.message || e) + '）' }; });
+    })).then(function (reps) {
+      reps.forEach(function (rep) {
+        if (rep.error) { DB.imports.push(rep); return; }
+        // 同檔名重新匯入：先移除舊檔資料
+        var old = DB.imports.findIndex(function (x) { return x.name === rep.name; });
+        if (old >= 0) {
+          DB.imports.splice(old, 1);
+          ['sched', 'punch'].forEach(function (t) { Object.keys(DB[t]).forEach(function (k) { if (DB[t][k].src.indexOf(rep.name + '／') === 0) delete DB[t][k]; }); });
+          DB.extras = DB.extras.filter(function (x) { return x.src !== rep.name; });
+          rep.replaced = true;
+        }
+        Object.keys(rep.sched).forEach(function (k) {
+          var rec = rep.sched[k], prev = DB.sched[k];
+          if (prev && rec.parsed.off && !prev.parsed.off) { /* 較新的檔案寫休，仍以較新的為準 */ }
+          DB.sched[k] = rec;
+        });
+        Object.keys(rep.punch).forEach(function (k) { DB.punch[k] = rep.punch[k]; });
+        (rep.extras || []).forEach(function (x) {
+          if (!DB.extras.some(function (y) { return y.month === x.month && y.eid === x.eid && y.type === x.type && y.name2 === x.name2 && y.amount === x.amount && y.note === x.note; })) DB.extras.push(x);
+        });
+        var parts = [];
+        if (rep.kinds['班表']) parts.push(Object.keys(rep.peopleSet).length + ' 人、' + Object.keys(rep.shiftKeys).length.toLocaleString('zh-TW') + ' 個班');
+        if (rep.kinds['打卡紀錄']) parts.push(rep.punchRows.toLocaleString('zh-TW') + ' 筆打卡');
+        if (rep.extras) parts.push(rep.extras.length + ' 筆其他加扣項');
+        DB.imports.push({ name: rep.name, kinds: Object.keys(rep.kinds).join('、') || '（沒有可用資料）', summary: parts.join('；') || '—', rows: rep.rows, months: Object.keys(rep.months).sort(), warns: rep.warns, replaced: rep.replaced, time: new Date() });
+      });
+      var okNames = reps.filter(function (r) { return !r.error; }).map(function (r) { return r.name; });
+      if (okNames.length) commit('匯入檔案', okNames.join('、')); else recalc();
+      showBusy(false);
+      var errs = reps.filter(function (r) { return r.error; });
+      toast(errs.length ? errs.map(function (r) { return r.name + '：' + r.error; }).join('；') : '匯入完成，已重新計算');
+      if (R && R.days.length) go(UI.tab === 'home' || UI.tab === 'help' ? 'home' : UI.tab);
+      else render();
+    });
+  }
+
+  function recalc() {
+    R = PT.computeAll(DB.sched, DB.punch, S);
+    var ms = monthsList();
+    if (!UI.month || (UI.month !== '全部' && ms.indexOf(UI.month) < 0)) UI.month = ms[ms.length - 1] || null;
+    if (!UI.bossMonth || ms.indexOf(UI.bossMonth) < 0) UI.bossMonth = ms[ms.length - 1] || null;
+    window.__ptResults = R; // 驗證用
+  }
+  function monthsList() {
+    if (!R) return [];
+    var m = {}; R.days.forEach(function (d) { m[d.date.slice(0, 7)] = 1; });
+    return Object.keys(m).sort();
+  }
+  function projList() {
+    var p = {}; if (R) { R.days.forEach(function (d) { if (d.home) p[d.home] = 1; }); }
+    return Object.keys(p).sort();
+  }
+  function costProjList() {
+    var p = {}; projList().forEach(function (x) { p[x] = 1; });
+    if (R) Object.keys(R.cost).forEach(function (k) { p[R.cost[k].proj] = 1; });
+    var home = projList();
+    return Object.keys(p).sort(function (a, b) { var ia = home.indexOf(a) < 0, ib = home.indexOf(b) < 0; return ia !== ib ? (ia ? 1 : -1) : (a < b ? -1 : 1); });
+  }
+  function pending() { return R ? R.days.filter(function (d) { return d.status !== 'ok'; }) : []; }
+  function holdCount() { return pending().filter(function (d) { return PT.STATUS[d.status].kind === 'hold'; }).length; }
+
+  /* ---------- 第4版：薪資資料檔（加密、自動存檔）、變更紀錄、月份關帳 ---------- */
+  var APP_VERSION = '第10版';
+  var PROG = {};     // 每月工作進度：{ '2026-09': { slips: 時間, report: 時間 } }
+  var FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false };
+  var LOG = [];      // 變更紀錄（新的在前）
+  var CLOSED = {};   // 關帳：{ '2026-09': { at, snap: { eid: {name, home, total, add, ded, net} } } }
+  var FS_OK = typeof window.showSaveFilePicker === 'function' && typeof window.showOpenFilePicker === 'function';
+  var CRYPTO_OK = !!(window.crypto && crypto.subtle);
+
+  /* 加密：PBKDF2-SHA256（31 萬次）衍生金鑰 + AES-256-GCM */
+  function b64e(u8) { var s = '', n = 0x8000; for (var i = 0; i < u8.length; i += n) s += String.fromCharCode.apply(null, u8.subarray(i, i + n)); return btoa(s); }
+  function b64d(str) { var s = atob(str), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+  function deriveKey(pw, salt) {
+    return crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']).then(function (base) {
+      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    });
+  }
+  function encryptText(text) {
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, FILE.key, new TextEncoder().encode(text)).then(function (ct) {
+      return JSON.stringify({ 格式: 'PT兼職薪資資料檔', 版本: 1, 說明: '本檔已加密，只能用 PT 薪資核算系統並輸入密碼開啟。', 加密: 'AES-256-GCM / PBKDF2-SHA256 310000', 提示: FILE.hint || '', salt: b64e(FILE.salt), iv: b64e(iv), data: b64e(new Uint8Array(ct)) });
+    });
+  }
+  function decryptFileText(text, pw) {
+    var o; try { o = JSON.parse(text); } catch (e) { return Promise.reject(new Error('這不是薪資資料檔')); }
+    if (!o || o['格式'] !== 'PT兼職薪資資料檔') return Promise.reject(new Error('這不是薪資資料檔'));
+    var salt = b64d(o.salt);
+    return deriveKey(pw, salt).then(function (key) {
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, key, b64d(o.data)).then(function (pt) {
+        return { key: key, salt: salt, data: JSON.parse(new TextDecoder().decode(pt)) };
+      }, function () { throw new Error('密碼不正確'); });
+    });
+  }
+
+  /* 資料打包與還原（原始資料原樣保存，班表格子重新解析） */
+  function serialize() {
+    return JSON.stringify({
+      savedAt: new Date().toISOString(), appVersion: APP_VERSION,
+      sched: Object.keys(DB.sched).map(function (k) { var r = DB.sched[k]; return [r.eid, r.name, r.home, r.date, r.raw, r.src, r.dup || '']; }),
+      punch: Object.keys(DB.punch).map(function (k) { var r = DB.punch[k]; return [r.eid, r.name, r.proj, r.date, r.inSec, r.outSec, r.src]; }),
+      imports: DB.imports, extras: DB.extras, settings: S, log: LOG, closed: CLOSED, notified: UI.notified, progress: PROG
+    });
+  }
+  function loadData(o) {
+    DB = { sched: {}, punch: {}, imports: o.imports || [], extras: o.extras || [] };
+    (o.sched || []).forEach(function (a) { DB.sched[a[0] + '|' + a[3]] = { eid: a[0], name: a[1], home: a[2], date: a[3], raw: a[4], src: a[5], dup: a[6] || undefined, parsed: PT.parseShift(a[4] === '' ? null : a[4]) }; });
+    (o.punch || []).forEach(function (a) { DB.punch[a[0] + '|' + a[3]] = { eid: a[0], name: a[1], proj: a[2], date: a[3], inSec: a[4], outSec: a[5], src: a[6] }; });
+    var s = JSON.parse(JSON.stringify(PT.DEFAULTS));
+    if (o.settings) { migrateSettings(o.settings); Object.keys(o.settings).forEach(function (k) { if (k in s) s[k] = o.settings[k]; }); }
+    S = s; saveSettings();
+    LOG = o.log || []; CLOSED = o.closed || {}; UI.notified = o.notified || {}; PROG = o.progress || {};
+    extrasSeq = DB.extras.reduce(function (m, x) { var n = parseInt(String(x.id).replace(/\D/g, ''), 10) || 0; return Math.max(m, n); }, 0);
+    UI.month = null; UI.bossMonth = null;
+    recalc();
+  }
+
+  /* 存檔 */
+  function markDirty() { FILE.dirty = true; renderChip(); if (FILE.key && FILE.canAuto) { clearTimeout(markDirty._t); markDirty._t = setTimeout(saveNow, 1200); } }
+  function saveNow() {
+    if (!FILE.key) return Promise.resolve(false);
+    if (!FILE.canAuto) { renderChip(); return Promise.resolve(false); }
+    FILE.saving = true; renderChip();
+    return encryptText(serialize()).then(function (txt) {
+      return FILE.handle.createWritable().then(function (w) { return w.write(txt).then(function () { return w.close(); }); });
+    }).then(function () { FILE.saving = false; FILE.dirty = false; FILE.lastSaved = new Date(); renderChip(); return true; }, function (e) {
+      FILE.saving = false; FILE.canAuto = false; renderChip(); toast('自動存檔失敗（' + (e && e.message || e) + '），請按「下載資料檔」手動保存'); return false;
+    });
+  }
+  function downloadDataFile() {
+    if (!FILE.key) return;
+    encryptText(serialize()).then(function (txt) {
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' }));
+      a.download = (FILE.name || 'PT薪資資料.ptdata').replace(/(\.ptdata)?$/, '.ptdata'); document.body.appendChild(a); a.click(); a.remove();
+      if (!FILE.canAuto) { FILE.dirty = false; FILE.lastSaved = new Date(); }
+      renderChip(); toast('已下載資料檔（已加密）');
+    });
+  }
+  function renderChip() {
+    var c = $('#fileChip'); if (!c) return;
+    var t, cls;
+    if (!FILE.key) { t = '未連結資料檔（關閉後資料會清除）'; cls = 'off'; }
+    else if (FILE.saving) { t = '存檔中…'; cls = 'busy'; }
+    else if (FILE.dirty) { t = FILE.canAuto ? '有變更，稍後自動存檔' : '有變更尚未存檔，請按「下載資料檔」'; cls = 'warn'; }
+    else { t = '已存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '') + '（' + FILE.name + '）'; cls = 'ok'; }
+    if (typeof renderSide === 'function' && R !== undefined) renderSide();
+    c.className = 'chip ' + cls; c.textContent = (cls === 'ok' ? '💾 ' : cls === 'off' ? '○ ' : '⚠ ') + t;
+  }
+
+  /* 密碼視窗 */
+  function askPassword(title, msg, needConfirm, opt) {
+    opt = opt || {};
+    return new Promise(function (resolve) {
+      var eye = function (id) { return '<button type="button" class="eye" data-eye="' + id + '" aria-label="顯示或隱藏密碼">👁</button>'; };
+      openModal('<div class="confirm pwbox"><h2>' + esc(title) + '</h2><p>' + msg + '</p>' + (opt.hint ? '<p class="alert warn-bg">密碼提示：' + esc(opt.hint) + '</p>' : '') +
+        '<div class="form col"><label>密碼 <span class="pwrow"><input type="password" id="pw1" autocomplete="' + (needConfirm ? 'new-password' : 'current-password') + '">' + eye('pw1') + '</span></label>' +
+        (needConfirm ? '<ul class="pwrules"><li id="r1">至少 8 個字元</li><li id="r2">有英文字母</li><li id="r3">有數字</li></ul><div class="meter"><b id="pwMeter"></b></div><span class="small" id="pwLevel"></span>' +
+          '<label>再輸入一次 <span class="pwrow"><input type="password" id="pw2" autocomplete="new-password">' + eye('pw2') + '</span></label><span class="small" id="pwMatch"></span>' +
+          '<label>密碼提示（選填）<input type="text" id="pwHint" maxlength="40" placeholder="例如：人資室保管的那組" value="' + esc(opt.hintValue || '') + '"><span class="muted small">提示不會加密，請勿寫出密碼本身。</span></label>' : '') +
+        '</div><p class="bad" id="pwErr"></p><div class="row"><button class="btn" id="pwOk">確定</button><button class="btn ghost" id="pwNo">取消</button></div></div>');
+      var check = function () {
+        var a = $('#pw1').value, r = [a.length >= 8, /[A-Za-z]/.test(a), /\d/.test(a)];
+        ['r1', 'r2', 'r3'].forEach(function (id, i) { $('#' + id).className = r[i] ? 'ok' : ''; });
+        var score = r.filter(Boolean).length + (a.length >= 12 ? 1 : 0) + (/[^A-Za-z0-9]/.test(a) ? 1 : 0);
+        $('#pwMeter').style.width = Math.min(100, score * 20) + '%'; $('#pwMeter').className = score >= 4 ? 'strong' : score >= 3 ? 'mid' : 'weak';
+        $('#pwLevel').textContent = a ? '強度：' + (score >= 4 ? '強' : score >= 3 ? '中' : '弱') : '';
+        var b = $('#pw2').value; $('#pwMatch').textContent = b ? (a === b ? '✓ 兩次輸入相同' : '✕ 兩次輸入不一樣') : ''; $('#pwMatch').className = 'small ' + (b && a === b ? 'good-t' : 'bad');
+        return r.every(Boolean);
+      };
+      var ok = function () {
+        var a = $('#pw1').value;
+        if (!a) { $('#pwErr').textContent = '請輸入密碼'; return; }
+        if (needConfirm) {
+          if (!check()) { $('#pwErr').textContent = '密碼需至少 8 個字元，並包含英文字母和數字'; return; }
+          if (a !== $('#pw2').value) { $('#pwErr').textContent = '兩次輸入的密碼不一樣'; return; }
+        }
+        var hint = needConfirm ? $('#pwHint').value.trim() : '';
+        if (hint && a && hint.indexOf(a) >= 0) { $('#pwErr').textContent = '提示裡不能包含密碼本身'; return; }
+        closeModal(); resolve(needConfirm ? { pw: a, hint: hint } : a);
+      };
+      $$('#modal [data-eye]').forEach(function (b) { b.onclick = function () { var i = $('#' + b.dataset.eye); i.type = i.type === 'password' ? 'text' : 'password'; }; });
+      $$('#modal #pw1, #modal #pw2').forEach(function (i) {
+        i.oninput = function () { $('#pwErr').textContent = ''; if (needConfirm) check(); };
+        i.onkeyup = function (e) { if (needConfirm) check(); $('#pwErr').textContent = e.getModifierState && e.getModifierState('CapsLock') ? '注意：大寫鎖定（Caps Lock）已開啟' : ''; };
+        i.onkeydown = function (e) { if (e.key === 'Enter') ok(); };
+      });
+      $('#pwOk').onclick = ok; $('#pwNo').onclick = function () { closeModal(); resolve(null); };
+      setTimeout(function () { $('#pw1').focus(); }, 30);
+    });
+  }
+  /* 驗證碼：用來確認密碼（變更密碼、解除鎖定），不必重新讀檔 */
+  function setKey(key, salt) {
+    FILE.key = key; FILE.salt = salt;
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, new TextEncoder().encode('PT-OK')).then(function (ct) { FILE.verifier = { iv: iv, ct: new Uint8Array(ct) }; });
+  }
+  function verifyPassword(pw) {
+    return deriveKey(pw, FILE.salt).then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: FILE.verifier.iv }, k, FILE.verifier.ct).then(function () { return true; }, function () { return false; }); });
+  }
+  /* 閒置自動鎖定 */
+  var LOCK_MIN = 15, lockTimer = null;
+  function resetLockTimer() { clearTimeout(lockTimer); if (FILE.key && !document.body.classList.contains('locked')) lockTimer = setTimeout(lockApp, LOCK_MIN * 60000); }
+  function lockApp() {
+    if (!FILE.key) return;
+    closeModal(); document.body.classList.add('locked');
+    var L = $('#lockScreen');
+    L.innerHTML = '<div class="lockbox"><h2>🔒 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定」後會鎖住畫面。資料仍在，' + (FILE.dirty ? '<b>有變更尚未存檔</b>，' : '') + '請輸入資料檔密碼繼續。</p>' + (FILE.hint ? '<p class="muted">密碼提示：' + esc(FILE.hint) + '</p>' : '') +
+      '<div class="pwrow"><input type="password" id="unlockPw" autocomplete="current-password" aria-label="密碼"><button type="button" class="eye" id="unlockEye" aria-label="顯示密碼">👁</button></div><p class="bad" id="unlockErr"></p><button class="btn" id="unlockBtn">解除鎖定</button></div>';
+    L.hidden = false;
+    var go3 = function () { var pw = $('#unlockPw').value; if (!pw) return; verifyPassword(pw).then(function (ok) { if (ok) { L.hidden = true; L.innerHTML = ''; document.body.classList.remove('locked'); resetLockTimer(); } else $('#unlockErr').textContent = '密碼不正確'; }); };
+    $('#unlockBtn').onclick = go3; $('#unlockPw').onkeydown = function (e) { if (e.key === 'Enter') go3(); };
+    $('#unlockEye').onclick = function () { var i = $('#unlockPw'); i.type = i.type === 'password' ? 'text' : 'password'; };
+    setTimeout(function () { $('#unlockPw').focus(); }, 30);
+  }
+  ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { if (!document.body.classList.contains('locked')) resetLockTimer(); }, { passive: true }); });
+  function createDataFile() {
+    if (!CRYPTO_OK) { toast('這個瀏覽器無法加密，請改用 Chrome 或 Edge'); return; }
+    var pick = FS_OK ? window.showSaveFilePicker({ suggestedName: 'PT薪資資料.ptdata', types: [{ description: 'PT 薪資資料檔', accept: { 'application/json': ['.ptdata'] } }] }) : Promise.resolve(null);
+    pick.then(function (handle) {
+      return askPassword('設定資料檔密碼', '之後每次開啟資料檔都要輸入這個密碼。<b>密碼遺失就無法開啟</b>，請交由公司指定的人保管。', true).then(function (r) {
+        if (!r) return;
+        var salt = crypto.getRandomValues(new Uint8Array(16)); FILE.hint = r.hint;
+        return deriveKey(r.pw, salt).then(function (key) { return setKey(key, salt).then(function () { return key; }); }).then(function (key) {
+          FILE.handle = handle; FILE.canAuto = !!handle; FILE.name = handle ? handle.name : 'PT薪資資料.ptdata';
+          LOG.unshift({ t: Date.now(), label: '建立薪資資料檔', added: 0, removed: 0, changes: [], delta: 0 });
+          if (handle) return saveNow().then(function () { toast('已建立資料檔，之後每次變更都會自動存檔'); render(); });
+          downloadDataFile(); render();
+        });
+      });
+    }, function (e) { if (e && e.name !== 'AbortError') toast('無法建立檔案：' + e.message); });
+  }
+  function openDataFile() {
+    if (!CRYPTO_OK) { toast('這個瀏覽器無法解密，請改用 Chrome 或 Edge'); return; }
+    var go2 = function (text, handle, name) {
+      var hint = ''; try { hint = JSON.parse(text)['提示'] || ''; } catch (e) { /* 不是資料檔，稍後會提示 */ }
+      return askPassword('輸入資料檔密碼', '開啟「' + esc(name) + '」。', false, { hint: hint }).then(function (pw) {
+        if (!pw) return;
+        showBusy(true);
+        return decryptFileText(text, pw).then(function (r) {
+          loadData(r.data);
+          FILE.hint = hint; setKey(r.key, r.salt); FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(r.data.savedAt);
+          FILE.canAuto = false;
+          var finish = function () { showBusy(false); renderChip(); go('home'); toast('已開啟資料檔（最後存檔：' + FILE.lastSaved.toLocaleString('zh-TW') + '）'); };
+          if (handle && handle.requestPermission) return handle.requestPermission({ mode: 'readwrite' }).then(function (p) { FILE.canAuto = p === 'granted'; finish(); }, finish);
+          finish();
+        }, function (e) { showBusy(false); toast(e.message || '無法開啟'); });
+      });
+    };
+    var start = function () {
+      if (FS_OK) {
+        window.showOpenFilePicker({ types: [{ description: 'PT 薪資資料檔', accept: { 'application/json': ['.ptdata'] } }] }).then(function (hs) {
+          var h = hs[0]; return h.getFile().then(function (f) { return f.text(); }).then(function (t) { return go2(t, h, h.name); });
+        }, function (e) { if (e && e.name !== 'AbortError') toast('無法開啟：' + e.message); });
+      } else {
+        var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.ptdata,application/json';
+        inp.onchange = function () { var f = inp.files[0]; if (f) f.text().then(function (t) { go2(t, null, f.name); }); };
+        inp.click();
+      }
+    };
+    if (DB.imports.length && (!FILE.key || FILE.dirty)) confirmBox('開啟其他資料檔？', '目前畫面上的資料<b>尚未存檔</b>，開啟後會被取代。', '仍要開啟', start); else start();
+  }
+  function changePassword() {
+    askPassword('變更資料檔密碼：先輸入目前的密碼', '為了安全，請先輸入<b>目前</b>的密碼。', false, { hint: FILE.hint }).then(function (cur) {
+      if (!cur) return;
+      verifyPassword(cur).then(function (ok) {
+        if (!ok) { toast('目前的密碼不正確，無法變更'); return; }
+        askPassword('設定新密碼', '請輸入新的密碼。', true, { hintValue: FILE.hint }).then(function (r) {
+          if (!r) return;
+          var salt = crypto.getRandomValues(new Uint8Array(16)); FILE.hint = r.hint;
+          deriveKey(r.pw, salt).then(function (k) { return setKey(k, salt); }).then(function () { logOnly('變更資料檔密碼'); if (!FILE.canAuto) downloadDataFile(); toast('密碼已變更，下次開啟請用新密碼'); });
+        });
+      });
+    });
+  }
+  function unlinkDataFile() {
+    var doit = function () { clearTimeout(lockTimer); FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; DB = { sched: {}, punch: {}, imports: [], extras: [] }; LOG = []; CLOSED = {}; PROG = {}; UI.notified = {}; R = null; UI.month = null; renderChip(); go('home'); };
+    confirmBox('關閉資料檔？', '畫面上的資料會清除；資料檔本身<b>不會</b>被刪除，之後可以再開啟。' + (FILE.dirty ? '<br><b class="bad">目前有變更尚未存檔！</b>' : ''), '關閉', doit);
+  }
+  function progressCard() {
+    var ms = monthsList(); if (!ms.length) return '';
+    var m = UI.progMonth && ms.indexOf(UI.progMonth) >= 0 ? UI.progMonth : ms[ms.length - 1];
+    var days = R.days.filter(function (d) { return d.date.slice(0, 7) === m; });
+    var hasSched = days.some(function (d) { return d.raw; }), hasPunch = days.some(function (d) { return d.hasPunchRow; });
+    var hold = days.filter(function (d) { return PT.STATUS[d.status].kind === 'hold'; });
+    var unNotified = hold.filter(function (d) { return d.status === 'missing' && !UI.notified[d.eid + '|' + d.date]; }).length;
+    var pg = PROG[m] || {}, tm = function (t) { return new Date(t).toLocaleDateString('zh-TW'); };
+    var steps = [
+      ['import', '匯入班表與打卡', hasSched && hasPunch, hasSched && hasPunch ? '已匯入' : (hasSched ? '還缺打卡紀錄' : '還缺班表'), 'home'],
+      ['pending', '處理待處理（缺卡補登等）', !hold.length, hold.length ? hold.length + ' 天待處理' + (unNotified ? '，' + unNotified + ' 天還沒通知' : '，都已通知') : '沒有待處理', 'pending'],
+      ['pay', '列印薪資單給同仁', !!pg.slips, pg.slips ? tm(pg.slips) + ' 已列印' : '尚未列印', 'pay'],
+      ['boss', '給主管月報', !!pg.report, pg.report ? tm(pg.report) + ' 已列印' : '尚未列印', 'boss'],
+      ['close', '關帳', !!CLOSED[m], CLOSED[m] ? tm(CLOSED[m].at) + ' 已關帳' : '發薪後再關帳', 'pay']
+    ];
+    var h = '<ol class="progress">' + steps.map(function (s, i) {
+      var cur = !s[2] && steps.slice(0, i).every(function (x) { return x[2]; });
+      return '<li class="' + (s[2] ? 'done' : cur ? 'cur' : '') + '"><span class="pg-dot">' + (s[2] ? '✓' : i + 1) + '</span><div><b>' + s[1] + '</b><small>' + s[3] + '</small></div>' + (s[0] === 'import' ? '' : '<button class="btn ' + (cur ? '' : 'ghost') + ' sm" data-step="' + s[4] + '" data-m="' + m + '">' + (cur ? '去處理' : '查看') + '</button>') + '</li>';
+    }).join('') + '</ol>';
+    return card(monthLabel(m) + ' 的工作進度', h, 'progcard', monthButtons(m, false, 'data-prog'));
+  }
+  function dataFileCard() {
+    var h;
+    if (!CRYPTO_OK) return card('薪資資料檔', '<p class="alert warn-bg">這個瀏覽器不支援加密，無法使用資料檔。請改用 Chrome 或 Edge 開啟本系統。</p>');
+    if (!FILE.key && DB.imports.length) {
+      return '<section class="card datafile slimfile"><div class="row"><b>⚠ 目前資料還沒保存</b><span class="muted small">關閉網頁後會清除</span><button class="btn sm" id="dfNew">建立新資料檔（保存目前資料）</button><button class="btn ghost sm" id="dfOpen">開啟其他資料檔</button><button class="btn ghost sm" data-clear="1">🗑 清除目前資料</button></div></section>';
+    }
+    if (!FILE.key) {
+      h = '<p>把所有月份的班表、打卡、加扣項、規則、變更紀錄與關帳資料，<b>加密存成一個檔案</b>（.ptdata）。建議存在公司指定、有權限控管的資料夾。' + (FS_OK ? '建立後，每次匯入或修改都會<b>自動存檔</b>。' : '這個瀏覽器不支援自動存檔，每次變更後請按「下載資料檔」。') + '</p>' +
+        '<div class="row"><button class="btn" id="dfOpen">開啟資料檔</button><button class="btn ghost" id="dfNew">建立新資料檔' + (DB.imports.length ? '（保存目前資料）' : '') + '</button></div>' +
+        '<p class="muted small">第一次使用：先匯入班表與打卡，再按「建立新資料檔」。之後每次只要「開啟資料檔」，再匯入新月份即可。</p>';
+    } else {
+      return '<section class="card datafile slimfile"><div class="row"><b>💾 ' + esc(FILE.name) + '</b><span class="muted small">' + (FILE.canAuto ? '自動存檔' : '手動下載存檔') + '・最後存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleString('zh-TW') : '—') + '</span>' + (FILE.canAuto ? '' : '<button class="btn sm" id="dfDown">下載資料檔</button>') + '<button class="btn ghost sm" id="lockNow" title="離開座位時先鎖定畫面">🔒 鎖定</button><button class="btn ghost sm" data-clear="1">🗑 清除目前資料</button></div><details><summary>資料檔管理（備份、變更密碼、關閉）</summary>' + dfDetail() + '</details></section>';
+    }
+    return card('薪資資料檔', h, 'datafile');
+  }
+  function dfDetail() {
+    var h;
+    {
+      h = '<div class="att"><div><span>資料檔</span><b>' + esc(FILE.name) + '</b></div><div><span>存檔方式</span><b>' + (FILE.canAuto ? '自動存檔' : '手動下載') + '</b></div><div><span>最後存檔</span><b>' + (FILE.lastSaved ? FILE.lastSaved.toLocaleString('zh-TW') : '—') + '</b></div><div><span>變更紀錄</span><b>' + LOG.length + ' 筆</b></div><div><span>已關帳月份</span><b>' + (Object.keys(CLOSED).sort().map(function (m) { return (+m.slice(5)) + '月'; }).join('、') || '無') + '</b></div></div>' +
+        '<div class="row">' + (FILE.canAuto ? '<button class="btn" id="dfSave">立即存檔</button>' : '') + '<button class="btn ghost" id="dfDown2">下載資料檔' + (FILE.canAuto ? '（另存備份）' : '') + '</button><button class="btn ghost" id="dfPw">變更密碼</button><button class="btn ghost" id="dfClose">關閉資料檔</button></div>';
+    }
+    return h;
+  }
+
+  /* 變更紀錄：每次變更前後比對每一天的原始資料與金額 */
+  function snapshot() {
+    var m = {};
+    if (R) R.days.forEach(function (d) { m[d.eid + '|' + d.date] = { n: d.name, st: d.status, amt: d.status === 'ok' ? d.wage + d.allowance + d.otPay : 0, raw: d.raw || '', pin: d.punchIn, pout: d.punchOut }; });
+    return m;
+  }
+  function commit(label, extra) {
+    var before = snapshot(); recalc(); var after = snapshot();
+    var ch = [], added = 0, removed = 0, delta = 0, keys = {};
+    Object.keys(before).forEach(function (k) { keys[k] = 1; }); Object.keys(after).forEach(function (k) { keys[k] = 1; });
+    Object.keys(keys).forEach(function (k) {
+      var b = before[k], a = after[k];
+      if (!b) { added++; delta += a.amt; return; }
+      if (!a) { removed++; delta -= b.amt; return; }
+      if (b.st !== a.st || b.amt !== a.amt || b.raw !== a.raw || b.pin !== a.pin || b.pout !== a.pout) { ch.push([k, a.n || b.n, b, a]); delta += a.amt - b.amt; }
+    });
+    LOG.unshift({ t: Date.now(), label: label, extra: extra || '', added: added, removed: removed, changes: ch.slice(0, 3000), more: Math.max(0, ch.length - 3000), delta: delta });
+    if (LOG.length > 500) LOG.length = 500;
+    markDirty();
+  }
+  function logOnly(label, extra, net) { LOG.unshift({ t: Date.now(), label: label, extra: extra || '', added: 0, removed: 0, changes: [], delta: 0, net: net || 0 }); markDirty(); }
+  function stText(x) {
+    var p = function (s) { return s == null ? '無' : PT.secText(s); };
+    return PT.STATUS[x.st].label + (x.st === 'ok' ? ' ' + money(x.amt) + ' 元' : '') + '｜打卡 ' + p(x.pin) + '–' + p(x.pout) + (x.raw ? '｜班表 ' + x.raw.replace(/\n/g, ' ') : '');
+  }
+  function viewLog() {
+    var h = card('', '<h1>變更紀錄</h1><p class="lead" style="margin:0">每次匯入、新增或刪除加扣項、修改規則、關帳，系統都會記下時間、內容，以及哪幾天的資料或金額有變動。紀錄會存在薪資資料檔裡。</p>', 'slim');
+    if (!LOG.length) return h + card('', '<p class="muted">目前沒有紀錄。</p>');
+    var kinds = [['', '全部類別'], ['匯入', '匯入檔案'], ['加扣項', '加扣項'], ['規則', '規則'], ['關帳', '關帳'], ['資料檔', '資料檔與密碼']];
+    var lq = (UI.logQ || '').trim(), lk = UI.logKind || '';
+    var list = LOG.filter(function (e) {
+      if (lk && (e.label + (lk === '資料檔' ? '' : '')).indexOf(lk === '資料檔' ? '資料檔' : lk) < 0 && !(lk === '資料檔' && e.label.indexOf('密碼') >= 0)) return false;
+      if (!lq) return true;
+      if ((e.label + ' ' + (e.extra || '')).indexOf(lq) >= 0) return true;
+      return (e.changes || []).some(function (c) { return c[0].toUpperCase().indexOf(lq.toUpperCase()) >= 0 || (c[1] || '').indexOf(lq) >= 0; });
+    });
+    h += card('', '<div class="row filters"><input type="search" id="lq" data-search="logQ" placeholder="搜尋內容、員編或姓名" value="' + esc(lq) + '" aria-label="搜尋紀錄"><select data-filtersel="logKind" aria-label="類別">' + kinds.map(function (k) { return '<option value="' + k[0] + '"' + (lk === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select><span class="muted">共 ' + list.length + ' 筆</span></div>', 'slim');
+    if (!list.length) return h + card('', '<p class="muted">沒有符合條件的紀錄。</p>');
+    list.slice(0, 200).forEach(function (e, i) {
+      var sum = [];
+      if (e.added) sum.push('新增 ' + e.added.toLocaleString('zh-TW') + ' 天資料');
+      if (e.removed) sum.push('移除 ' + e.removed + ' 天');
+      if (e.changes && e.changes.length) sum.push(e.changes.length + (e.more ? '+' + e.more : '') + ' 天有變動');
+      if (e.delta) sum.push('薪資、津貼、加班費合計 ' + signed(e.delta) + ' 元');
+      if (e.net) sum.push('實發 ' + signed(e.net) + ' 元');
+      var body = '<p>' + (e.extra ? esc(e.extra) + '　' : '') + '<span class="muted">' + (sum.join('；') || '不影響金額') + '</span></p>';
+      if (e.changes && e.changes.length) {
+        body += '<details' + (i === 0 ? ' open' : '') + '><summary>看變動的日子（' + e.changes.length + ' 天）</summary><div class="tbl-wrap"><table class="rtable"><thead><tr><th>日期</th><th>員編</th><th>姓名</th><th>變更前</th><th>變更後</th><th class="num">金額變化</th></tr></thead><tbody>' +
+          e.changes.slice(0, 300).map(function (c) { var k = c[0].split('|'); return '<tr>' + td('日期', shortDate(k[1]), 'nowrap') + td('員編', esc(k[0])) + td('姓名', esc(mask(c[1]))) + td('變更前', esc(stText(c[2]))) + td('變更後', esc(stText(c[3]))) + td('金額變化', signed(c[3].amt - c[2].amt), 'num strong') + '</tr>'; }).join('') +
+          '</tbody></table></div>' + (e.changes.length > 300 ? '<p class="muted small">只顯示前 300 天。</p>' : '') + '</details>';
+      }
+      h += card(esc(e.label), body, 'logcard', '<span class="muted">' + new Date(e.t).toLocaleString('zh-TW') + '</span>');
+    });
+    return h;
+  }
+
+  /* 月份關帳 */
+  function monthNets(m) {
+    var out = {};
+    R.people.forEach(function (p) { if (p.month !== m) return; var ex = extrasFor(p.eid, m); out[p.eid] = { name: p.name, home: p.home, total: p.t.total, add: ex.add, ded: ex.ded, net: p.t.total + ex.add - ex.ded }; });
+    DB.extras.forEach(function (x) { if (x.month === m && !out[x.eid]) { var ex = extrasFor(x.eid, m); out[x.eid] = { name: x.name, home: '', total: 0, add: ex.add, ded: ex.ded, net: ex.add - ex.ded }; } });
+    return out;
+  }
+  function closedDiff(m) {
+    var c = CLOSED[m]; if (!c) return [];
+    var now = monthNets(m), keys = {}; Object.keys(c.snap).forEach(function (k) { keys[k] = 1; }); Object.keys(now).forEach(function (k) { keys[k] = 1; });
+    return Object.keys(keys).sort().map(function (k) { var a = c.snap[k] || { net: 0, name: (now[k] || {}).name }, b = now[k] || { net: 0, name: a.name }; return { eid: k, name: b.name || a.name, paid: a.net, now: b.net, diff: b.net - a.net }; }).filter(function (x) { return x.diff; });
+  }
+  function closeMonth(m) {
+    var hold = pending().filter(function (d) { return d.date.slice(0, 7) === m && PT.STATUS[d.status].kind === 'hold'; }).length;
+    confirmBox('關帳 ' + monthLabel(m) + '？', '系統會記下這個月每個人的<b>實發金額</b>（共 ' + Object.keys(monthNets(m)).length + ' 人）。關帳後如果再匯入補登或修正，不會改掉已發金額的紀錄，而是另外列出「補發／扣回差額」。' + (hold ? '<br><b class="bad">這個月還有 ' + hold + ' 天待處理（缺卡等），關帳後補登會變成補發差額。</b>' : ''), '確定關帳', function () {
+      CLOSED[m] = { at: Date.now(), snap: monthNets(m) }; logOnly('關帳 ' + monthLabel(m), '記錄 ' + Object.keys(CLOSED[m].snap).length + ' 人的實發金額'); render(); toast(monthLabel(m) + ' 已關帳');
+    });
+  }
+  function reopenMonth(m) {
+    confirmBox('解除 ' + monthLabel(m) + ' 關帳？', '會刪除關帳時記錄的已發金額，之後不再顯示補發差額。這個動作會寫入變更紀錄。', '解除關帳', function () { delete CLOSED[m]; logOnly('解除關帳 ' + monthLabel(m)); render(); });
+  }
+  function closedCard(m) {
+    var c = CLOSED[m]; if (!c) return '';
+    var diffs = closedDiff(m), sum = diffs.reduce(function (a, x) { return a + x.diff; }, 0);
+    var h = '<p class="alert good-bg">🔒 ' + monthLabel(m) + ' 已於 ' + new Date(c.at).toLocaleString('zh-TW') + ' 關帳。下方「實發」為目前資料重算的金額。</p>';
+    if (!diffs.length) h += '<p class="muted">關帳後沒有任何金額變動。</p>';
+    else h += '<p>關帳後有 <b>' + diffs.length + '</b> 人金額變動，合計 <b>' + signed(sum) + ' 元</b>。補發或扣回的期別，請依公司規定（企業確認問題 #1）。</p>' +
+      '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>員編</th><th>姓名</th><th class="num">關帳時實發</th><th class="num">目前重算</th><th class="num">差額</th><th>處理</th></tr></thead><tbody>' +
+      diffs.map(function (x) { return '<tr>' + td('員編', esc(x.eid)) + td('姓名', esc(mask(x.name))) + td('關帳時實發', money(x.paid), 'num') + td('目前重算', money(x.now), 'num') + td('差額', signed(x.diff), 'num strong') + td('處理', x.diff > 0 ? '<span class="tag good">應補發</span>' : '<span class="tag warn">應扣回</span>') + '</tr>'; }).join('') + '</tbody></table></div>';
+    return card('關帳狀態與補發差額', h);
+  }
+  function closedNote(p) {
+    var c = CLOSED[p.month]; if (!c) return '';
+    var d = closedDiff(p.month).find(function (x) { return x.eid === p.eid; });
+    return d ? '<p class="alert warn-bg">本月已關帳。關帳時實發 ' + money(d.paid) + ' 元，補登或修正後重算為 ' + money(d.now) + ' 元，' + (d.diff > 0 ? '應補發 ' : '應扣回 ') + money(Math.abs(d.diff)) + ' 元（依公司規定期別處理）。</p>' : '';
+  }
+
+  /* ---------- 共用 UI ---------- */
+  function toast(msg) {
+    var t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('show'); }, 5000);
+  }
+  function showBusy(b) { $('#busy').hidden = !b; }
+  function go(tab) { UI.tab = tab; render(); window.scrollTo(0, 0); }
+  function hm(min) { return PT.hm(min); }
+  function pct(a, b) { return b ? (a / b * 100) : 0; }
+  function chg(cur, prev) {
+    if (!prev) return '';
+    var pc = (cur - prev) / prev * 100;
+    return '<span class="chg ' + (pc >= 0 ? 'up' : 'down') + '">' + (pc >= 0 ? '▲ ' : '▼ ') + Math.abs(pc).toFixed(1) + '%</span>';
+  }
+  function signed(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + money(Math.abs(n)); }
+
+  function rulesDiff() {
+    var D = PT.DEFAULTS, out = [];
+    var names = { holidays: '國定假日', holidayMult: '國定假日薪資倍數', rateNormal: '基本時薪', rateBands: '時薪時段', supportRates: '支援專案時薪', allowBands: '晚班津貼時段', restTiers: '休息時數', ot1: '加班倍率(前2小時)', ot2: '加班倍率(第3小時起)', otHolidayMult: '國定假日加班倍數', restBefore19: '休息位置(19點前上班)', restFrom19: '休息位置(19點後上班)', earlyLeave: '早退處理', backpayNote: '補發說明', minWage: '最低工資表', noteRules: '班表備註規則' };
+    Object.keys(names).forEach(function (k) { if (JSON.stringify(S[k]) !== JSON.stringify(D[k])) out.push(names[k]); });
+    return out;
+  }
+
+  function render() {
+    var has = R && R.days.length;
+    $$('#nav button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.tab === UI.tab);
+      b.disabled = !has && ['pending', 'pay', 'boss', 'daily'].indexOf(b.dataset.tab) >= 0;
+    });
+    var hc = holdCount();
+    $('#navPend').textContent = hc ? hc : '';
+    $('#navPend').hidden = !hc;
+    renderSide(); renderKpi();
+    var diff = rulesDiff(), rb = $('#rulesBar');
+    rb.hidden = !diff.length;
+    if (diff.length) rb.innerHTML = '⚠ 目前使用的規則與預設值（依逐字稿）不同：' + esc(diff.join('、')) + '。<button class="link" data-goto="rules">查看規則設定</button>';
+    var v = $('#view');
+    renderChip();
+    var mbt = $('#moreBtn'); if (mbt) mbt.classList.toggle('on', ['log', 'rules', 'help'].indexOf(UI.tab) >= 0);
+    if (UI.tab === 'cost') UI.tab = 'boss';
+    var f = { home: viewHome, import: viewImport, pending: viewPending, pay: viewPay, boss: viewBoss, daily: viewDaily, log: viewLog, rules: viewRules, help: viewHelp }[UI.tab] || viewHome;
+    var html = f(), nFold = (html.match(/data-fold="/g) || []).length;
+    v.innerHTML = (nFold >= 2 ? '<div class="foldbar"><button class="btn ghost sm" data-foldall="1">＋ 全部展開</button><button class="btn ghost sm" data-foldall="0">－ 全部收起</button></div>' : '') + html;
+    bindView();
+  }
+
+  function monthButtons(cur, withAll, attr) {
+    attr = attr || 'data-month';
+    var ms = monthsList(), multiY = ms.length && ms[0].slice(0, 4) !== ms[ms.length - 1].slice(0, 4);
+    var lab = function (m) { return multiY ? (+m.slice(2, 4)) + '/' + (+m.slice(5)) + ' 月' : (+m.slice(5)) + ' 月'; };
+    if (ms.length <= 1 && !withAll) {
+      var out = '<div class="seg" role="group" aria-label="選擇月份">';
+      if (withAll) out += '<button ' + attr + '="全部" class="' + (cur === '全部' ? 'on' : '') + '">全部月份</button>';
+      ms.forEach(function (m) { out += '<button ' + attr + '="' + m + '" class="' + (cur === m ? 'on' : '') + '">' + lab(m) + '</button>'; });
+      return out + '</div>';
+    }
+    var i = ms.indexOf(cur);
+    return '<div class="mpick" role="group" aria-label="選擇月份"><button class="btn ghost sm" ' + attr + '="' + (i > 0 ? ms[i - 1] : cur) + '"' + (i > 0 ? '' : ' disabled') + ' title="上一個月">◀</button>' +
+      '<select data-msel="' + attr + '" aria-label="選擇月份">' + (withAll ? '<option value="全部"' + (cur === '全部' ? ' selected' : '') + '>全部月份</option>' : '') +
+      ms.slice().reverse().map(function (m) { return '<option value="' + m + '"' + (m === cur ? ' selected' : '') + '>' + monthLabel(m) + '</option>'; }).join('') + '</select>' +
+      '<button class="btn ghost sm" ' + attr + '="' + (i >= 0 && i < ms.length - 1 ? ms[i + 1] : cur) + '"' + (i >= 0 && i < ms.length - 1 ? '' : ' disabled') + ' title="下一個月">▶</button></div>';
+  }
+  function td(label, html, cls) { return '<td data-label="' + label + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + html + '</td>'; }
+
+  /* ---------- 首頁 ---------- */
+  function dropZone(big) {
+    return '<label class="drop' + (big ? ' big' : '') + '" id="drop" tabindex="0">' +
+      '<input type="file" id="fileIn" multiple accept=".xlsx,.xls,.xlsm,.csv">' +
+      '<span class="drop-ico" aria-hidden="true">⇪</span>' +
+      '<strong>' + (big ? '把「班表」和「打卡紀錄」Excel 拖到這裡' : '匯入或更新檔案') + '</strong>' +
+      '<span>或按這裡選擇檔案（可一次選多個，班表、打卡不分先後）</span></label>';
+  }
+  function monthTotals() {
+    var byM = {}; Object.keys(R.cost).forEach(function (k) { var c = R.cost[k]; byM[c.month] = (byM[c.month] || 0) + c.total; }); return byM;
+  }
+  function viewHome() {
+    var has = R && R.days.length;
+    var h = '';
+    if (!has) {
+      h += dataFileCard();
+      h += '<section class="card hero"><h1>兼職人員薪資核算</h1><p class="lead">匯入原本的班表和打卡紀錄 Excel，系統自動算出每人每天的工時、薪資、津貼、加班費，以及各專案人力成本。<b>原始檔案不需要先修改。</b></p>' + dropZone(true) +
+        '<ol class="steps"><li><b>匯入</b>班表與打卡紀錄</li><li>看<b>待處理清單</b>（缺卡、早退…）</li><li>看<b>薪資明細</b>、列印<b>薪資單</b>，給主管<b>月報</b></li></ol>' +
+        '<p class="safe">🔒 資料只在這台電腦的瀏覽器裡計算，不會上傳到任何地方。沒有使用薪資資料檔時，關閉或重新整理頁面後資料就會清除。</p>' +
+        '<p class="muted">需要手動輸入資料？請到「匯入資料」下載空白範本。</p></section>';
+      return h;
+    }
+    var ms = monthsList(), total = 0, byM = monthTotals();
+    ms.forEach(function (m) { total += byM[m] || 0; });
+    var hc = holdCount(), ppl = {};
+    R.people.forEach(function (p) { ppl[p.eid] = 1; });
+    var blocks = {
+      progress: function () { return progressCard(); },
+      tiles: function () {
+        return '<section class="tiles">' +
+          tile('人力成本合計', money(total) + ' 元', (ms.length > 3 ? monthLabel(ms[0]) + '～' + monthLabel(ms[ms.length - 1]) : ms.map(function (m) { return (+m.slice(5)) + '月'; }).join('、')) + '，不含待處理的天數', 'boss') +
+          tile('待處理', hc + ' 筆', hc ? '缺卡、早退等，這些天先不計薪' : '沒有需要處理的資料', 'pending', hc ? 'warn' : 'good') +
+          tile('兼職人數', Object.keys(ppl).length + ' 人', projList().map(function (p) { return p + '專案'; }).join('、'), 'pay') + '</section>';
+      },
+      minwage: function () { return minWageCard(); },
+      months: function () {
+        var showMs = ms.slice(-4), x = '<section class="card"><h2>各月份人力成本' + (ms.length > 4 ? '（最近 4 個月）' : '') + '</h2><div class="months">';
+        showMs.forEach(function (m) { var i = ms.indexOf(m); x += '<button class="mcard" data-goto="pay" data-month="' + m + '"><span>' + monthLabel(m) + '</span><b>' + money(byM[m] || 0) + ' 元</b>' + (i ? chg(byM[m] || 0, byM[ms[i - 1]]) : '') + '<small>看這個月的薪資明細 →</small></button>'; });
+        return x + '</div><p class="row" style="margin-top:12px"><button class="btn" data-goto="boss">看成本報表' + (ms.length > 4 ? '（全部月份）' : '') + '</button></p></section>';
+      },
+      pending: function () {
+        var list = pending().filter(function (d) { return PT.STATUS[d.status].kind === 'hold'; }).slice(0, 5);
+        if (!list.length) return card('待處理（前 5 筆）', '<p class="good-box">✓ 沒有需要處理的資料</p>');
+        return card('待處理（前 5 筆）', '<ul class="exlist">' + list.map(function (d) { return '<li><b>' + shortDate(d.date) + '</b> ' + esc(d.eid) + ' ' + esc(mask(d.name)) + '：' + esc(PT.STATUS[d.status].label) + (d.missType ? '（' + esc(d.missType) + '）' : '') + '</li>'; }).join('') + '</ul><p><button class="btn ghost sm" data-goto="pending">看全部待處理 →</button></p>');
+      },
+      log: function () {
+        return card('最近變更（前 3 筆）', LOG.length ? '<ul class="exlist">' + LOG.slice(0, 3).map(function (e) { return '<li><span class="muted small">' + new Date(e.t).toLocaleString('zh-TW') + '</span> <b>' + esc(e.label) + '</b> ' + esc(e.extra || '') + '</li>'; }).join('') + '</ul><p><button class="btn ghost sm" data-goto="log">看全部變更紀錄 →</button></p>' : '<p class="muted">目前沒有紀錄。</p>');
+      }
+    };
+    var lay = homeLayout();
+    h = dataFileCard() + '<div class="home-tools"><button class="btn ghost sm" id="homeCfg">⚙ 自訂首頁</button></div>';
+    lay.forEach(function (b) { if (b.show && blocks[b.id]) h += blocks[b.id](); });
+    if (!lay.some(function (b) { return b.show; })) h += card('', '<p class="muted">首頁的區塊都被隱藏了。按上方「⚙ 自訂首頁」可以重新選擇。</p>');
+    return h;
+  }
+  var HOME_BLOCKS = [
+    { id: 'progress', name: '本月工作進度', desc: '匯入 → 待處理 → 薪資單 → 月報 → 關帳', show: true },
+    { id: 'tiles', name: '重點數字', desc: '人力成本合計、待處理筆數、兼職人數', show: true },
+    { id: 'minwage', name: '最低時薪檢查', desc: '時薪是否符合最低工資、即將調整的提醒', show: true },
+    { id: 'months', name: '各月份人力成本', desc: '最近 4 個月的成本與變化', show: true },
+    { id: 'pending', name: '待處理（前 5 筆）', desc: '直接在首頁看到最需要處理的資料', show: false },
+    { id: 'log', name: '最近變更（前 3 筆）', desc: '最近的匯入或規則修改', show: false }
+  ];
+  function homeLayout() {
+    var saved = null; try { saved = JSON.parse(localStorage.getItem('pt-home-layout') || 'null'); } catch (e) { /* 用預設 */ }
+    var base = HOME_BLOCKS.map(function (b) { return { id: b.id, show: b.show }; });
+    if (!Array.isArray(saved)) return base;
+    var out = saved.filter(function (x) { return HOME_BLOCKS.some(function (b) { return b.id === x.id; }); });
+    base.forEach(function (b) { if (!out.some(function (x) { return x.id === b.id; })) out.push(b); });
+    return out;
+  }
+  function homeCfgDialog() {
+    var lay = homeLayout(), meta = {}; HOME_BLOCKS.forEach(function (b) { meta[b.id] = b; });
+    var draw = function () {
+      $('#hcList').innerHTML = lay.map(function (b, i) { var m = meta[b.id]; return '<li><label class="chk"><input type="checkbox" data-hcs="' + i + '"' + (b.show ? ' checked' : '') + '> <b>' + m.name + '</b></label><span class="muted small">' + m.desc + '</span><span class="hc-move"><button class="btn ghost sm" data-hcu="' + i + '"' + (i ? '' : ' disabled') + ' aria-label="往上">↑</button><button class="btn ghost sm" data-hcd="' + i + '"' + (i < lay.length - 1 ? '' : ' disabled') + ' aria-label="往下">↓</button></span></li>'; }).join('');
+      $$('[data-hcs]').forEach(function (c) { c.onchange = function () { lay[+c.dataset.hcs].show = c.checked; }; });
+      $$('[data-hcu]').forEach(function (b) { b.onclick = function () { var i = +b.dataset.hcu, x = lay[i]; lay[i] = lay[i - 1]; lay[i - 1] = x; draw(); }; });
+      $$('[data-hcd]').forEach(function (b) { b.onclick = function () { var i = +b.dataset.hcd, x = lay[i]; lay[i] = lay[i + 1]; lay[i + 1] = x; draw(); }; });
+    };
+    openModal('<div class="confirm wide"><h2>自訂首頁</h2><p>勾選要在首頁顯示的區塊，用 ↑ ↓ 調整順序。「薪資資料檔」固定顯示在最上面。這個設定只存在這台電腦。</p><ul class="hc-list" id="hcList"></ul>' +
+      '<div class="row"><button class="btn" id="hcOk">儲存</button><button class="btn ghost" id="hcReset">恢復預設</button><button class="btn ghost" id="hcNo">取消</button></div></div>');
+    draw();
+    $('#hcNo').onclick = closeModal;
+    $('#hcReset').onclick = function () { lay = HOME_BLOCKS.map(function (b) { return { id: b.id, show: b.show }; }); draw(); };
+    $('#hcOk').onclick = function () { try { localStorage.setItem('pt-home-layout', JSON.stringify(lay)); } catch (e) { /* 無法保存時只套用這次 */ } closeModal(); render(); toast('首頁已更新'); };
+  }
+  function tile(label, val, sub, goto, tone) {
+    return '<button class="tile ' + (tone || '') + '" data-goto="' + goto + '"><span class="t-label">' + label + '</span><span class="t-val">' + val + '</span><span class="t-sub">' + esc(sub) + '</span></button>';
+  }
+  function viewImport() {
+    var h = card('', '<h1>匯入資料</h1><p class="lead" style="margin:0">把班表、打卡紀錄（或補登後的新檔案）拖進來。可以一次選多個檔案，不分先後，原始檔不需修改。</p>' + dropZone(!DB.imports.length) +
+      '<p class="muted small">補登或修正後，直接再匯入一次更新後的檔案：同檔名會整份取代；不同檔名時，同一人同一天以<b>後匯入</b>的資料為準。系統不提供在畫面上改時間，以確保以原始資料為準。</p>', 'slim');
+    if (DB.imports.length) {
+      var ms = {}; DB.imports.forEach(function (x) { (x.months || []).forEach(function (m) { ms[m] = 1; }); });
+      var tools = '<div class="row filters"><input type="search" id="fq" data-search="fileQ" placeholder="搜尋檔名" value="' + esc(UI.fileQ || '') + '" aria-label="搜尋檔名">' +
+        '<select data-filtersel="fileMonth" aria-label="月份"><option value="">全部月份</option>' + Object.keys(ms).sort().reverse().map(function (m) { return '<option value="' + m + '"' + (UI.fileMonth === m ? ' selected' : '') + '>' + monthLabel(m) + '</option>'; }).join('') + '</select>' +
+        '<select data-filtersel="fileKind" aria-label="種類"><option value="">全部種類</option>' + ['班表', '打卡紀錄', '其他加扣項'].map(function (k) { return '<option' + (UI.fileKind === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></div>';
+      h += fold('已匯入的檔案', DB.imports.length + ' 個', tools + importsTable() + '<p class="row"><button class="btn ghost" id="clearAll">🗑 清除目前資料</button></p>');
+    }
+    return h + templatesCard();
+  }
+  function importsTable() {
+    if (!DB.imports.length) return '';
+    var q = (UI.fileQ || '').trim().toLowerCase();
+    var list = DB.imports.filter(function (x) { return (!q || x.name.toLowerCase().indexOf(q) >= 0) && (!UI.fileMonth || (x.months || []).indexOf(UI.fileMonth) >= 0) && (!UI.fileKind || (x.kinds || '').indexOf(UI.fileKind) >= 0); }).slice().reverse();
+    if (!list.length) return '<p class="muted">沒有符合條件的檔案。</p>';
+    return '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>檔案（新的在上）</th><th>內容</th><th>月份</th><th>資料量</th><th>提醒</th></tr></thead><tbody>' +
+      list.map(function (x) {
+        return '<tr>' + td('檔案', esc(x.name) + (x.replaced ? ' <span class="tag">已取代舊檔</span>' : '')) + td('內容', esc(x.kinds || ''), 'nowrap') + td('月份', esc((x.months || []).map(function (m) { return +m.slice(5) + '月'; }).join('、')), 'nowrap') + td('資料量', esc(x.summary || ''), 'nowrap') +
+          td('提醒', x.error ? '<span class="bad">' + esc(x.error) + '</span>' : x.warns && x.warns.length ? '<details><summary>' + x.warns.length + ' 則提醒</summary><ul>' + x.warns.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></details>' : '—') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  function templatesCard() {
+    return fold('空白範本（手動輸入時使用）', '班表、打卡紀錄範本', '<p>如果沒有現成檔案、需要自己打資料，可以下載範本。格式與目前的班表、打卡紀錄相同，填好後直接匯入。</p>' +
+      '<div class="row"><label>月份 <input type="month" id="tplMonth" value="' + tplDefaultMonth() + '"></label>' +
+      '<button class="btn" id="tplSched">下載空白班表範本</button><button class="btn" id="tplPunch">下載空白打卡範本</button></div>');
+  }
+  function tplDefaultMonth() {
+    var ms = monthsList(); if (!ms.length) return '2026-10';
+    var m = ms[ms.length - 1], y = +m.slice(0, 4), mm = +m.slice(5) + 1; if (mm > 12) { mm = 1; y++; }
+    return y + '-' + pad(mm);
+  }
+
+  /* ---------- 待處理 ---------- */
+  function viewPending() {
+    var list = pending();
+    if (UI.pendMonth !== '全部') list = list.filter(function (d) { return d.date.slice(0, 7) === UI.pendMonth; });
+    var pq = (UI.pendQ || '').trim();
+    if (pq) list = list.filter(function (d) { return d.eid.toUpperCase().indexOf(pq.toUpperCase()) >= 0 || (d.name || '').indexOf(pq) >= 0 || (d.home + '專案').indexOf(pq) >= 0; });
+    var groups = [
+      { st: ['missing'], title: '缺卡・待補登', desc: '補登前這天不計薪資、津貼、加班，也不算入當月工時與人力成本。' },
+      { st: ['early'], title: '早退・待確認', desc: '逐字稿沒有早退規則，比照缺卡先不計薪。' },
+      { st: ['badcell', 'rule', 'badpunch', 'dup'], title: '資料需確認', desc: '班表或打卡內容系統無法判斷，這天先不計薪。' },
+      { st: ['nosched'], title: '參考：有打卡但沒排班', desc: '不影響薪資，只提醒您看一下。' }
+    ];
+    var h = '<section class="card"><div class="head-row"><h1>待處理清單</h1>' + monthButtons(UI.pendMonth, true, 'data-pmonth') + '</div>' +
+      '<p class="lead" style="margin:0">以下資料系統<b>沒有修改、也沒有補值</b>，只做標記。處理完成後，重新匯入更新後的檔案，系統會自動重算。</p>' +
+      '<div class="row filters"><input type="search" id="pq" data-search="pendQ" placeholder="搜尋員編、姓名或專案（例如 A專案）" value="' + esc(UI.pendQ || '') + '" aria-label="搜尋"></div>';
+    if (!list.length) h += '<p class="good-box">✓ 這個範圍沒有需要處理的資料。</p>';
+    var miss = list.filter(function (d) { return d.status === 'missing'; });
+    if (miss.length) {
+      var un = miss.filter(function (d) { return !UI.notified[d.eid + '|' + d.date]; }).length;
+      h += '<p class="row" style="margin-top:12px"><button class="btn" id="copyNotice"' + (un ? '' : ' disabled') + '>複製尚未通知的補登名單（' + un + ' 筆）</button><span class="muted">複製後自動勾選「已通知」；可貼到 LINE 或 Email（含姓名，請注意傳送對象）。</span></p>';
+    }
+    var firstOpen = true;
+    groups.forEach(function (g) {
+      var items = list.filter(function (d) { return g.st.indexOf(d.status) >= 0; });
+      if (!items.length) return;
+      var gk = 'p-' + g.title, gOpen = isOpen(gk, firstOpen && g.st[0] !== 'nosched'); firstOpen = false;
+      var isMiss = g.st[0] === 'missing';
+      h += '</section><details class="card fold" data-fold="' + esc(gk) + '"' + (gOpen ? ' open' : '') + '><summary><span class="f-title">' + g.title + '</span><span class="f-sum"><span class="count">' + items.length + ' 筆</span></span><span class="f-chev" aria-hidden="true">▾</span></summary><div class="f-body"><p class="muted">' + g.desc + '</p>';
+      if (g.st[0] === 'badcell') h += '<p class="row"><button class="btn ghost" id="copyPM">複製「班表問題」給專案主管</button><span class="muted small">依專案整理，方便專案主管確認或修正班表。</span></p>';
+      h += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr>' + (isMiss ? '<th>已通知</th>' : '') + '<th>日期</th><th>員編</th><th>姓名</th><th>專案</th><th>班表原文</th><th>上班打卡</th><th>下班打卡</th><th>原因</th><th>怎麼處理</th></tr></thead><tbody>' +
+        items.map(function (d) {
+          var k = d.eid + '|' + d.date;
+          return '<tr class="' + (UI.notified[k] ? 'done' : '') + '">' + (isMiss ? td('已通知', '<input type="checkbox" class="big-chk" data-notify="' + esc(k) + '"' + (UI.notified[k] ? ' checked' : '') + ' aria-label="已通知">') : '') +
+            td('日期', shortDate(d.date) + '（' + d.wk + '）', 'nowrap') + td('員編', esc(d.eid)) + td('姓名', esc(mask(d.name)), 'nowrap') + td('專案', esc(d.home)) + td('班表原文', esc(d.raw == null ? '' : d.raw).replace(/\n/g, '<br>'), 'raw') +
+            td('上班打卡', d.punchIn != null ? PT.secText(d.punchIn) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap') +
+            td('下班打卡', d.punchOut != null ? PT.secText(d.punchOut) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap') +
+            td('原因', esc(d.reason)) + td('怎麼處理', esc(d.action) + (d.unknownNotes && d.unknownNotes.length === 1 ? '<br><button class="btn ghost sm" data-ign="' + esc(d.unknownNotes[0]) + '">＋新增備註規則</button>' : '')) + '</tr>';
+        }).join('') + '</tbody></table></div></div></details><section class="card slim">';
+    });
+    return h + '<p class="row" style="margin:0"><button class="btn ghost" data-export="1">匯出 Excel</button></p></section>';
+  }
+  function pmText() {
+    var by = {};
+    pending().filter(function (d) { return ['badcell', 'rule', 'dup', 'nosched'].indexOf(d.status) >= 0 && (UI.pendMonth === '全部' || d.date.slice(0, 7) === UI.pendMonth); }).forEach(function (d) {
+      (by[d.home] = by[d.home] || []).push('・' + shortDate(d.date) + ' ' + d.eid + ' ' + d.name + '：班表「' + String(d.raw || '').replace(/\n/g, ' ') + '」→ ' + d.reason.split('。')[0]);
+    });
+    return Object.keys(by).sort().map(function (p) { return '【' + p + '專案】以下班表需要確認：\n' + by[p].join('\n'); }).join('\n\n') || '目前沒有班表問題。';
+  }
+  function noticeList() {
+    return pending().filter(function (d) { return d.status === 'missing' && (UI.pendMonth === '全部' || d.date.slice(0, 7) === UI.pendMonth) && !UI.notified[d.eid + '|' + d.date]; });
+  }
+  function noticeText(list) {
+    var by = {};
+    list.forEach(function (d) { (by[d.eid] = by[d.eid] || { name: d.name, proj: d.home, items: [] }).items.push(shortDate(d.date) + '（' + d.missType + '）'); });
+    return '以下同仁打卡紀錄不完整，請盡快補登（補登前當天薪資暫不計算）：\n' + Object.keys(by).sort().map(function (k) { var b = by[k]; return '・' + b.proj + '專案 ' + k + ' ' + b.name + '：' + b.items.join('、'); }).join('\n');
+  }
+
+  /* ---------- 薪資明細 ---------- */
+  function rateKeys() {
+    var r = {}; R.people.forEach(function (p) { Object.keys(p.t.rateMin).forEach(function (k) { r[k] = 1; }); });
+    if (!Object.keys(r).length) { r[S.rateNormal] = 1; (S.rateBands || []).forEach(function (b) { r[b.rate] = 1; }); }
+    return Object.keys(r).map(Number).sort(function (a, b) { return a - b; });
+  }
+  function aggregateAll() { // 全部月份：每人合計
+    var by = {};
+    R.people.forEach(function (p) {
+      var a = by[p.eid] || (by[p.eid] = { eid: p.eid, name: p.name, home: p.home, month: '全部', months: [], t: { paidDays: 0, holdDays: 0, wage: 0, allowance: 0, otPay: 0, total: 0, normalMin: 0, otMin: 0, lateMin: 0, restMin: 0, holidayMin: 0, supportMin: 0, rateMin: {} } });
+      a.months.push(p);
+      ['paidDays', 'holdDays', 'wage', 'allowance', 'otPay', 'total', 'normalMin', 'otMin', 'lateMin', 'restMin', 'holidayMin', 'supportMin'].forEach(function (k) { a.t[k] += p.t[k]; });
+      Object.keys(p.t.rateMin).forEach(function (r) { a.t.rateMin[r] = (a.t.rateMin[r] || 0) + p.t.rateMin[r]; });
+    });
+    return Object.keys(by).map(function (k) { return by[k]; });
+  }
+  var SORTS = {
+    eid: function (p) { return p.eid; }, name: function (p) { return p.name; }, home: function (p) { return p.home + p.eid; },
+    days: function (p) { return p.t.paidDays; }, ot: function (p) { return p.t.otMin; }, late: function (p) { return p.t.lateMin; },
+    wage: function (p) { return p.t.wage; }, allow: function (p) { return p.t.allowance; }, otpay: function (p) { return p.t.otPay; }, total: function (p) { return p.t.total; }, net: function (p) { var e = extrasFor(p.eid, p.month); return p.t.total + e.add - e.ded; }, hold: function (p) { return p.t.holdDays; }
+  };
+  function filteredPeople() {
+    var q = UI.q.trim();
+    var base = UI.month === '全部' ? aggregateAll() : R.people.filter(function (p) { return p.month === UI.month; });
+    var list = base.filter(function (p) {
+      if (UI.proj !== '全部' && p.home !== UI.proj) return false;
+      if (q && p.eid.toUpperCase().indexOf(q.toUpperCase()) < 0 && (p.name || '').indexOf(q) < 0) return false;
+      if (UI.filter === 'hold' && !p.t.holdDays) return false;
+      if (UI.filter === 'ot' && !p.t.otMin) return false;
+      if (UI.filter === 'late' && !p.t.lateMin) return false;
+      return true;
+    });
+    var f = SORTS[UI.sort.key] || SORTS.eid, dir = UI.sort.dir;
+    return list.sort(function (a, b) { var x = f(a), y = f(b); return (x < y ? -1 : x > y ? 1 : (a.eid < b.eid ? -1 : 1)) * dir; });
+  }
+  function th(label, key, cls) {
+    if (!key) return '<th' + (cls ? ' class="' + cls + '"' : '') + '>' + label + '</th>';
+    var on = UI.sort.key === key, arrow = on ? (UI.sort.dir > 0 ? ' ▲' : ' ▼') : '';
+    return '<th class="sortable' + (cls ? ' ' + cls : '') + (on ? ' on' : '') + '" data-sort="' + key + '" tabindex="0" title="點一下排序">' + label + arrow + '</th>';
+  }
+  function viewPay() {
+    var tog = card('', '<div class="toolbar">' + payViewToggle() + '<span class="muted small">' + (UI.payView === 'person' ? '一次看一個人：選月份、選員工' : '一次看全部人員的名單與合計') + '</span></div>', 'slim');
+    return tog + (UI.payView === 'person' ? viewPerson() : viewPayList());
+  }
+  function viewPayList() {
+    var rc = rateKeys(), list = filteredPeople(), all = UI.month === '全部';
+    var h = card('', '<div class="head-row"><h1>' + (all ? '全部月份合計' : monthLabel(UI.month)) + '　薪資明細' + (CLOSED[UI.month] ? ' <span class="tag good">已關帳</span>' : '') + '</h1>' + monthButtons(UI.month, true) + '</div>' +
+      (all ? '' : '<div class="row">' + (CLOSED[UI.month] ? '<button class="btn ghost sm" id="reopenMonth">解除關帳</button>' : '<button class="btn ghost sm" id="closeMonth">🔒 這個月薪資已發放，關帳</button>') + '<span class="muted small">關帳後再補登或修正，會另外列出補發／扣回差額。</span></div>'), 'slim');
+    if (!all) h += closedCard(UI.month);
+    h += card('', '<div class="toolbar"><label>專案 <select data-filtersel="proj">' + ['全部'].concat(projList()).map(function (p) { return '<option value="' + p + '"' + (UI.proj === p ? ' selected' : '') + '>' + (p === '全部' ? '全部專案' : p + '專案') + '</option>'; }).join('') + '</select></label>' +
+      '<label>只看 <select data-filtersel="filter">' + [['all', '全部人員'], ['hold', '有待處理'], ['ot', '有加班'], ['late', '有遲到']].map(function (x) { return '<option value="' + x[0] + '"' + (UI.filter === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
+      '<input type="search" id="q" placeholder="搜尋員編或姓名" value="' + esc(UI.q) + '" aria-label="搜尋員編或姓名"></div>', 'slim');
+    var T = { paidDays: 0, holdDays: 0, wage: 0, allowance: 0, otPay: 0, total: 0, otMin: 0, lateMin: 0, restMin: 0, holidayMin: 0, supportMin: 0, normalMin: 0, rate: {}, add: 0, ded: 0 };
+    list.forEach(function (p) { var t = p.t, ex = extrasFor(p.eid, p.month); T.add += ex.add; T.ded += ex.ded; ['paidDays', 'holdDays', 'wage', 'allowance', 'otPay', 'total', 'otMin', 'lateMin', 'restMin', 'holidayMin', 'supportMin', 'normalMin'].forEach(function (k) { T[k] += t[k]; }); rc.forEach(function (r) { T.rate[r] = (T.rate[r] || 0) + (t.rateMin[r] || 0); }); });
+    h += card('合計（' + list.length + ' 人）', '<div class="tiles small">' + miniTile('薪資', T.wage) + miniTile('津貼', T.allowance) + miniTile('加班費', T.otPay) + miniTile('小計（人力成本）', T.total, true) + '</div>' +
+      ((T.add || T.ded) ? '<div class="tiles small">' + miniTile('其他加項', T.add) + miniTile('扣項', T.ded) + miniTile('實發合計', T.total + T.add - T.ded, true) + '</div>' : ''));
+    var body = '<p class="muted">點任一列可看薪資單、新增獎金或扣款。時數以「小時:分鐘」表示（8:30 是 8 小時 30 分）。點欄位名稱可以排序。</p>' +
+      '<div class="row">' + (all ? '' : '<button class="btn" id="printAll">列印這 ' + list.length + ' 人的薪資單</button>') + '<button class="btn ghost" data-export="1">匯出 Excel</button></div>';
+    body += '<label class="chk" style="margin:8px 0"><input type="checkbox" id="showX"' + (UI.showX ? ' checked' : '') + '> 顯示工時與金額明細欄位（平日各時薪、國定假日、休息扣、薪資、津貼、加班費）</label>';
+    body += '<div class="tbl-wrap sticky2' + (UI.showX ? '' : ' hide-x') + '"><table class="pay rtable"><thead><tr>' + th('員編', 'eid') + th('姓名', 'name') + th('專案', 'home') + th('計薪<br>天數', 'days', 'num') +
+      rc.map(function (r) { return '<th class="num xcol">平日 ' + r + '</th>'; }).join('') +
+      '<th class="num xcol">國定<br>假日</th><th class="num xcol">支援<br>他專案</th><th class="num">正常工時<br>合計</th>' + th('加班', 'ot', 'num') + th('遲到扣', 'late', 'num') + '<th class="num xcol">休息扣</th>' + th('薪資', 'wage', 'num xcol') + th('津貼', 'allow', 'num xcol') + th('加班費', 'otpay', 'num xcol') + th('小計', 'total', 'num') + '<th class="num">其他<br>加項</th><th class="num">扣項</th>' + th('實發', 'net', 'num') + th('待處理', 'hold') + '</tr></thead><tbody>';
+    list.forEach(function (p) {
+      var t = p.t, ex = extrasFor(p.eid, p.month);
+      body += '<tr class="click" data-person="' + esc(p.eid) + '" tabindex="0">' + td('員編', esc(p.eid)) + td('姓名', esc(mask(p.name)), 'nowrap') + td('專案', esc(p.home)) + td('計薪天數', t.paidDays, 'num') +
+        rc.map(function (r) { return td('平日 ' + r, hm(t.rateMin[r] || 0), 'num xcol'); }).join('') +
+        td('國定假日', hm(t.holidayMin), 'num xcol') + td('支援他專案', hm(t.supportMin), 'num xcol') + td('正常工時合計', hm(t.normalMin), 'num') + td('加班', hm(t.otMin), 'num') + td('遲到扣', t.lateMin ? t.lateMin + '分' : '0', 'num') + td('休息扣', hm(t.restMin), 'num xcol') +
+        td('薪資', money(t.wage), 'num xcol') + td('津貼', money(t.allowance), 'num xcol') + td('加班費', money(t.otPay), 'num xcol') + td('小計', money(t.total), 'num') +
+        td('其他加項', ex.add ? money(ex.add) : '—', 'num') + td('扣項', ex.ded ? money(ex.ded) : '—', 'num') + td('實發', money(t.total + ex.add - ex.ded), 'num strong') +
+        td('待處理', t.holdDays ? '<span class="tag warn">' + t.holdDays + ' 天暫不計薪</span>' : '—') + '</tr>';
+    });
+    body += '</tbody><tfoot><tr>' + td('', '合計（' + list.length + ' 人）', 'nowrap') + '<td class="m-hide"></td><td class="m-hide"></td>' + td('計薪天數', T.paidDays, 'num') + rc.map(function (r) { return td('平日 ' + r, hm(T.rate[r] || 0), 'num xcol'); }).join('') +
+      td('國定假日', hm(T.holidayMin), 'num xcol') + td('支援他專案', hm(T.supportMin), 'num xcol') + td('正常工時合計', hm(T.normalMin), 'num') + td('加班', hm(T.otMin), 'num') + td('遲到扣', T.lateMin + '分', 'num') + td('休息扣', hm(T.restMin), 'num xcol') + td('薪資', money(T.wage), 'num xcol') + td('津貼', money(T.allowance), 'num xcol') + td('加班費', money(T.otPay), 'num xcol') + td('小計', money(T.total), 'num') + td('其他加項', money(T.add), 'num') + td('扣項', money(T.ded), 'num') + td('實發', money(T.total + T.add - T.ded), 'num strong') + td('待處理', T.holdDays ? T.holdDays + ' 天' : '—') + '</tr></tfoot></table></div>';
+    h += card('人員名單', body);
+    if (!all) h += extrasListCard();
+    return h;
+  }
+  function miniTile(l, v, strong, sub) { return '<div class="mtile' + (strong ? ' strong' : '') + '"><span>' + l + '</span><b>' + money(v) + '</b><small>元</small>' + (sub ? '<em>' + sub + '</em>' : '') + '</div>'; }
+
+  /* ---------- 兼職薪資單 ---------- */
+  function dayPlain(d) { // 兼職看得懂的一句話
+    if (d.status !== 'ok') return PT.STATUS[d.status].label + '：' + d.reason + '。' + (d.status === 'missing' ? S.backpayNote : '');
+    var s = '上班 ' + PT.fmtDur(d.normalMin + d.otMin);
+    if (d.restMin) s += '（已扣休息 ' + PT.fmtDur(d.restMin) + (d.lateMin ? '、遲到 ' + d.lateMin + ' 分' : '') + '）';
+    else if (d.lateMin) s += '（已扣遲到 ' + d.lateMin + ' 分）';
+    if (d.otMin) s += '，其中加班 ' + PT.fmtDur(d.otMin);
+    if (d.holiday) s += '，' + d.holiday + '薪資 ×' + S.holidayMult;
+    if (d.support) s += '，支援 ' + d.support + ' 專案';
+    return s;
+  }
+  function slipHTML(p, nav) {
+    var t = p.t;
+    var h = '<article class="slip detail">';
+    h += '<div class="slip-head"><div><p class="slip-kind">薪資單・詳細版</p><h2>' + esc(p.name) + '　<small>' + esc(p.eid) + '・' + esc(p.home) + '專案</small></h2><p class="muted">' + monthLabel(p.month) + '</p></div>';
+    if (nav) h += '<div class="screen-only row"><button class="btn ghost" id="prevP" ' + (nav.prev ? '' : 'disabled') + '>← 上一位</button><button class="btn ghost" id="nextP" ' + (nav.next ? '' : 'disabled') + '>下一位 →</button><button class="btn" id="printSimple">列印簡易版</button><button class="btn" id="printSlip">列印詳細版</button><button class="btn ghost" id="closeModal">關閉</button></div>';
+    h += '</div>';
+    if (nav) h += '<div class="screen-only">' + innerFold('ex-edit', '＋ 其他加扣項（獎金、勞健保）' + (extrasFor(p.eid, p.month).items.length ? '：' + extrasFor(p.eid, p.month).items.length + ' 筆' : ''), extrasEditor(p), false) + '</div>';
+    h += payBox(p) + closedNote(p) + attStrip(p);
+    var rulesHtml = '<div class="rules2"><div><h3>計薪時段表（A～D 專案）</h3>' + rateTable(p) + '</div><div><h3>其他規則</h3><ul class="small-list">' +
+      '<li><b>休息</b>：' + restTierText() + '。休息時間沒有薪水和津貼。</li>' +
+      '<li><b>遲到</b>：晚幾分鐘扣幾分鐘（秒數不算），遲到不扣津貼。</li>' +
+      '<li><b>加班</b>：一天超過 8 小時的部分；前 2 小時 ×' + S.ot1 + '，之後 ×' + S.ot2 + '。加班時薪 = 時段時薪 + 當月平均每小時津貼' + (t.otMin ? '（本月 ' + p.aph + ' 元 = 津貼 ' + money(p.allowTotal) + ' ÷ ' + PT.fmtDur(p.normalTotal) + '，進位）' : '') + '。</li>' +
+      '<li><b>國定假日</b>：薪資 ×' + S.holidayMult + '，津貼不加倍；超過 8 小時以加班時薪 ×' + S.otHolidayMult + '。</li>' +
+      '<li><b>進位</b>：薪資、加班費無條件進位到元。晚走未備註不算加班。</li></ul></div></div>';
+    h += nav ? innerFold('slip-rules', '計薪規則（時段表、休息、加班、國定假日）', rulesHtml, false) : rulesHtml;
+    h += '<h3 class="pb">每日明細</h3><div class="tbl-wrap"><table class="days rtable"><thead><tr><th>日期</th><th>班表</th><th>打卡</th><th class="num">扣休息</th><th class="num">扣遲到</th><th class="num">計薪工時</th><th class="num">加班</th><th class="num">薪資</th><th class="num">津貼</th><th class="num">加班費</th><th class="num">小計</th></tr></thead><tbody>';
+    p.days.forEach(function (d) {
+      var ok = d.status === 'ok';
+      h += '<tr class="' + (ok ? '' : 'holdrow') + '">' + td('日期', shortDate(d.date) + '（' + d.wk + '）' + (d.holiday ? '<br><span class="tag">' + esc(d.holiday) + '</span>' : '') + (d.support ? '<br><span class="tag">支援' + d.support + '</span>' : ''), 'nowrap') +
+        td('班表', esc((d.raw || '').split('\n').slice(0, 2).join('–')), 'raw') + td('打卡', (d.punchIn != null ? PT.secText(d.punchIn) : '—') + '<br>' + (d.punchOut != null ? PT.secText(d.punchOut) : '—'), 'nowrap small');
+      if (ok) h += td('扣休息', d.restMin ? PT.fmtDur(d.restMin) : '—', 'num') + td('扣遲到', d.lateMin ? d.lateMin + '分' : '—', 'num') + td('計薪工時', PT.fmtDur(d.normalMin), 'num') + td('加班', d.otMin ? PT.fmtDur(d.otMin) : '—', 'num') + td('薪資', money(d.wage), 'num') + td('津貼', d.allowance ? money(d.allowance) : '—', 'num') + td('加班費', d.otPay ? money(d.otPay) : '—', 'num') + td('小計', money(d.wage + d.allowance + d.otPay), 'num strong') + '</tr>';
+      else h += '<td colspan="8" data-label="說明"><span class="tag warn">' + PT.STATUS[d.status].label + '</span> ' + esc(d.missType || d.reason) + '</td></tr>';
+      h += '<tr class="exp screen-only"><td colspan="11"><details><summary>這天怎麼算</summary><ul>' + PT.explainShort(d, S).map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + '</ul></details></td></tr>';
+    });
+    h += '</tbody><tfoot><tr>' + td('', '合計', '') + '<td class="m-hide"></td><td class="m-hide"></td>' + td('扣休息', PT.fmtDur(t.restMin), 'num') + td('扣遲到', t.lateMin + '分', 'num') + td('計薪工時', PT.fmtDur(t.normalMin), 'num') + td('加班', PT.fmtDur(t.otMin), 'num') + td('薪資', money(t.wage), 'num') + td('津貼', money(t.allowance), 'num') + td('加班費', money(t.otPay), 'num') + td('小計', money(t.total), 'num strong') + '</tr></tfoot></table></div>';
+    h += '<p class="muted small">如對薪資有疑問，請洽薪資承辦。本明細依班表與打卡紀錄計算，原始資料未經修改。</p>';
+    h += '<section class="print-only appendix"><h3>附頁：每天怎麼算（' + esc(p.name) + '　' + monthLabel(p.month) + '）</h3>' +
+      p.days.map(function (d) { return '<div class="ap-day"><b>' + shortDate(d.date) + '（' + d.wk + '）' + esc((d.raw || '').split('\n').slice(0, 2).join('–')) + (d.holiday ? '　' + esc(d.holiday) : '') + (d.support ? '　支援' + d.support : '') + '</b><ul>' + PT.explainShort(d, S).map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + '</ul></div>'; }).join('') + '</section>';
+    return h + '</article>';
+  }
+  function personList() { return UI.month === '全部' ? [] : filteredPeople(); }
+  function personModal(eid, month) {
+    month = month || UI.month;
+    if (month === '全部') return personAllModal(eid);
+    var p = R.people.find(function (x) { return x.eid === eid && x.month === month; });
+    if (!p) return;
+    var list = personList(), i = list.findIndex(function (x) { return x.eid === eid; });
+    var scroll = $('#modal').hidden ? 0 : $('#modal').scrollTop;
+    openModal(slipHTML(p, { prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : null }));
+    if (personModal._keep) { $('#modal').scrollTop = scroll; personModal._keep = false; }
+    $('#printSlip').onclick = function () { PROG[month] = PROG[month] || {}; PROG[month].slips = Date.now(); markDirty(); printHTML(slipHTML(p)); };
+    $('#printSimple').onclick = function () { PROG[month] = PROG[month] || {}; PROG[month].slips = Date.now(); markDirty(); printHTML(simpleSlipHTML(p)); };
+    $('#closeModal').onclick = function () { closeModal(); render(); };
+    $('#prevP').onclick = function () { if (i > 0) personModal(list[i - 1].eid, month); };
+    $('#nextP').onclick = function () { if (i < list.length - 1) personModal(list[i + 1].eid, month); };
+    $('#exAdd').onclick = function () {
+      var b = $('#exAdd'), amt = Math.round(parseFloat($('#exAmt').value)), nm = $('#exName').value.trim();
+      if (!nm) { toast('請輸入項目名稱'); $('#exName').focus(); return; }
+      if (!(amt > 0)) { toast('請輸入大於 0 的金額'); $('#exAmt').focus(); return; }
+      DB.extras.push({ id: 'x' + (++extrasSeq), month: b.dataset.month, eid: b.dataset.eid, name: b.dataset.name, type: $('#exType').value, name2: nm, amount: amt, note: $('#exNote').value.trim(), src: '手動' });
+      logOnly('新增加扣項', b.dataset.eid + ' ' + monthLabel(b.dataset.month) + '：' + ($('#exType').value === 'add' ? '加項 ' : '扣項 ') + nm + ' ' + money(amt) + ' 元', $('#exType').value === 'add' ? amt : -amt);
+      personModal._keep = true; personModal(eid, month); toast('已新增「' + nm + '」');
+    };
+    $$('#modal [data-exdel]').forEach(function (b) { b.onclick = function () { var x0 = DB.extras.find(function (x) { return x.id === b.dataset.exdel; }); DB.extras = DB.extras.filter(function (x) { return x.id !== b.dataset.exdel; }); if (x0) logOnly('刪除加扣項', x0.eid + ' ' + monthLabel(x0.month) + '：' + x0.name2 + ' ' + money(x0.amount) + ' 元', x0.type === 'add' ? -x0.amount : x0.amount); personModal._keep = true; personModal(eid, month); toast('已刪除'); }; });
+  }
+  function personAllModal(eid) {
+    var ms = R.people.filter(function (x) { return x.eid === eid; });
+    if (!ms.length) return;
+    var h = '<div><div class="slip-head"><div><h2>' + esc(ms[0].name) + '　<small>' + esc(eid) + '・' + esc(ms[0].home) + '專案</small></h2><p class="muted">各月份合計</p></div><div class="row"><button class="btn ghost" id="closeModal">關閉</button></div></div>' +
+      '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>月份</th><th class="num">計薪天數</th><th class="num">正常工時</th><th class="num">加班</th><th class="num">薪資</th><th class="num">津貼</th><th class="num">加班費</th><th class="num">合計</th><th>待處理</th><th></th></tr></thead><tbody>' +
+      ms.map(function (p) { var t = p.t; return '<tr>' + td('月份', monthLabel(p.month), 'nowrap') + td('計薪天數', t.paidDays, 'num') + td('正常工時', hm(t.normalMin), 'num') + td('加班', hm(t.otMin), 'num') + td('薪資', money(t.wage), 'num') + td('津貼', money(t.allowance), 'num') + td('加班費', money(t.otPay), 'num') + td('合計', money(t.total), 'num strong') + td('待處理', t.holdDays ? t.holdDays + ' 天' : '—') + td('', '<button class="btn ghost" data-open-month="' + p.month + '">看薪資單</button>') + '</tr>'; }).join('') +
+      '</tbody></table></div></div>';
+    openModal(h);
+    $('#closeModal').onclick = closeModal;
+    $$('[data-open-month]').forEach(function (b) { b.onclick = function () { UI.month = b.dataset.openMonth; render(); personModal(eid, UI.month); }; });
+  }
+  function printHTML(html) {
+    var a = $('#printArea'); a.innerHTML = html;
+    document.body.classList.add('printing');
+    setTimeout(function () { window.print(); }, 50);
+  }
+  window.addEventListener('afterprint', function () { document.body.classList.remove('printing'); $('#printArea').innerHTML = ''; });
+
+  function isOpen(key, dflt) { UI.open = UI.open || {}; return key in UI.open ? UI.open[key] : !!dflt; }
+  // 可收合的方框：標題列顯示一行摘要，點開才看細節
+  function fold(title, summary, body, opt) {
+    opt = opt || {}; var key = opt.key || title;
+    return '<details class="card fold' + (opt.cls ? ' ' + opt.cls : '') + '" data-fold="' + esc(key) + '"' + (isOpen(key, opt.open) ? ' open' : '') + '><summary><span class="f-title">' + title + '</span><span class="f-sum">' + (summary || '') + '</span><span class="f-chev" aria-hidden="true">▾</span></summary><div class="f-body">' + body + '</div></details>';
+  }
+  function innerFold(key, title, body, dflt) {
+    return '<details class="inner-fold" data-fold="' + esc(key) + '"' + (isOpen(key, dflt) ? ' open' : '') + '><summary>' + title + '</summary><div>' + body + '</div></details>';
+  }
+  function card(title, body, cls, right) {
+    return '<section class="card' + (cls ? ' ' + cls : '') + '">' + (title ? '<div class="card-head"><h2>' + title + '</h2>' + (right || '') + '</div>' : '') + body + '</section>';
+  }
+  function extrasFor(eid, month) {
+    var a = 0, dd = 0, items = [];
+    DB.extras.forEach(function (x) {
+      if (x.eid === eid && (month === '全部' || x.month === month)) { items.push(x); if (x.type === 'add') a += x.amount; else dd += x.amount; }
+    });
+    return { add: a, ded: dd, items: items };
+  }
+  function extrasMonthTotal(month, proj) {
+    var t = { add: 0, ded: 0, n: 0 };
+    DB.extras.forEach(function (x) {
+      if (x.month !== month) return;
+      if (proj) { var p = R.people.find(function (q) { return q.eid === x.eid && q.month === month; }); if (!p || p.home !== proj) return; }
+      t.n++; if (x.type === 'add') t.add += x.amount; else t.ded += x.amount;
+    });
+    return t;
+  }
+  function minWageAt(iso) {
+    var r = null;
+    (S.minWage || []).slice().sort(function (a, b) { return a.from < b.from ? -1 : 1; }).forEach(function (m) { if (m.from && m.from <= iso) r = m; });
+    return r;
+  }
+  function minWageCheck() {
+    var rates = [S.rateNormal]; (S.rateBands || []).forEach(function (b) { rates.push(b.rate); });
+    Object.keys(S.supportRates).forEach(function (L) { var c = S.supportRates[L]; if (c.base > 0) rates.push(c.base); (c.bands || []).forEach(function (b) { if (b.rate > 0) rates.push(b.rate); }); });
+    var low = Math.min.apply(null, rates);
+    var ms = monthsList(), bad = [], ok = [];
+    ms.forEach(function (m) {
+      var last = m + '-' + pad(new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).getUTCDate());
+      var mw = minWageAt(last);
+      if (mw && low < mw.hourly) bad.push({ m: m, mw: mw }); else if (mw) ok.push({ m: m, mw: mw });
+    });
+    var lastIso = ms.length ? ms[ms.length - 1] + '-31' : new Date().toISOString().slice(0, 10);
+    var up = (S.minWage || []).filter(function (m) { return m.from > lastIso; }).sort(function (a, b) { return a.from < b.from ? -1 : 1; })[0];
+    return { low: low, bad: bad, ok: ok, upcoming: up && up.hourly > low ? up : null };
+  }
+  function minWageCard() {
+    var c = minWageCheck(), h = '';
+    if (c.bad.length) h += '<p class="alert bad-bg">✕ ' + c.bad.map(function (x) { return (+x.m.slice(5)) + '月'; }).join('、') + '：目前最低的時薪設定 ' + c.low + ' 元，<b>低於當時每小時最低工資 ' + c.bad[0].mw.hourly + ' 元</b>。請到「規則設定」確認時薪。</p>';
+    if (c.ok.length) h += '<p class="alert good-bg">✓ ' + c.ok.map(function (x) { return (+x.m.slice(5)) + '月'; }).join('、') + '：時薪最低 ' + c.low + ' 元，符合當時每小時最低工資 ' + c.ok[0].mw.hourly + ' 元。</p>';
+    if (c.upcoming) h += '<p class="alert warn-bg">⚠ ' + c.upcoming.from.replace(/-/g, '/') + ' 起每小時最低工資為 <b>' + c.upcoming.hourly + ' 元</b>' + (c.upcoming.note ? '（' + esc(c.upcoming.note) + '）' : '') + '，目前時薪設定 ' + c.low + ' 元，屆時請到「規則設定」調整時薪。</p>';
+    h += '<p class="muted small">最低工資表內建於系統，可在「規則設定」更新。<a href="https://www.mol.gov.tw/" target="_blank" rel="noopener noreferrer">前往勞動部官網查最新公告 ↗</a>（只開啟網頁，不會傳送任何資料）</p>';
+    return fold('最低時薪檢查', c.bad.length ? '<span class="tag warn">時薪低於最低工資</span>' : (c.upcoming ? '✓ 目前符合；⚠ ' + c.upcoming.from.replace(/-/g, '/') + ' 起最低 ' + c.upcoming.hourly + ' 元' : '✓ 符合'), h, { open: c.bad.length > 0 });
+  }
+  function extrasListCard() {
+    var items = DB.extras.filter(function (x) { return x.month === UI.month; });
+    var body = '<p class="muted">獎金、勞保費、健保費等不是每月固定的項目，請在<b>個人薪資單</b>裡按「新增」。這些項目<b>不會</b>改變薪資、津貼、加班費的計算，也不算入逐字稿定義的人力成本。</p>' +
+      '<p class="alert warn-bg">手動輸入的項目會在關閉網頁後清除。請記得「匯出 Excel」；下次把匯出的檔案和班表、打卡一起匯入，就能還原。</p>';
+    if (items.length) {
+      body += '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>員編</th><th>姓名</th><th>類別</th><th>項目</th><th class="num">金額</th><th>備註</th><th></th></tr></thead><tbody>' +
+        items.map(function (x) { return '<tr>' + td('員編', esc(x.eid)) + td('姓名', esc(mask(x.name))) + td('類別', x.type === 'add' ? '<span class="tag good">加項</span>' : '<span class="tag warn">扣項</span>') + td('項目', esc(x.name2)) + td('金額', money(x.amount), 'num') + td('備註', esc(x.note || '')) + td('', '<button class="btn ghost sm" data-exdel="' + x.id + '">刪除</button>') + '</tr>'; }).join('') + '</tbody></table></div>';
+    } else body += '<p class="muted">這個月目前沒有其他加扣項。</p>';
+    return fold('其他加扣項（手動輸入）', items.length ? items.length + ' 筆' : '這個月沒有', body);
+  }
+  function rateTable(p) {
+    var sups = {}; if (p) p.days.forEach(function (d) { if (d.support) sups[d.support] = 1; });
+    var h = '<table class="rate-tbl"><thead><tr><th>時段</th><th class="num">時薪</th></tr></thead><tbody>' +
+      (S.rateBands || []).map(function (b) { return '<tr><td>' + PT.bandLabel(b) + '</td><td class="num">' + b.rate + ' 元</td></tr>'; }).join('') +
+      '<tr><td>其他時段</td><td class="num">' + S.rateNormal + ' 元</td></tr></tbody></table>' +
+      '<table class="rate-tbl"><thead><tr><th>晚班津貼時段</th><th class="num">每小時</th></tr></thead><tbody>' +
+      (S.allowBands || []).map(function (b) { return '<tr><td>' + PT.bandLabel(b) + '</td><td class="num">' + b.amt + ' 元</td></tr>'; }).join('') + '<tr><td>其他時段</td><td class="num">—</td></tr></tbody></table>';
+    Object.keys(sups).forEach(function (L) { if (S.supportRates[L]) h += '<p class="small">支援 ' + L + ' 專案那天的時薪：' + PT.rateText(S, L) + '（津貼相同）。</p>'; });
+    return h;
+  }
+  function payBox(p) {
+    var t = p.t, ex = extrasFor(p.eid, p.month), adds = ex.items.filter(function (x) { return x.type === 'add'; }), deds = ex.items.filter(function (x) { return x.type === 'ded'; });
+    var gross = t.total + ex.add, net = gross - ex.ded;
+    var line = function (l, v, sub) { return '<li><span>' + l + (sub ? '<small>' + sub + '</small>' : '') + '</span><b>' + money(v) + '</b></li>'; };
+    return '<div class="paybox">' +
+      '<div class="pb-col"><h4>應發</h4><ul>' + line('薪資', t.wage, '計薪工時 ' + PT.fmtDur(t.normalMin)) + line('晚班津貼', t.allowance) + line('加班費', t.otPay, t.otMin ? '加班 ' + PT.fmtDur(t.otMin) : '') +
+      adds.map(function (x) { return line(esc(x.name2), x.amount, esc(x.note || '')); }).join('') + '</ul><p class="pb-sum"><span>應發合計</span><b>' + money(gross) + '</b></p></div>' +
+      '<div class="pb-col"><h4>扣項</h4><ul>' + (deds.length ? deds.map(function (x) { return line(esc(x.name2), x.amount, esc(x.note || '')); }).join('') : '<li class="muted"><span>無</span><b>0</b></li>') + '</ul><p class="pb-sum"><span>扣項合計</span><b>' + money(ex.ded) + '</b></p></div>' +
+      '<div class="pb-net"><span>實發金額</span><b>' + money(net) + '</b><small>元</small><em>應發 ' + money(gross) + ' − 扣項 ' + money(ex.ded) + '</em></div></div>';
+  }
+  function attStrip(p) {
+    var t = p.t, late = p.days.filter(function (d) { return d.status === 'ok' && d.lateMin; }), hol = p.days.filter(function (d) { return d.status === 'ok' && d.holiday; }).length;
+    var it = [['上班', t.paidDays + ' 天'], ['計薪工時', PT.fmtDur(t.normalMin)], ['加班', t.otMin ? PT.fmtDur(t.otMin) : '無'], ['遲到', late.length ? late.length + ' 次，共 ' + t.lateMin + ' 分' : '無'], ['國定假日上班', hol ? hol + ' 天' : '無']];
+    if (t.holdDays) it.push(['暫不計薪', t.holdDays + ' 天']);
+    return '<div class="att">' + it.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div>' +
+      (t.holdDays ? '<p class="alert warn-bg">有 ' + t.holdDays + ' 天因缺卡等原因暫不計薪：' + p.days.filter(function (d) { return d.status !== 'ok' && PT.STATUS[d.status].kind === 'hold'; }).map(function (d) { return shortDate(d.date) + '（' + (d.missType || PT.STATUS[d.status].label) + '）'; }).join('、') + '。' + esc(S.backpayNote) + '</p>' : '');
+  }
+  function simpleSlipHTML(p) {
+    var h = '<article class="slip simple"><div class="slip-head"><div><p class="slip-kind">薪資單</p><h2>' + esc(p.name) + '　<small>' + esc(p.eid) + '・' + esc(p.home) + '專案</small></h2><p class="muted">' + monthLabel(p.month) + '</p></div></div>';
+    h += payBox(p) + closedNote(p) + attStrip(p);
+    h += '<p class="legend-line">時薪：' + PT.rateText(S) + '｜晚班津貼（每小時）：' + (S.allowBands || []).map(function (b) { return PT.bandLabel(b) + ' ' + b.amt + ' 元'; }).join('、') + '｜一天超過 8 小時算加班</p>';
+    var days = p.days, half = Math.ceil(days.length / 2);
+    var tbl = function (arr) {
+      return '<table class="days-s"><thead><tr><th>日期</th><th>班表</th><th class="num">計薪工時</th><th class="num">當天金額</th></tr></thead><tbody>' + arr.map(function (d) {
+        var ok = d.status === 'ok';
+        return '<tr' + (ok ? '' : ' class="holdrow"') + '><td class="nowrap">' + shortDate(d.date) + '（' + d.wk + '）' + (d.holiday ? '<span class="dot" title="國定假日">假</span>' : '') + '</td><td class="nowrap">' + esc((d.raw || '').split('\n').slice(0, 2).join('–')) + '</td><td class="num">' + (ok ? PT.fmtDur(d.normalMin + d.otMin) : '—') + '</td><td class="num">' + (ok ? money(d.wage + d.allowance + d.otPay) : '暫不計') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    };
+    h += '<h3>每日簡表</h3><div class="two-col">' + tbl(days.slice(0, half)) + tbl(days.slice(half)) + '</div>';
+    h += '<p class="muted small">「當天金額」= 薪資 + 晚班津貼 + 加班費。「假」= 國定假日（薪資 ×' + S.holidayMult + '）。想知道每天怎麼算，請看詳細版或洽薪資承辦。</p></article>';
+    return h;
+  }
+  function extrasEditor(p) {
+    var ex = extrasFor(p.eid, p.month);
+    var h = '<div class="exbox"><h3>其他加扣項（獎金、勞健保等，手動輸入）</h3>';
+    if (ex.items.length) h += '<ul class="exlist">' + ex.items.map(function (x) { return '<li><span class="tag ' + (x.type === 'add' ? 'good' : 'warn') + '">' + (x.type === 'add' ? '加項' : '扣項') + '</span> ' + esc(x.name2) + '　<b>' + money(x.amount) + ' 元</b>' + (x.note ? '　<span class="muted">' + esc(x.note) + '</span>' : '') + ' <button class="btn ghost sm" data-exdel="' + x.id + '">刪除</button></li>'; }).join('') + '</ul>';
+    h += '<div class="exform"><select id="exType" aria-label="類別"><option value="add">加項（例如獎金）</option><option value="ded">扣項（例如勞保費）</option></select>' +
+      '<input id="exName" list="exNames" placeholder="項目名稱" aria-label="項目名稱"><datalist id="exNames">' + ['節慶獎金', '全勤獎金', '績效獎金', '勞保費（自付）', '健保費（自付）', '勞退自提', '所得稅扣繳'].map(function (n) { return '<option value="' + n + '">'; }).join('') + '</datalist>' +
+      '<input id="exAmt" type="number" min="1" step="1" inputmode="numeric" placeholder="金額" aria-label="金額"><input id="exNote" placeholder="備註（可不填）" aria-label="備註">' +
+      '<button class="btn" id="exAdd" data-eid="' + esc(p.eid) + '" data-name="' + esc(p.name) + '" data-month="' + p.month + '">新增</button></div>' +
+      '<p class="muted small">不會改變薪資、津貼、加班費的計算。關閉網頁後會清除，請記得匯出 Excel。</p></div>';
+    return h;
+  }
+
+  /* ---------- 第10版：側欄、重點數字、個人明細、每日明細總表、成本組成圖 ---------- */
+  function renderSide() {
+    var a = $('#side'); if (!a) return;
+    var h = '<div class="side-sec"><h3>① 資料</h3>';
+    if (FILE.key) h += '<p class="side-file">💾 <b>' + esc(FILE.name) + '</b><br><span class="muted small">' + (FILE.saving ? '存檔中…' : FILE.dirty ? (FILE.canAuto ? '有變更，稍後自動存檔' : '有變更尚未存檔') : '已存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '')) + '</span></p>' +
+      '<div class="side-btns">' + (FILE.canAuto ? '' : '<button class="btn sm" data-act="down">下載資料檔</button>') + '<button class="btn ghost sm" data-act="lock">🔒 鎖定</button></div>';
+    else h += '<p class="muted small">' + (DB.imports.length ? '⚠ 資料還沒保存，關閉網頁後會清除' : '尚未載入資料') + '</p><div class="side-btns"><button class="btn sm" data-act="open">開啟資料檔</button>' + (DB.imports.length ? '<button class="btn ghost sm" data-act="new">建立新資料檔</button>' : '') + '</div>';
+    h += '<div class="side-btns"><button class="btn ghost sm" data-act="import">＋ 匯入班表／打卡</button></div>';
+    if (DB.imports.length) {
+      var fl = DB.imports.slice().reverse();
+      h += '<p class="side-lab">已載入：</p><ul class="side-files">' + fl.slice(0, 6).map(function (x) { return '<li title="' + esc(x.name) + '">' + esc(x.name) + '</li>'; }).join('') + '</ul><button class="link small" data-act="files">' + (fl.length > 6 ? '看全部 ' + fl.length + ' 個檔案 →' : '管理檔案、下載範本 →') + '</button>';
+    } else h += '<button class="link small" data-act="files">下載空白範本 →</button>';
+    h += '</div>';
+    var hs = S.holidays.filter(function (x) { return x.date; }).sort(function (x, y) { return x.date < y.date ? -1 : 1; });
+    h += '<div class="side-sec"><h3>② 國定假日</h3>' + (hs.length ? '<ul class="side-hol">' + hs.slice(-8).map(function (x) { return '<li><b>' + x.date + '</b> <span class="muted">' + esc(x.name) + '</span></li>'; }).join('') + '</ul>' + (hs.length > 8 ? '<p class="muted small">另有 ' + (hs.length - 8) + ' 天</p>' : '') : '<p class="muted small">尚未設定</p>') + '<button class="link small" data-act="hol">在月曆新增或修改 →</button></div>';
+    h += '<div class="side-sec"><h3>③ 設定與紀錄</h3>' +
+      [['rules', '⚙️ 規則與假設'], ['log', '📝 變更紀錄'], ['help', '❓ 使用說明']].map(function (x) { return '<button class="side-link' + (UI.tab === x[0] ? ' on' : '') + '" data-act="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
+      '<label class="chk side-chk"><input type="checkbox" id="nameToggle"' + (UI.showNames ? ' checked' : '') + '> 顯示完整姓名</label>' +
+      (DB.imports.length || FILE.key ? '<button class="side-link" data-act="clear">🗑 清除目前資料</button>' : '') + '</div>' +
+      '<p class="muted small side-foot">🔒 資料只在本機瀏覽器計算，不上傳。</p>';
+    a.innerHTML = h;
+    var acts = { open: openDataFile, new: createDataFile, down: downloadDataFile, lock: lockApp, clear: clearData, import: function () { $('#hiddenFile').click(); }, files: function () { go('import'); }, hol: function () { UI.open = UI.open || {}; UI.open['國定假日'] = true; go('rules'); }, rules: function () { go('rules'); }, log: function () { go('log'); }, help: function () { go('help'); }, export: exportConfirm };
+    $$('#side [data-act]').forEach(function (b) { b.onclick = function () { document.body.classList.remove('side-open'); acts[b.dataset.act](); }; });
+    var nt = $('#nameToggle'); if (nt) nt.onchange = function () { UI.showNames = nt.checked; render(); };
+  }
+  function renderKpi() {
+    var k = $('#kpi'); if (!k) return;
+    if (!(R && R.days.length)) { k.innerHTML = ''; return; }
+    var total = 0; Object.keys(R.cost).forEach(function (x) { total += R.cost[x].total; });
+    var ppl = {}; R.people.forEach(function (p) { if (p.t.paidDays) ppl[p.eid] = 1; });
+    var pd = pending(), miss = pd.filter(function (d) { return d.status === 'missing'; }).length, abn = pd.filter(function (d) { return ['early', 'badcell', 'rule', 'badpunch', 'dup'].indexOf(d.status) >= 0; }).length;
+    var ms = monthsList();
+    k.innerHTML = '<div class="kpi"><h1 class="kpi-title">兼職薪資核算與人力成本 <small>' + (ms.length ? monthLabel(ms[0]) + (ms.length > 1 ? '～' + monthLabel(ms[ms.length - 1]) : '') : '') + '</small></h1><div class="kpi-row">' +
+      '<button class="kpi-i" data-kgo="boss"><span>人力成本合計</span><b>' + money(total) + ' 元</b></button>' +
+      '<button class="kpi-i" data-kgo="pay"><span>計薪人數</span><b>' + Object.keys(ppl).length + ' 人</b></button>' +
+      '<button class="kpi-i' + (miss ? ' warn' : '') + '" data-kgo="pending" title="缺卡，補登前不計薪"><span>待補登</span><b>' + miss + ' 筆</b></button>' +
+      '<button class="kpi-i' + (abn ? ' warn' : '') + '" data-kgo="pending" title="早退、班表看不懂、規則無法套用、打卡異常、重複排班"><span>異常提醒</span><b>' + abn + ' 筆</b></button>' +
+      '<button class="btn kpi-x" data-kact="export">⬇ 下載完整 Excel 報表</button></div></div>';
+    $$('#kpi [data-kgo]').forEach(function (b) { b.onclick = function () { go(b.dataset.kgo); }; });
+    $$('#kpi [data-kact]').forEach(function (b) { b.onclick = exportConfirm; });
+  }
+
+  /* 個人薪資明細：選月份、選員工，直接在頁面上看 */
+  function viewPerson() {
+    var ms = monthsList(), m = UI.month === '全部' || ms.indexOf(UI.month) < 0 ? ms[ms.length - 1] : UI.month;
+    var plist = R.people.filter(function (p) { return p.month === m && (UI.proj === '全部' || p.home === UI.proj); }).sort(function (a, b) { return a.eid < b.eid ? -1 : 1; });
+    if (!plist.length) return card('', '<p class="muted">這個月份沒有資料。</p>');
+    var p = plist.find(function (x) { return x.eid === UI.personEid; }) || plist[0]; UI.personEid = p.eid;
+    var t = p.t, ex = extrasFor(p.eid, m), i = plist.indexOf(p);
+    var h = card('', '<div class="toolbar"><label>月份 ' + monthButtons(m, false) + '</label><label>員工 <select data-filtersel="personEid" class="wide-sel">' + plist.map(function (x) { return '<option value="' + esc(x.eid) + '"' + (x === p ? ' selected' : '') + '>' + esc(x.eid) + ' ' + esc(mask(x.name)) + '（' + esc(x.home) + '專案）' + (x.t.holdDays ? '⚠' : '') + '</option>'; }).join('') + '</select></label>' +
+      '<button class="btn ghost sm" data-pp="prev"' + (i > 0 ? '' : ' disabled') + '>← 上一位</button><button class="btn ghost sm" data-pp="next"' + (i < plist.length - 1 ? '' : ' disabled') + '>下一位 →</button></div>', 'slim');
+    h += '<section class="card"><div class="tiles small">' + miniTile('實發合計', t.total + ex.add - ex.ded, true) + miniTile('薪資', t.wage) + miniTile('津貼', t.allowance) + miniTile('加班費', t.otPay) +
+      '<div class="mtile"><span>正常工時／加班</span><b>' + hm(t.normalMin) + '</b><small>／' + hm(t.otMin) + '</small></div></div>' +
+      '<p class="muted small">遲到 ' + t.lateMin + ' 分｜休息扣除 ' + hm(t.restMin) + '｜國定假日工時 ' + hm(t.holidayMin) + '｜待處理 ' + t.holdDays + ' 天' + (ex.add || ex.ded ? '｜其他加項 ' + money(ex.add) + '、扣項 ' + money(ex.ded) : '') + '</p>' +
+      '<div class="row"><button class="btn" data-pp="simple">列印簡易版</button><button class="btn" data-pp="detail">列印詳細版</button><button class="btn ghost" data-pp="modal">＋ 加扣項／薪資單視窗</button></div></section>';
+    h += '<section class="card">' + slipHTML(p) + '</section>';
+    return h;
+  }
+  function payViewToggle() {
+    return '<div class="seg" role="group" aria-label="檢視方式"><button data-payview="list" class="' + (UI.payView !== 'person' ? 'on' : '') + '">👥 全部人員</button><button data-payview="person" class="' + (UI.payView === 'person' ? 'on' : '') + '">👤 個人薪資明細</button></div>';
+  }
+
+  /* 每日明細總表：所有人、所有天，一張表篩選 */
+  function viewDaily() {
+    var ms = monthsList();
+    UI.dMonths = UI.dMonths || {}; var anySel = ms.some(function (m) { return UI.dMonths[m]; });
+    var dq = (UI.dQ || '').trim().toUpperCase(), st = UI.dSt || '', dp = UI.dProj || '';
+    var list = R.days.filter(function (d) {
+      if (anySel && !UI.dMonths[d.date.slice(0, 7)]) return false;
+      if (dp && (d.status === 'ok' ? d.costProj : d.home) !== dp) return false;
+      if (st === 'ok' && d.status !== 'ok') return false;
+      if (st === 'hold' && PT.STATUS[d.status].kind !== 'hold') return false;
+      if (st === 'info' && PT.STATUS[d.status].kind !== 'info') return false;
+      if (st === 'ot' && !(d.status === 'ok' && d.otMin)) return false;
+      if (st === 'late' && !(d.status === 'ok' && d.lateMin)) return false;
+      if (st === 'hol' && !(d.status === 'ok' && d.holiday)) return false;
+      if (dq && d.eid.toUpperCase().indexOf(dq) < 0 && (d.name || '').indexOf(UI.dQ.trim()) < 0) return false;
+      return true;
+    }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.eid < b.eid ? -1 : 1; });
+    var per = 100, pages = Math.max(1, Math.ceil(list.length / per)), pg = Math.min(UI.dPage || 0, pages - 1);
+    var sum = { w: 0, a: 0, o: 0 }; list.forEach(function (d) { if (d.status === 'ok') { sum.w += d.wage; sum.a += d.allowance; sum.o += d.otPay; } });
+    var h = card('', '<div class="head-row"><h1>每日明細總表</h1><span class="muted">所有人、所有天的計算結果，一張表查詢</span></div>' +
+      '<div class="toolbar"><span class="lab">月份</span>' + ms.map(function (m) { return '<label class="chip-chk"><input type="checkbox" data-dm="' + m + '"' + (UI.dMonths[m] ? ' checked' : '') + '> ' + monthLabel(m) + '</label>'; }).join('') + '<span class="muted small">（不勾＝全部）</span></div>' +
+      '<div class="toolbar"><label>成本歸屬專案 <select data-filtersel="dProj"><option value="">全部</option>' + costProjList().map(function (p) { return '<option' + (dp === p ? ' selected' : '') + ' value="' + p + '">' + p + '專案</option>'; }).join('') + '</select></label>' +
+      '<label>狀態 <select data-filtersel="dSt">' + [['', '全部'], ['ok', '已計薪'], ['hold', '待處理（暫不計薪）'], ['info', '參考（有打卡沒排班）'], ['ot', '有加班'], ['late', '有遲到'], ['hol', '國定假日']].map(function (x) { return '<option value="' + x[0] + '"' + (st === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
+      '<input type="search" id="dq" data-search="dQ" placeholder="搜尋員編或姓名" value="' + esc(UI.dQ || '') + '"></div>', 'slim');
+    var rows = list.slice(pg * per, pg * per + per);
+    var body = '<p class="row"><b>' + list.length.toLocaleString('zh-TW') + ' 筆</b><span class="muted">薪資 ' + money(sum.w) + '｜津貼 ' + money(sum.a) + '｜加班費 ' + money(sum.o) + '｜合計 ' + money(sum.w + sum.a + sum.o) + ' 元（已計薪的天數）</span></p>' +
+      '<div class="tbl-wrap sticky2"><table class="rtable daily"><thead><tr><th>日期</th><th>員編</th><th>姓名</th><th>原屬專案</th><th>成本歸屬</th><th>班表</th><th>上班打卡</th><th>下班打卡</th><th>狀態</th><th class="num">休息扣</th><th class="num">遲到</th><th class="num">正常工時</th><th class="num">加班</th><th class="num">薪資</th><th class="num">津貼</th><th class="num">加班費</th><th class="num">小計</th></tr></thead><tbody>' +
+      rows.map(function (d) {
+        var ok = d.status === 'ok';
+        return '<tr class="click' + (ok ? '' : ' holdrow') + '" data-dday="' + esc(d.eid) + '|' + d.date.slice(0, 7) + '" tabindex="0">' + td('日期', shortDate(d.date) + '（' + d.wk + '）' + (d.holiday ? ' <span class="dot">假</span>' : ''), 'nowrap') + td('員編', esc(d.eid)) + td('姓名', esc(mask(d.name)), 'nowrap') + td('原屬專案', esc(d.home)) + td('成本歸屬', ok ? esc(d.costProj) : '—') +
+          td('班表', esc((d.raw || '').split('\n').slice(0, 2).join('–')), 'raw') + td('上班打卡', d.punchIn != null ? PT.secText(d.punchIn) : '<span class="bad">缺</span>', 'nowrap') + td('下班打卡', d.punchOut != null ? PT.secText(d.punchOut) : '<span class="bad">缺</span>', 'nowrap') +
+          td('狀態', ok ? '正常' : '<span class="tag warn">' + PT.STATUS[d.status].label + '</span>') + td('休息扣', ok && d.restMin ? hm(d.restMin) : '—', 'num') + td('遲到', ok && d.lateMin ? d.lateMin + '分' : '—', 'num') + td('正常工時', ok ? hm(d.normalMin) : '—', 'num') + td('加班', ok && d.otMin ? hm(d.otMin) : '—', 'num') +
+          td('薪資', ok ? money(d.wage) : '—', 'num') + td('津貼', ok && d.allowance ? money(d.allowance) : '—', 'num') + td('加班費', ok && d.otPay ? money(d.otPay) : '—', 'num') + td('小計', ok ? money(d.wage + d.allowance + d.otPay) : '暫不計', 'num strong') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+    if (pages > 1) body += '<div class="row pager"><button class="btn ghost sm" data-dpage="' + (pg - 1) + '"' + (pg ? '' : ' disabled') + '>← 上一頁</button><span>第 ' + (pg + 1) + ' / ' + pages + ' 頁（每頁 ' + per + ' 筆）</span><button class="btn ghost sm" data-dpage="' + (pg + 1) + '"' + (pg < pages - 1 ? '' : ' disabled') + '>下一頁 →</button></div>';
+    body += '<p class="muted small">點任一列可以開啟那個人當月的薪資單。完整資料請用上方「下載完整 Excel 報表」。</p>';
+    return h + card('', body);
+  }
+
+  /* 成本組成圖：每個專案、每個月份，薪資／津貼／加班費疊起來 */
+  function niceStep(v) { if (!v) return 10000; var raw = v / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
+  function compChart(ms, ps) {
+    var data = [], max = 0;
+    ps.forEach(function (p) { ms.forEach(function (m) { var c = getCost(m, p); var v = c ? [c.wage, c.allowance, c.otPay] : [0, 0, 0]; data.push({ p: p, m: m, v: v }); max = Math.max(max, v[0] + v[1] + v[2]); }); });
+    if (!max) return '<p class="muted">沒有資料。</p>';
+    var W = 860, H = 300, L = 70, B = 56, T = 12, gw = (W - L - 10) / ps.length, bw = Math.min(30, (gw - 20) / ms.length - 4);
+    var step = niceStep(max), top = Math.ceil(max / step) * step, y = function (v) { return T + (H - T - B) * (1 - v / top); };
+    var cols = ['var(--s1)', 'var(--s3)', 'var(--s2)'], names = ['薪資', '津貼', '加班費'];
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="chart" role="img" aria-label="各專案每月成本組成">';
+    for (var v = 0; v <= top + 1; v += step) svg += '<line x1="' + L + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" class="grid"/><text x="' + (L - 8) + '" y="' + (y(v) + 4) + '" class="axis" text-anchor="end">' + (Math.round(v / 1000) / 10).toLocaleString('zh-TW') + '萬</text>';
+    ps.forEach(function (p, gi) {
+      var gx = L + gi * gw + (gw - ms.length * (bw + 4)) / 2;
+      ms.forEach(function (m, mi) {
+        var d = data[gi * ms.length + mi], x = gx + mi * (bw + 4), acc = 0;
+        d.v.forEach(function (val, k) { if (!val) return; var y0 = y(acc), y1 = y(acc + val); acc += val; svg += '<rect x="' + x + '" y="' + y1 + '" width="' + bw + '" height="' + Math.max(0.5, y0 - y1 - (k ? 1 : 0)) + '" fill="' + cols[k] + '"><title>' + p + '專案 ' + monthLabel(m) + '｜' + names[k] + ' ' + money(val) + ' 元</title></rect>'; });
+        svg += '<text x="' + (x + bw / 2) + '" y="' + (H - B + 14) + '" class="axis" text-anchor="middle" font-size="11">' + (+m.slice(5)) + '月</text>';
+      });
+      svg += '<text x="' + (L + gi * gw + gw / 2) + '" y="' + (H - B + 34) + '" class="axis" text-anchor="middle" font-weight="700">' + p + '專案</text>';
+    });
+    svg += '<line x1="' + L + '" x2="' + W + '" y1="' + y(0) + '" y2="' + y(0) + '" class="base"/></svg>';
+    return '<div class="legend">' + names.map(function (n, k) { return '<span><i style="background:' + cols[k] + '"></i>' + n + '</span>'; }).join('') + '<span class="muted small">滑鼠移到長條上可看金額</span></div>' + svg;
+  }
+
+  /* ---------- 人力成本 ---------- */
+  var COLORS = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)', 'var(--s7)', 'var(--s8)'];
+  function getCost(m, p) { var c = R.cost[m + '|' + p]; return c && c.days ? c : null; }
+  function trendBars(ms, ps) { // 每個專案一組，各月份橫條＋直接標金額（手機也看得清楚）
+    var max = 0; ms.forEach(function (m) { ps.forEach(function (p) { var c = getCost(m, p); if (c && c.total > max) max = c.total; }); });
+    var home = projList();
+    return '<div class="trend">' + ps.map(function (p, j) {
+      return '<div class="tr-proj"><div class="tr-name"><i style="background:' + COLORS[j % 8] + '"></i>' + p + '專案' + (home.indexOf(p) < 0 ? '（支援）' : '') + '</div>' +
+        ms.map(function (m, i) {
+          var c = getCost(m, p), v = c ? c.total : 0, prev = i ? getCost(ms[i - 1], p) : null;
+          return '<div class="tr-row"><span class="tr-m">' + (+m.slice(5)) + '月</span><span class="tr-bar"><b style="width:' + Math.max(v / max * 100, v ? 0.8 : 0) + '%;background:' + COLORS[j % 8] + '"></b></span><span class="tr-v">' + money(v) + '</span><span class="tr-c">' + (prev ? chg(v, prev.total) : '') + '</span></div>';
+        }).join('') + '</div>';
+    }).join('') + '</div>';
+  }
+  function viewCost() {
+    var ms = monthsList(), ps = costProjList();
+    if (ms.length > 6 && UI.costRange !== 'all') ms = ms.slice(-6);
+    var h = '<section class="card"><div class="card-head"><h2>各專案每月人力成本（明細）</h2>' + (monthsList().length > 6 ? '<select data-filtersel="costRange" aria-label="月份範圍"><option value="">最近 6 個月</option><option value="all"' + (UI.costRange === 'all' ? ' selected' : '') + '>全部月份</option></select>' : '') + '</div><p class="muted">人力成本 = 薪資 + 津貼 + 加班費。支援其他專案那天的費用算在被支援的專案。<b>待處理（尚未補登等）的天數先不算。</b></p>';
+    h += '<h2>總表（元）</h2><div class="tbl-wrap"><table class="rtable"><thead><tr><th>專案</th>' + ms.map(function (m) { return '<th class="num">' + (+m.slice(5)) + ' 月</th>'; }).join('') + '<th class="num">合計</th><th class="num">首月→末月</th></tr></thead><tbody>';
+    var colT = {};
+    ps.forEach(function (p) {
+      var sum = 0;
+      h += '<tr>' + td('專案', p + '專案', 'nowrap') + ms.map(function (m) { var c = getCost(m, p), v = c ? c.total : 0; sum += v; colT[m] = (colT[m] || 0) + v; return td((+m.slice(5)) + ' 月', money(v), 'num'); }).join('');
+      var a = getCost(ms[0], p), b = getCost(ms[ms.length - 1], p);
+      h += td('合計', money(sum), 'num strong') + td('首月→末月', a && b && ms.length > 1 ? chg(b.total, a.total) : '—', 'num') + '</tr>';
+    });
+    var all = 0; ms.forEach(function (m) { all += colT[m] || 0; });
+    h += '</tbody><tfoot><tr>' + td('', '合計', '') + ms.map(function (m) { return td((+m.slice(5)) + ' 月', money(colT[m] || 0), 'num'); }).join('') + td('合計', money(all), 'num strong') + '<td class="m-hide"></td></tr></tfoot></table></div>';
+    h += '<h2>明細</h2><div class="tbl-wrap"><table class="rtable"><thead><tr><th>月份</th><th>專案</th><th class="num">人數</th><th class="num">計薪人次</th><th class="num">正常工時</th><th class="num">加班時數</th><th class="num">薪資</th><th class="num">其中國定假日加給</th><th class="num">津貼</th><th class="num">加班費</th><th class="num">人力成本</th><th class="num">未計入（待處理）</th></tr></thead><tbody>';
+    ms.forEach(function (m) {
+      ps.forEach(function (p) {
+        var c = R.cost[m + '|' + p]; if (!c) return;
+        h += '<tr>' + td('月份', (+m.slice(5)) + ' 月') + td('專案', p + '專案', 'nowrap') + td('人數', c.headcount, 'num') + td('計薪人次', c.days, 'num') + td('正常工時', hm(c.normalMin), 'num') + td('加班時數', hm(c.otMin), 'num') + td('薪資', money(c.wage), 'num') + td('其中國定假日加給', money(c.holidayPremium), 'num') + td('津貼', money(c.allowance), 'num') + td('加班費', money(c.otPay), 'num') + td('人力成本', money(c.total), 'num strong') +
+          td('未計入（待處理）', c.pendDays ? c.pendDays + ' 天（班表 ' + hm(c.pendSchedMin) + '）' : '—', 'num') + '</tr>';
+      });
+    });
+    h += '</tbody></table></div>';
+    var exAll = monthsList().map(function (m) { var t = extrasMonthTotal(m); return t.add ? (+m.slice(5)) + ' 月 ' + money(t.add) + ' 元' : ''; }).filter(Boolean);
+    if (exAll.length) h += '<p class="note">另列（不含在上方人力成本）：其他加項（獎金等）' + exAll.join('、') + '。</p>';
+    var hc = holdCount(); if (hc) h += '<p class="note">另有 <b>' + hc + '</b> 天待處理（缺卡等）尚未計入，補登並重新匯入後會自動加入。<button class="link" data-goto="pending">看待處理清單 →</button></p>';
+    return h + '<p class="row"><button class="btn ghost" data-export="1">匯出 Excel</button></p></section>';
+  }
+
+  /* ---------- 主管摘要 ---------- */
+  function monthAgg(m) {
+    var a = { total: 0, wage: 0, base: 0, holidayPremium: 0, allowance: 0, otPay: 0, normalMin: 0, otMin: 0, people: {}, pendDays: 0, pendSchedMin: 0, byProj: {} };
+    Object.keys(R.cost).forEach(function (k) {
+      var c = R.cost[k]; if (c.month !== m) return;
+      a.pendDays += c.pendDays; a.pendSchedMin += c.pendSchedMin;
+      if (!c.days) return;
+      a.total += c.total; a.wage += c.wage; a.holidayPremium += c.holidayPremium; a.base += c.wage - c.holidayPremium; a.allowance += c.allowance; a.otPay += c.otPay; a.normalMin += c.normalMin; a.otMin += c.otMin;
+      Object.keys(c.people).forEach(function (e) { a.people[e] = 1; });
+      a.byProj[c.proj] = c;
+    });
+    a.headcount = Object.keys(a.people).length;
+    return a;
+  }
+  function bossReport(m) {
+    var ms = monthsList(), i = ms.indexOf(m), cur = monthAgg(m), prev = i > 0 ? monthAgg(ms[i - 1]) : null, ps = costProjList();
+    var quarter = 0; ms.forEach(function (x) { quarter += monthAgg(x).total; });
+    var h = '<article class="boss">';
+    h += '<div class="boss-hero"><div><span class="t-label">' + monthLabel(m) + ' 兼職人力成本</span><span class="hero-num">' + money(cur.total) + ' <small>元</small></span>' +
+      (prev ? '<span class="hero-sub">比上月 ' + signed(cur.total - prev.total) + ' 元 ' + chg(cur.total, prev.total) + '</span>' : '') + '</div>' +
+      '<div class="hero-side"><span class="t-label">' + ms.map(function (x) { return +x.slice(5); }).join('–') + ' 月累計</span><b>' + money(quarter) + ' 元</b></div></div>';
+    var hrs = (cur.normalMin + cur.otMin) / 60;
+    h += '<div class="tiles small">' + miniTile('薪資', cur.wage, false, pct(cur.wage, cur.total).toFixed(1) + '%') + miniTile('津貼', cur.allowance, false, pct(cur.allowance, cur.total).toFixed(1) + '%') + miniTile('加班費', cur.otPay, false, pct(cur.otPay, cur.total).toFixed(1) + '%') +
+      '<div class="mtile"><span>兼職人數／計薪工時</span><b>' + cur.headcount + '</b><small>人</small><em>' + hm(cur.normalMin + cur.otMin) + ' 小時，平均每小時 ' + money(hrs ? cur.total / hrs : 0) + ' 元</em></div></div>';
+    // 專案排名
+    var rank = ps.map(function (p) { return { p: p, c: cur.byProj[p], pc: prev && prev.byProj[p] }; }).filter(function (x) { return x.c; }).sort(function (a, b) { return b.c.total - a.c.total; });
+    var max = rank.length ? rank[0].c.total : 1;
+    h += '<h3>各專案花費（由高到低）</h3><div class="rank">' + rank.map(function (x) {
+      var j = ps.indexOf(x.p);
+      return '<div class="rk-row"><span class="rk-name">' + x.p + '專案</span><span class="rk-bar"><b style="width:' + Math.max(x.c.total / max * 100, 0.8) + '%;background:' + COLORS[j % 8] + '"></b></span><span class="rk-v">' + money(x.c.total) + ' 元<small>' + pct(x.c.total, cur.total).toFixed(1) + '%</small></span><span class="rk-c">' + (x.pc ? chg(x.c.total, x.pc.total) : '') + '</span></div>';
+    }).join('') + '</div>';
+    // 變化原因
+    if (prev) {
+      var d = { base: cur.base - prev.base, hol: cur.holidayPremium - prev.holidayPremium, al: cur.allowance - prev.allowance, ot: cur.otPay - prev.otPay };
+      var dh = (cur.normalMin - prev.normalMin);
+      var reasons = [['一般薪資（工時增減）', d.base, '正常工時 ' + hm(prev.normalMin) + ' → ' + hm(cur.normalMin) + '（' + (dh >= 0 ? '+' : '−') + hm(Math.abs(dh)) + '）'], ['國定假日加給', d.hol, '國定假日薪資多出的部分'], ['津貼', d.al, '晚班時段工時變化'], ['加班費', d.ot, '加班 ' + hm(prev.otMin) + ' → ' + hm(cur.otMin)]];
+      var top = reasons.slice().sort(function (a, b) { return Math.abs(b[1]) - Math.abs(a[1]); })[0];
+      h += '<h3>比上月' + (cur.total >= prev.total ? '多' : '少') + '了 ' + money(Math.abs(cur.total - prev.total)) + ' 元，原因拆解</h3>';
+      h += '<p class="insight">主要來自「' + top[0] + '」' + signed(top[1]) + ' 元。</p>';
+      h += '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>項目</th><th class="num">影響金額</th><th>說明</th></tr></thead><tbody>' +
+        reasons.map(function (r) { return '<tr>' + td('項目', r[0]) + td('影響金額', signed(r[1]) + ' 元', 'num') + td('說明', esc(r[2])) + '</tr>'; }).join('') +
+        '</tbody><tfoot><tr>' + td('', '合計') + td('影響金額', signed(cur.total - prev.total) + ' 元', 'num strong') + td('', '') + '</tr></tfoot></table></div>';
+      h += '<h3>各專案變化</h3><div class="tbl-wrap"><table class="rtable"><thead><tr><th>專案</th><th class="num">上月</th><th class="num">本月</th><th class="num">差額</th><th class="num">人數</th><th class="num">正常工時</th><th class="num">國定假日加給</th><th class="num">加班費</th></tr></thead><tbody>' +
+        ps.map(function (p) {
+          var c = cur.byProj[p], q = prev.byProj[p]; if (!c && !q) return '';
+          c = c || { total: 0, headcount: 0, normalMin: 0, holidayPremium: 0, otPay: 0 }; q = q || { total: 0, headcount: 0, normalMin: 0, holidayPremium: 0, otPay: 0 };
+          return '<tr>' + td('專案', p + '專案', 'nowrap') + td('上月', money(q.total), 'num') + td('本月', money(c.total), 'num') + td('差額', signed(c.total - q.total), 'num strong') + td('人數', q.headcount + ' → ' + c.headcount, 'num') + td('正常工時', hm(q.normalMin) + ' → ' + hm(c.normalMin), 'num') + td('國定假日加給', money(c.holidayPremium), 'num') + td('加班費', money(q.otPay) + ' → ' + money(c.otPay), 'num') + '</tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    var exm = extrasMonthTotal(m);
+    if (exm.add) h += '<p class="note">另列（不含在上方人力成本，逐字稿未定義）：本月其他加項（獎金等）共 <b>' + money(exm.add) + ' 元</b>。</p>';
+    var cd = closedDiff(m), cds = cd.reduce(function (a, x) { return a + x.diff; }, 0);
+    h += '<p class="status-line">資料狀態：' + (CLOSED[m] ? '🔒 已於 ' + new Date(CLOSED[m].at).toLocaleDateString('zh-TW') + ' 關帳' + (cd.length ? '，關帳後 ' + cd.length + ' 人需補發／扣回，合計 ' + signed(cds) + ' 元' : '，關帳後無變動') : '尚未關帳（金額可能因補登而變動）') + '；待處理 ' + cur.pendDays + ' 天' + (FILE.lastSaved ? '；資料最後存檔 ' + FILE.lastSaved.toLocaleString('zh-TW') : '') + '。</p>';
+    if (cur.pendDays) h += '<p class="note">⚠ 本月另有 <b>' + cur.pendDays + ' 天</b>（班表共 ' + hm(cur.pendSchedMin) + ' 小時）因缺卡等原因尚未計入上述金額，補登後金額會增加。</p>';
+    h += '<p class="muted small">資料來源：班表與打卡紀錄；人力成本 = 薪資 + 津貼 + 加班費。產出時間：' + new Date().toLocaleString('zh-TW') + '</p>';
+    return h + '</article>';
+  }
+  function viewBoss() {
+    var h = '<section class="card"><div class="head-row"><h1>成本報表</h1>' + monthButtons(UI.bossMonth, false, 'data-bmonth') + '</div>';
+    h += '<p class="row screen-only"><button class="btn" id="printBoss">列印月報 / 存成 PDF</button><span class="muted">一頁摘要，可直接交給主管（不含個人姓名與薪資）。</span></p>';
+    h += bossReport(UI.bossMonth);
+    var tm = monthsList(); if (tm.length > 6) tm = tm.slice(-6);
+    h += innerFold('comp', '成本組成（薪資／津貼／加班費，依專案、月份）', compChart(tm, costProjList()), true);
+    h += innerFold('trend', '近幾個月趨勢（各專案）', trendBars(tm, costProjList()), false);
+    var vc = viewCost().replace(/^<section class="card">/, '').replace(/<\/section>$/, '');
+    return h + '</section>' + fold('各專案每月人力成本明細', '總表、明細、尚未計入的待處理', vc);
+  }
+
+
+  /* ---------- 第7版：時段編輯、備註規則、休息、行事曆、清除資料 ---------- */
+  function tm2(m) { return PT.clock(m || 0); }
+  function parseTm(v) { var x = /^(\d{1,2}):(\d{2})/.exec(v || ''); return x ? (+x[1]) * 60 + (+x[2]) : null; }
+  function bandsOf(key) { return key === 'N' ? (S.rateBands = S.rateBands || []) : key === 'A' ? (S.allowBands = S.allowBands || []) : S.supportRates[key].bands; }
+  function overlaps(bands, clockMode) {
+    var seen = {}, bad = false;
+    bands.forEach(function (b) {
+      for (var t = 0; t < 2880; t += 30) {
+        var end = b.to > b.from ? b.to : b.to + 1440, hit = clockMode ? (b.to > b.from ? (t % 1440 >= b.from && t % 1440 < b.to) : (t % 1440 >= b.from || t % 1440 < b.to)) : (t >= b.from && t < end);
+        if (hit) { var k = clockMode ? t % 1440 : t; if (seen[k] && seen[k] !== b) bad = true; seen[k] = b; }
+      }
+    });
+    return bad;
+  }
+  function bandEditor(key, valLabel, unit) {
+    var bands = bandsOf(key), f = key === 'A' ? 'amt' : 'rate';
+    return '<div class="bands">' + (bands.length ? bands.map(function (b, i) {
+      return '<div class="band"><input type="time" step="60" data-bk="' + key + '" data-bi="' + i + '" data-bf="from" value="' + tm2(b.from) + '" aria-label="開始"><span>到</span><input type="time" step="60" data-bk="' + key + '" data-bi="' + i + '" data-bf="to" value="' + tm2(b.to) + '" aria-label="結束">' +
+        '<span>' + valLabel + '</span><input type="number" step="1" data-bk="' + key + '" data-bi="' + i + '" data-bf="' + f + '" value="' + b[f] + '" aria-label="' + valLabel + '"><span>' + unit + '</span>' +
+        '<span class="muted small">' + (b.to === 0 ? '（到半夜 12 點）' : b.to < b.from ? '（跨日到隔天）' : '') + '</span><button class="btn ghost sm" data-bdel="' + key + '" data-bi="' + i + '">刪除</button></div>';
+    }).join('') : '<p class="muted small">目前沒有特別時段。</p>') +
+      (overlaps(bands, key === 'A') ? '<p class="alert warn-bg">有時段重疊，重疊的部分以上面那一列為準。</p>' : '') +
+      '<button class="btn ghost sm" data-badd="' + key + '">＋新增時段</button></div>';
+  }
+  function restTierText() {
+    var t = (S.restTiers || []).slice().sort(function (a, b) { return a.over - b.over; });
+    if (!t.length) return '不扣休息';
+    return '班表 ' + PT.fmtDur(t[0].over) + '（含）以內不休息；' + t.map(function (x) { return '超過 ' + PT.fmtDur(x.over) + ' 休 ' + PT.fmtDur(x.rest); }).join('；');
+  }
+  var NOTE_TYPES = { ignore: '不影響計薪（照班表時間計算）', rest: '指定休息時數', support: '算支援某個專案' };
+  function noteRuleText(r) { return '「' + r.text + '」→ ' + (r.type === 'rest' ? '休息 ' + r.value + ' 小時' : r.type === 'support' ? '支援 ' + r.value + ' 專案' : '不影響計薪'); }
+  function noteRuleDialog(text) {
+    openModal('<div class="confirm"><h2>新增備註規則</h2><p>之後班表出現這個備註時，系統會照這條規則計算，不再列為待處理。<b>請先向專案確認備註的意思。</b></p>' +
+      '<div class="form col"><label>備註文字（需與班表完全相同）<input id="nrText" value="' + esc(text || '') + '"></label>' +
+      '<label>這個備註代表 <select id="nrType">' + Object.keys(NOTE_TYPES).map(function (k) { return '<option value="' + k + '">' + NOTE_TYPES[k] + '</option>'; }).join('') + '</select></label>' +
+      '<label id="nrValWrap" hidden><span id="nrValLab"></span><input id="nrVal"></label></div><p class="bad" id="nrErr"></p>' +
+      '<div class="row"><button class="btn" id="nrOk">新增規則</button><button class="btn ghost" id="nrNo">取消</button></div></div>');
+    var sync = function () { var t = $('#nrType').value; $('#nrValWrap').hidden = t === 'ignore'; $('#nrValLab').textContent = t === 'rest' ? '休息幾小時（例如 0.5）' : '支援哪個專案（英文代號，例如 E）'; };
+    $('#nrType').onchange = sync; sync();
+    $('#nrNo').onclick = closeModal;
+    $('#nrOk').onclick = function () {
+      var r = { text: $('#nrText').value.trim(), type: $('#nrType').value }, v = $('#nrVal').value.trim();
+      if (!r.text) { $('#nrErr').textContent = '請輸入備註文字'; return; }
+      if ((S.noteRules || []).some(function (x) { return x.text === r.text; })) { $('#nrErr').textContent = '這個備註已經有規則'; return; }
+      if (r.type === 'rest') { if (!(+v >= 0)) { $('#nrErr').textContent = '請輸入休息小時數'; return; } r.value = +v; }
+      if (r.type === 'support') { v = v.toUpperCase(); if (!/^[A-Z]$/.test(v)) { $('#nrErr').textContent = '請輸入一個英文字母'; return; } if (!PT.rateValid(S.supportRates[v])) { $('#nrErr').textContent = v + ' 專案還沒有完整的時薪規則，請先到「規則設定 → 時薪」新增'; return; } r.value = v; }
+      S.noteRules = (S.noteRules || []).concat([r]); saveSettings(); closeModal(); commit('新增規則：班表備註', noteRuleText(r)); render(); toast('已新增規則並重新計算');
+    };
+  }
+  function clearData() {
+    var hasFile = !!FILE.key;
+    confirmBox('清除目前資料', (hasFile ?
+      '<label class="radio"><input type="radio" name="ver" value="screen" checked> <b>只清除畫面</b>：關閉資料檔，畫面清空；資料檔本身不動，之後可以再開啟。</label>' +
+      '<label class="radio"><input type="radio" name="ver" value="file"> <b>連同資料檔內容一起清空</b>：班表、打卡、加扣項、關帳都會刪除（規則設定保留），需要輸入密碼。<b class="bad">清空後無法復原</b>，建議先「下載資料檔」備份。</label>' :
+      '會清除這個頁面中匯入的班表、打卡、加扣項與紀錄（原始 Excel 檔不受影響；規則設定保留）。') + (FILE.dirty ? '<p class="bad">目前有變更尚未存檔！</p>' : ''), '清除', function (v) {
+      var wipe = function () { DB = { sched: {}, punch: {}, imports: [], extras: [] }; UI.month = null; recalc(); UI.notified = {}; CLOSED = {}; PROG = {}; };
+      if (!hasFile) { wipe(); LOG = []; renderChip(); go('home'); toast('已清除'); return; }
+      if (v !== 'file') { unlinkDataFileNow(); toast('已關閉資料檔，畫面已清空'); return; }
+      askPassword('輸入資料檔密碼以清空資料檔', '確認後會清空「' + esc(FILE.name) + '」裡的所有資料。', false, { hint: FILE.hint }).then(function (pw) {
+        if (!pw) return;
+        verifyPassword(pw).then(function (ok) {
+          if (!ok) { toast('密碼不正確，沒有清空'); return; }
+          wipe(); LOG = []; logOnly('清空資料檔內容', '班表、打卡、加扣項、關帳都已刪除；規則設定保留'); saveNow(); go('home'); toast('已清空資料檔內容');
+        });
+      });
+    });
+  }
+  function unlinkDataFileNow() { clearTimeout(lockTimer); FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; DB = { sched: {}, punch: {}, imports: [], extras: [] }; LOG = []; CLOSED = {}; PROG = {}; UI.notified = {}; R = null; UI.month = null; renderChip(); go('home'); }
+
+  /* 行事曆：點日期新增國定假日；匯入 .ics 或政府辦公日曆表 CSV */
+  function holidayMap() { var m = {}; S.holidays.forEach(function (h, i) { if (h.date) m[h.date] = { name: h.name, i: i }; }); return m; }
+  function calendarHTML() {
+    var ms = monthsList(), cm = UI.calMonth || (ms.length ? ms[ms.length - 1] : new Date().toISOString().slice(0, 7));
+    UI.calMonth = cm;
+    var y = +cm.slice(0, 4), m = +cm.slice(5), first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), hm2 = holidayMap();
+    var prev = (m === 1 ? (y - 1) + '-12' : y + '-' + pad(m - 1)), next = (m === 12 ? (y + 1) + '-01' : y + '-' + pad(m + 1));
+    var h = '<div class="cal"><div class="cal-head"><button class="btn ghost sm" data-cal="' + prev + '">◀</button><b>' + monthLabel(cm) + '</b><button class="btn ghost sm" data-cal="' + next + '">▶</button><input type="month" id="calJump" value="' + cm + '" aria-label="跳到月份"></div><div class="cal-grid">' +
+      ['日', '一', '二', '三', '四', '五', '六'].map(function (w) { return '<span class="cal-w">' + w + '</span>'; }).join('');
+    for (var i = 0; i < first; i++) h += '<span></span>';
+    for (var d = 1; d <= n; d++) {
+      var iso = y + '-' + pad(m) + '-' + pad(d), hd = hm2[iso], wd = (first + d - 1) % 7;
+      h += '<button class="cal-d' + (hd ? ' hol' : '') + (wd === 0 || wd === 6 ? ' we' : '') + '" data-day="' + iso + '" title="' + (hd ? esc(hd.name) + '（點一下移除）' : '點一下設為國定假日') + '"><b>' + d + '</b>' + (hd ? '<small>' + esc(hd.name) + '</small>' : '') + '</button>';
+    }
+    return h + '</div><p class="muted small">點日期可以新增或移除國定假日。週末只是顏色較淡，不會自動當成國定假日。</p></div>';
+  }
+  function holidayDialog(iso) {
+    var hm2 = holidayMap();
+    if (hm2[iso]) { confirmBox('移除國定假日？', iso.replace(/-/g, '/') + '「' + esc(hm2[iso].name) + '」移除後，這天上班不再是 2 倍薪資。', '移除', function () { S.holidays.splice(hm2[iso].i, 1); saveSettings(); commit('修改規則：移除國定假日', iso + ' ' + hm2[iso].name); render(); }); return; }
+    openModal('<div class="confirm"><h2>新增國定假日 ' + iso.replace(/-/g, '/') + '</h2><p>這天上班的薪資會 ×' + S.holidayMult + '（跨日班以上班那天為準）。</p><div class="form col"><label>名稱 <input id="hdName" placeholder="例如：國慶日" list="hdNames"></label><datalist id="hdNames">' + ['開國紀念日', '春節', '和平紀念日', '兒童節', '民族掃墓節', '勞動節', '端午節', '中秋節', '教師節', '國慶日', '光復節', '行憲紀念日'].map(function (x) { return '<option value="' + x + '">'; }).join('') + '</datalist></div><div class="row"><button class="btn" id="hdOk">新增</button><button class="btn ghost" id="hdNo">取消</button></div></div>');
+    $('#hdNo').onclick = closeModal;
+    $('#hdOk').onclick = function () { var nm = $('#hdName').value.trim() || '國定假日'; S.holidays.push({ date: iso, name: nm }); S.holidays.sort(function (a, b) { return a.date < b.date ? -1 : 1; }); saveSettings(); closeModal(); commit('修改規則：新增國定假日', iso + ' ' + nm); render(); };
+    setTimeout(function () { $('#hdName').focus(); }, 30);
+  }
+  function parseICS(text) {
+    var lines = text.replace(/\r\n[ \t]/g, '').split(/\r?\n/), out = [], ev = null;
+    lines.forEach(function (l) {
+      if (l === 'BEGIN:VEVENT') ev = {};
+      else if (l === 'END:VEVENT' && ev) {
+        if (ev.s) { var s0 = ev.s, e0 = ev.e || null, d0 = Date.UTC(+s0.slice(0, 4), +s0.slice(4, 6) - 1, +s0.slice(6, 8)), d1 = e0 ? Date.UTC(+e0.slice(0, 4), +e0.slice(4, 6) - 1, +e0.slice(6, 8)) : d0 + 86400000;
+          for (var t = d0; t < d1 && t < d0 + 40 * 86400000; t += 86400000) { var dt = new Date(t); out.push({ date: dt.getUTCFullYear() + '-' + pad(dt.getUTCMonth() + 1) + '-' + pad(dt.getUTCDate()), name: ev.n || '假日' }); } }
+        ev = null;
+      } else if (ev) {
+        var x = /^DTSTART[^:]*:(\d{8})/.exec(l); if (x) ev.s = x[1];
+        x = /^DTEND[^:]*:(\d{8})/.exec(l); if (x) ev.e = x[1];
+        x = /^SUMMARY[^:]*:(.*)$/.exec(l); if (x) ev.n = x[1].replace(/\\,/g, ',').trim();
+      }
+    });
+    return out;
+  }
+  function parseGovCSV(wb) {
+    var out = [];
+    wb.SheetNames.forEach(function (sn) {
+      var rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: false, defval: '' }), hi = -1, c = {};
+      rows.slice(0, 5).forEach(function (r, i) { var t = r.map(String); if (hi < 0 && t.some(function (x) { return x.indexOf('日期') >= 0; })) { hi = i; t.forEach(function (x, j) { if (x.indexOf('日期') >= 0) c.d = j; if (x.indexOf('放假') >= 0) c.h = j; if (x.indexOf('備註') >= 0 || x.indexOf('說明') >= 0) c.n = j; }); } });
+      if (hi < 0) return;
+      rows.slice(hi + 1).forEach(function (r) {
+        var ds = String(r[c.d] || '').replace(/\D/g, ''); if (ds.length !== 8) return;
+        var hol = c.h == null || String(r[c.h]).trim() === '2' || String(r[c.h]).indexOf('是') >= 0, nm = c.n == null ? '' : String(r[c.n]).trim();
+        if (hol && nm) out.push({ date: ds.slice(0, 4) + '-' + ds.slice(4, 6) + '-' + ds.slice(6, 8), name: nm });
+      });
+    });
+    return out;
+  }
+  function importCalendar() {
+    var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.ics,.csv,.xlsx,.xls';
+    inp.onchange = function () {
+      var f = inp.files[0]; if (!f) return;
+      var done = function (list) {
+        var have = holidayMap(), seen = {};
+        list = list.filter(function (x) { if (seen[x.date] || have[x.date]) return false; seen[x.date] = 1; return true; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+        if (!list.length) { toast('檔案裡沒有找到新的假日（或都已經在清單裡）'); return; }
+        var skip = /補行上班|調整放假|補假|小年夜|除夕前/;
+        openModal('<div class="confirm wide"><h2>從行事曆加入國定假日</h2><p>找到 ' + list.length + ' 個假日，請勾選要加入的日子。<b>注意：</b>民間企業的國定假日依勞基法規定，和政府放假日不完全相同（例如「調整放假」「補假」不一定是國定假日；勞動節則是勞工的國定假日），請依公司規定確認。</p>' +
+          '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>加入</th><th>日期</th><th>名稱</th></tr></thead><tbody>' + list.map(function (x, i) { return '<tr>' + td('加入', '<input type="checkbox" class="big-chk" data-calpick="' + i + '"' + (skip.test(x.name) ? '' : ' checked') + '>') + td('日期', x.date.replace(/-/g, '/') + '（' + PT.weekday(x.date) + '）', 'nowrap') + td('名稱', esc(x.name)) + '</tr>'; }).join('') + '</tbody></table></div>' +
+          '<div class="row"><button class="btn" id="calOk">加入勾選的日子</button><button class="btn ghost" id="calNo">取消</button></div></div>');
+        $('#calNo').onclick = closeModal;
+        $('#calOk').onclick = function () {
+          var add = $$('[data-calpick]').filter(function (c) { return c.checked; }).map(function (c) { return list[+c.dataset.calpick]; });
+          closeModal(); if (!add.length) return;
+          S.holidays = S.holidays.concat(add).sort(function (a, b) { return a.date < b.date ? -1 : 1; }); saveSettings();
+          commit('修改規則：從行事曆加入國定假日', add.length + ' 天（' + f.name + '）'); render(); toast('已加入 ' + add.length + ' 個國定假日');
+        };
+      };
+      if (/\.ics$/i.test(f.name)) f.text().then(function (t) { done(parseICS(t)); });
+      else readFile(f).then(function (wb) { done(parseGovCSV(wb)); }, function () { toast('檔案無法開啟'); });
+    };
+    inp.click();
+  }
+
+  /* ---------- 規則設定 ---------- */
+  function num(id, v, step) { return '<input type="number" id="' + id + '" value="' + v + '" step="' + (step || 1) + '" inputmode="decimal">'; }
+  function ruleSum(keys, text) {
+    var d = rulesDiff(), names = { holidays: '國定假日', rateNormal: '基本時薪', rateBands: '時薪時段', supportRates: '支援專案時薪', allowBands: '晚班津貼時段', restTiers: '休息時數', restBefore19: '休息位置(19點前上班)', restFrom19: '休息位置(19點後上班)', noteRules: '班表備註規則', ot1: '加班倍率(前2小時)', ot2: '加班倍率(第3小時起)', holidayMult: '國定假日薪資倍數', otHolidayMult: '國定假日加班倍數', minWage: '最低工資表', earlyLeave: '早退處理', backpayNote: '補發說明' };
+    var changed = keys.some(function (k) { return d.indexOf(names[k]) >= 0; });
+    return esc(text) + (changed ? ' <span class="tag warn">已修改</span>' : '');
+  }
+  function viewRules() {
+    var h = card('', '<h1>規則設定</h1><p class="lead" style="margin:0">預設是這家公司（依訪談逐字稿）的規則。點任一項目展開，就能「＋新增」「刪除」或修改；改了會立即重新計算，並寫入變更紀錄。</p>', 'slim');
+    h += fold('國定假日', ruleSum(['holidays'], '已設定 ' + S.holidays.length + ' 天' + (S.holidays.length ? '：' + S.holidays.slice(0, 3).map(function (x) { return (x.date || '').slice(5).replace('-', '/') + ' ' + x.name; }).join('、') + (S.holidays.length > 3 ? '…' : '') : '')), '<p class="muted">國定假日上班薪資 ×' + S.holidayMult + '，津貼不加倍；超過 8 小時的部分以加班費時薪 ×' + S.otHolidayMult + '。跨日班整段算在上班那一天。</p>' +
+      '<div class="cal-wrap">' + calendarHTML() + '<div><h3>已設定 ' + S.holidays.length + ' 天</h3><ul class="exlist hol-list">' + S.holidays.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).map(function (x) { var i = S.holidays.indexOf(x); return '<li><b>' + (x.date || '（未填日期）').replace(/-/g, '/') + '</b> ' + esc(x.name) + ' <button class="btn ghost sm" data-hdel="' + i + '">刪除</button></li>'; }).join('') + '</ul>' +
+      '<div class="addrule"><b>＋從行事曆檔加入</b><span class="muted small">可以匯入 Google 日曆或 Outlook 匯出的 .ics 檔，或政府「行政機關辦公日曆表」CSV，再勾選要加入的日子。</span><div class="row"><button class="btn sm" id="calImport">選擇行事曆檔</button><a class="btn ghost sm" href="https://data.gov.tw/dataset/14718" target="_blank" rel="noopener noreferrer">下載政府辦公日曆表 ↗</a></div></div></div></div>');
+    h += fold('時薪', ruleSum(['rateNormal', 'rateBands', 'supportRates'], PT.rateText(S) + '｜支援專案：' + Object.keys(S.supportRates).sort().join('、')), '<h3>一般專案（A～D）</h3><div class="form"><label>基本時薪（沒有列在下方時段的時間） ' + num('rateNormal', S.rateNormal) + '</label></div>' + bandEditor('N', '時薪', '元') +
+      Object.keys(S.supportRates).sort().map(function (L) { var c = S.supportRates[L]; return '<h3>支援 ' + L + ' 專案' + (L === 'E' ? '' : ' <span class="tag">公司新增</span> <button class="btn ghost sm" data-spdel="' + L + '">刪除這個專案</button>') + (PT.rateValid(c) ? '' : ' <span class="tag warn">時薪未填完整</span>') + '</h3><div class="form"><label>基本時薪 <input type="number" data-spbase="' + L + '" value="' + (c.base || '') + '"' + (c.base > 0 ? '' : ' class="need"') + '></label></div>' + bandEditor(L, '時薪', '元'); }).join('') +
+      '<p class="muted small">時段的結束時間比開始早，表示跨日到隔天（例如 22:00 到 08:00）；結束時間填 00:00 表示到半夜 12 點。時薪以上班那天起算，跨日班過了半夜仍延續同一個時段。</p>' +
+      '<div class="addrule"><b>＋新增規則：支援其他專案</b><span class="muted small">班表出現「支援F專案」這類備註時使用。新增後請填基本時薪與各時段時薪。</span><div class="row"><input id="spNew" maxlength="1" placeholder="專案代號，例如 F" style="width:12em"><button class="btn sm" id="spAdd">新增</button></div></div>');
+    h += fold('晚班津貼（每小時）', ruleSum(['allowBands'], (S.allowBands || []).map(function (b) { return PT.bandLabel(b) + ' ' + b.amt + ' 元'; }).join('；') || '沒有津貼'), '<p class="muted">照班表時段算；休息時間沒有津貼；遲到不扣津貼。沒有列出的時段沒有津貼。依每天的時鐘時間計算（例如 02:00–08:00 不論哪一天的凌晨都適用）。</p>' + bandEditor('A', '每小時', '元'));
+    var tiers = (S.restTiers || []).slice().sort(function (a, b) { return a.over - b.over; });
+    var ex19 = S.restBefore19 === 'afterStart' ? '18:00–24:00 的班 → 休 18:00–18:30' : '18:00–24:00 的班 → 休 18:30–19:00';
+    var ex19b = S.restFrom19 === 'before21' ? '19:30–24:00 的班 → 休 20:30–21:00' : '19:30–24:00 的班 → 休 19:30–20:00';
+    h += fold('休息', ruleSum(['restTiers', 'restBefore19', 'restFrom19'], restTierText()), '<div class="rest2"><div><h3>① 休多久（依班表時數）</h3><table class="rest-tbl"><thead><tr><th>班表時數</th><th>休息</th></tr></thead><tbody>' +
+      '<tr><td>' + (tiers.length ? PT.fmtDur(tiers[0].over) + '（含）以內' : '所有班') + '</td><td>不休息</td></tr>' +
+      tiers.map(function (t, i) { var ix = S.restTiers.indexOf(t); return '<tr><td>超過 <input type="number" step="0.5" min="0" data-rt="' + ix + '" data-rf="over" value="' + (t.over / 60) + '"> 小時</td><td>休 <input type="number" step="5" min="0" data-rt="' + ix + '" data-rf="rest" value="' + t.rest + '"> 分 <button class="btn ghost sm" data-rtdel="' + ix + '">刪除</button></td></tr>'; }).join('') +
+      '</tbody></table><button class="btn ghost sm" id="rtAdd">＋新增級距</button><p class="muted small">班表備註可以指定當天的休息時數（例如「用餐0.5小時」）。</p></div>' +
+      '<div><h3>② 休息扣在哪個時段 <span class="tag">假設</span></h3><table class="rest-tbl"><thead><tr><th>什麼時候上班</th><th>休息扣在</th><th>例子</th></tr></thead><tbody>' +
+      '<tr><td>19:00 以前</td><td><select id="restBefore19"><option value="before19"' + sel(S.restBefore19, 'before19') + '>緊貼 19:00 之前</option><option value="afterStart"' + sel(S.restBefore19, 'afterStart') + '>一上班就扣</option></select></td><td class="small">' + ex19 + '</td></tr>' +
+      '<tr><td>19:00–21:00</td><td><select id="restFrom19"><option value="afterStart"' + sel(S.restFrom19, 'afterStart') + '>一上班就扣</option><option value="before21"' + sel(S.restFrom19, 'before21') + '>緊貼 21:00 之前</option></select></td><td class="small">' + ex19b + '</td></tr>' +
+      '<tr><td>22:00 以後（大夜）</td><td>半夜 00:00 起</td><td class="small">22:00–06:00 的班 → 休 00:00–01:00</td></tr></tbody></table>' +
+      '<p class="muted small">休息時間沒有薪資、也沒有津貼。休息位置只影響金額計算，不代表實際休息時間。</p></div></div>');
+    var nr = S.noteRules || [];
+    h += fold('班表備註', ruleSum(['noteRules'], '內建 2 種' + ((S.noteRules || []).length ? '＋公司新增 ' + S.noteRules.length + ' 條' : '')), '<table class="rest-tbl"><thead><tr><th>備註</th><th>代表</th><th></th></tr></thead><tbody>' +
+      '<tr><td>支援○專案（例如「支援E專案」）</td><td>這天時薪改用該專案的時薪，成本算在該專案</td><td><span class="tag">內建</span></td></tr>' +
+      '<tr><td>用餐○小時（例如「用餐0.5小時」）</td><td>這天休息改為○小時</td><td><span class="tag">內建</span></td></tr>' +
+      nr.map(function (r, i) { return '<tr><td>「' + esc(r.text) + '」</td><td>' + (r.type === 'rest' ? '休息 ' + r.value + ' 小時' : r.type === 'support' ? '算支援 ' + esc(r.value) + ' 專案' : '不影響計薪（照班表時間）') + '</td><td><span class="tag">公司新增</span> <button class="btn ghost sm" data-nrdel="' + i + '">刪除</button></td></tr>'; }).join('') +
+      '</tbody></table><p class="muted small">不在表內的備註會列入待處理，避免算錯。</p><button class="btn ghost" id="nrAdd">＋新增備註規則</button>');
+    h += fold('加班與國定假日倍數', ruleSum(['ot1', 'ot2', 'holidayMult', 'otHolidayMult'], '加班 ×' + S.ot1 + '／×' + S.ot2 + '；國定假日薪資 ×' + S.holidayMult), '<div class="form"><label>加班前 2 小時 ' + num('ot1', S.ot1, 0.01) + '</label><label>加班第 3 小時起 ' + num('ot2', S.ot2, 0.01) + '</label><label>國定假日薪資倍數 ' + num('holidayMult', S.holidayMult, 0.5) + '</label><label>國定假日加班倍數 ' + num('otHolidayMult', S.otHolidayMult, 0.5) + '</label></div>');
+    h += fold('最低工資表', ruleSum(['minWage'], (function () { var m = (S.minWage || []).slice().sort(function (a, b) { return a.from < b.from ? -1 : 1; }).pop(); return m ? '最新：' + (m.from || '').replace(/-/g, '/') + ' 起每小時 ' + m.hourly + ' 元' : '未設定'; })()), '<p class="muted">用來檢查時薪是否低於當時的每小時最低工資（只提醒，不會自動改時薪）。</p>' +
+      '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>生效日</th><th>每小時最低工資</th><th>備註</th><th></th></tr></thead><tbody>' +
+      (S.minWage || []).map(function (m, i) { return '<tr>' + td('生效日', '<input type="date" data-mwd="' + i + '" value="' + m.from + '">') + td('每小時最低工資', '<input type="number" data-mwh="' + i + '" value="' + m.hourly + '" step="1">') + td('備註', '<input type="text" data-mwn="' + i + '" value="' + esc(m.note || '') + '">') + td('', '<button class="btn ghost sm" data-mwdel="' + i + '">刪除</button>') + '</tr>'; }).join('') +
+      '</tbody></table></div><p class="row"><button class="btn ghost" id="mwAdd">＋新增一列</button><a class="btn ghost" href="https://www.mol.gov.tw/" target="_blank" rel="noopener noreferrer">勞動部官網 ↗</a><a class="btn ghost" href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030001" target="_blank" rel="noopener noreferrer">勞動基準法全文 ↗</a></p><p class="muted small">按鈕只會另開官方網頁，本系統不會傳送任何資料。</p>');
+    h += fold('早退與缺卡', ruleSum(['earlyLeave', 'backpayNote'], S.earlyLeave === 'hold' ? '早退比照缺卡，當天先不計薪' : '早退扣分鐘數'), '<h3>早退 <span class="tag">假設</span></h3><div class="form col"><label><select id="earlyLeave"><option value="hold"' + sel(S.earlyLeave, 'hold') + '>比照缺卡：當天先不計薪，列入待處理（建議）</option><option value="deduct"' + sel(S.earlyLeave, 'deduct') + '>扣早退分鐘數（逐字稿無依據）</option></select></label></div>' +
+      '<h3>缺卡日補發說明 <span class="tag">待公司規定</span></h3><div class="form col"><label>會印在兼職薪資單上 <input type="text" id="backpayNote" value="' + esc(S.backpayNote) + '"></label></div>');
+    h += fold('固定規則（依逐字稿，不提供修改）', '遲到、加班、進位、缺卡等 6 條', '<ul class="rules"><li>遲到：晚幾分鐘扣幾分鐘（秒數不算），扣上班一開始那段時間的時薪；遲到不扣津貼。</li><li>工時照班表算；晚走沒有備註不算加班；早到不另計。</li><li>扣完休息和遲到後，一天超過 8 小時的部分算加班，取當天最後面的時段，時薪用該時段時薪；加班時數只算加班費。</li><li>加班費時薪 = 時薪 + 當月每小時津貼（當月津貼總額 ÷ 當月正常工時，無條件進位到整數；正常工時含國定假日、不含加班）。</li><li>薪資：每天、每種時薪分開算完再無條件進位；國定假日先乘倍數再進位。加班費：每天各段加總後無條件進位。</li><li>缺卡（忘了上班、下班或整天沒打）：補登前當天不計薪資、津貼、加班，也不算入當月正常工時與津貼、人力成本。</li></ul>' +
+      '<p class="row"><button class="btn ghost" id="resetRules">全部恢復預設值</button></p>');
+    return h;
+  }
+  function sel(a, b) { return a === b ? ' selected' : ''; }
+
+  /* ---------- 使用說明 ---------- */
+  function viewHelp() {
+    var html = viewHelpRaw(), qi = html.indexOf('</div>', html.indexOf('class="quick"')) + 6;
+    var rest = html.slice(qi, html.lastIndexOf('</section>'));
+    var parts = rest.split('<h2>').slice(1).map(function (seg) { var k = seg.indexOf('</h2>'); return innerFold('help-' + seg.slice(0, k), seg.slice(0, k), seg.slice(k + 5), false); });
+    return html.slice(0, qi) + parts.join('') + '</section>';
+  }
+  function viewHelpRaw() {
+    return '<section class="card help"><h1>使用說明</h1>' +
+      '<div class="quick"><h2>快速上手（每月 4 步）</h2><ol><li><b>匯入</b>：點「匯入資料」分頁，選班表和打卡兩個 Excel。</li><li><b>通知補登</b>：「待處理」→「複製尚未通知的補登名單」→ 貼到 LINE。</li><li><b>發薪資單</b>：「薪資明細」→ 選月份 →「列印這些人的薪資單」，或點某人 → 列印 / 存成 PDF。</li><li><b>給主管月報</b>：「主管摘要」→「列印月報 / 存成 PDF」。</li></ol></div>' +
+      '<h2>第10版：側欄與重點數字</h2><ul><li>左側欄：① 資料（資料檔、匯入、已載入的檔案）② 國定假日 ③ 設定與紀錄（規則與假設、變更紀錄、使用說明、顯示完整姓名、清除資料）。手機上按左上角 ☰ 打開。</li><li>上方固定顯示四個重點數字：人力成本合計、計薪人數、待補登、異常提醒，旁邊有「下載完整 Excel 報表」。</li><li>薪資明細可以切換「全部人員」或「個人薪資明細」（選月份、選員工，直接在頁面上看）。</li><li>新增「每日明細總表」：所有人、所有天在一張表，可依月份、專案、狀態篩選。</li><li>成本報表新增「成本組成」圖：每個專案、每個月的薪資、津貼、加班費。</li></ul>' +
+      '<h2>第9版：全部展開／收起、自訂首頁</h2><ul><li>有收合區塊的頁面，上方有「＋ 全部展開」「－ 全部收起」。</li><li>首頁的「⚙ 自訂首頁」可以勾選要顯示的區塊（工作進度、重點數字、最低時薪檢查、各月份成本、待處理前 5 筆、最近變更），並用 ↑ ↓ 調整順序。</li></ul>' +
+      '<h2>第8版：畫面更精簡</h2><ul><li>規則設定、待處理、成本報表、匯入資料的各區塊都可以收合；標題列會顯示一行摘要，點開才看細節。</li><li>月份、專案、篩選都改成下拉選單。</li><li>「變更紀錄」「規則設定」「使用說明」「顯示完整姓名」收進右上角的「更多 ▾」。</li></ul>' +
+      '<h2>第7版新增</h2><ul><li>規則設定的時薪、晚班津貼都可以「＋新增時段」或刪除，適用不同公司的規則；預設仍是這家公司的規則。</li><li>休息分成「① 休多久」和「② 扣在哪裡」兩個表，級距可以增減。</li><li>班表備註可以新增三種規則：不影響計薪、指定休息時數、算支援某專案。</li><li>國定假日用月曆點選新增，也可以匯入 .ics 行事曆或政府辦公日曆表。</li><li>「🗑 清除目前資料」可以只清除畫面，或連同資料檔內容一起清空（需要密碼）。</li></ul>' +
+      '<h2>第6版新增</h2><ul><li>分頁依每月工作順序排列：總覽 → 匯入資料 → 待處理 → 薪資明細 → 成本報表。</li><li>月份超過 6 個時，月份按鈕會改成下拉選單，並有「◀ ▶」可以切換上、下一個月。匯入檔案、待處理、變更紀錄都有搜尋列。</li><li>規則設定可以「＋新增規則」：支援其他專案的時薪、不影響計薪的班表備註。</li><li>密碼至少 8 個字元，並包含英文字母和數字；可以設定密碼提示；變更密碼前要先輸入舊密碼；閒置 15 分鐘會自動鎖定畫面。</li></ul>' +
+      '<h2>薪資資料檔</h2><ul><li>第一次：匯入班表與打卡 → 首頁「建立新資料檔」→ 選存放位置 → 設定密碼。</li><li>之後：開啟系統 →「開啟資料檔」→ 輸入密碼 → 匯入新月份。Chrome／Edge 會自動存檔；畫面右上角會顯示存檔狀態。</li><li>密碼遺失就無法開啟，請交由公司指定的人保管。</li></ul>' +
+      '<h2>變更紀錄與關帳</h2><ul><li>「變更紀錄」會列出每次匯入或修改的時間、內容，以及哪幾天的資料或金額變動。</li><li>薪資發放後，在「薪資明細」按「關帳」。之後再補登或修正，系統會列出每人的補發／扣回差額。</li></ul>' +
+      '<h2>匯入資料</h2><p>可接受 .xlsx、.xls、.csv。班表照原本格式即可（「1800 換行 2400」不用改），工作表名稱或檔名要有「A專案」這類字樣。同仁補登後，再匯入一次更新後的打卡檔即可自動重算。</p>' +
+      '<h2>看懂數字</h2><ul><li>時數以「小時:分鐘」表示，例如 8:30 是 8 小時 30 分。</li><li>「待處理」的天數暫不計薪，也不算入人力成本。</li><li>點欄位名稱可排序；「只看」可篩選有待處理、有加班、有遲到的人。</li></ul>' +
+      '<h2>兼職薪資單</h2><p>每人一頁：上方是本月合計與計薪規則，中間是每日明細（用白話寫這天怎麼算），列印時會自動附上「每日詳細計算」附頁。在薪資單畫面可以用「上一位／下一位」快速切換、逐一存成 PDF 傳給同仁。</p>' +
+      '<h2>主管摘要</h2><p>本月總額、和上月比較、各專案排名，以及「為什麼變多或變少」（工時、國定假日加給、津貼、加班費各影響多少）。月報不含個人姓名與薪資。</p>' +
+      '<h2>手動輸入資料</h2><p>首頁下方可下載空白範本。班表每格填「1800」換行「2400」（Alt+Enter 換行），或「18:00-24:00」；休假填「休」；例外在下一行寫「支援E專案」或「用餐0.5小時」。</p>' +
+      '<h2>個資與安全</h2><ul><li>這個網頁不會連線到網路，所有計算都在您的電腦上完成。</li><li>關閉或重新整理頁面後，匯入的資料就會清除；只會記住「規則設定」（不含個資）。</li><li>清單預設只顯示部分姓名（如 陳○安），需要時勾選右上角「顯示完整姓名」。</li></ul>' +
+      '<h2>常見問題</h2><dl><dt>為什麼某人某天沒算錢？</dt><dd>請看待處理清單或個人薪資單，那天會寫原因（例如缺下班卡）。</dd><dt>遲到幾秒會扣嗎？</dt><dd>不會，秒數不算，滿 1 分鐘才扣。</dd><dt>畫面上方出現黃色提醒？</dt><dd>代表有人改過規則設定，請確認是否正確，或按「恢復預設值」。</dd></dl></section>';
+  }
+
+  /* ---------- 互動 ---------- */
+  function bindView() {
+    var fi = $('#fileIn'); if (fi) fi.onchange = function () { addFiles(fi.files); fi.value = ''; };
+    var dz = $('#drop');
+    if (dz) {
+      dz.ondragover = function (e) { e.preventDefault(); dz.classList.add('over'); };
+      dz.ondragleave = function () { dz.classList.remove('over'); };
+      dz.ondrop = function (e) { e.preventDefault(); dz.classList.remove('over'); addFiles(e.dataTransfer.files); };
+      dz.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fi.click(); } };
+    }
+    $$('[data-goto]').forEach(function (b) { b.onclick = function () { if (b.dataset.month) UI.month = b.dataset.month; go(b.dataset.goto); }; });
+    $$('[data-month]').forEach(function (b) { if (b.dataset.goto) return; b.onclick = function () { UI.month = b.dataset.month; render(); }; });
+    $$('[data-pmonth]').forEach(function (b) { b.onclick = function () { UI.pendMonth = b.dataset.pmonth; render(); }; });
+    $$('[data-bmonth]').forEach(function (b) { b.onclick = function () { UI.bossMonth = b.dataset.bmonth; render(); }; });
+    $$('[data-proj]').forEach(function (b) { b.onclick = function () { UI.proj = b.dataset.proj; render(); }; });
+    $$('[data-filter]').forEach(function (b) { b.onclick = function () { UI.filter = b.dataset.filter; render(); }; });
+    $$('[data-sort]').forEach(function (b) {
+      var f = function () { var k = b.dataset.sort; UI.sort = { key: k, dir: UI.sort.key === k ? -UI.sort.dir : (['eid', 'name', 'home'].indexOf(k) >= 0 ? 1 : -1) }; render(); };
+      b.onclick = f; b.onkeydown = function (e) { if (e.key === 'Enter') f(); };
+    });
+    var sx = $('#showX'); if (sx) sx.onchange = function () { UI.showX = sx.checked; render(); };
+    var q = $('#q'); if (q) q.oninput = function () { UI.q = q.value; var pos = q.selectionStart; render(); var n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
+    $$('[data-person]').forEach(function (r) { r.onclick = function () { personModal(r.dataset.person); }; r.onkeydown = function (e) { if (e.key === 'Enter') personModal(r.dataset.person); }; });
+    $$('[data-export]').forEach(function (b) { b.onclick = exportConfirm; });
+    $$('[data-notify]').forEach(function (c) { c.onclick = function (e) { e.stopPropagation(); if (c.checked) UI.notified[c.dataset.notify] = 1; else delete UI.notified[c.dataset.notify]; markDirty(); render(); }; });
+    var cn = $('#copyNotice'); if (cn) cn.onclick = function () { var l = noticeList(); copyText(noticeText(l)); l.forEach(function (d) { UI.notified[d.eid + '|' + d.date] = 1; }); markDirty(); render(); };
+    var pa = $('#printAll'); if (pa) pa.onclick = function () {
+      var list = filteredPeople();
+      confirmBox('列印 ' + list.length + ' 人的薪資單', '<label class="radio"><input type="radio" name="ver" value="simple" checked> <b>簡易版</b>：每人 1 頁，只有金額與每日簡表</label><label class="radio"><input type="radio" name="ver" value="detail"> <b>詳細版</b>：含計薪時段表、每日明細與「每天怎麼算」附頁</label><p>薪資單含個人姓名與薪資，請交給本人，勿外流。如要存成 PDF，請在列印視窗的「目的地」選「另存為 PDF」。</p>', '開始列印', function (v) { PROG[UI.month] = PROG[UI.month] || {}; PROG[UI.month].slips = Date.now(); markDirty(); printHTML(list.map(function (p) { return v === 'detail' ? slipHTML(p) : simpleSlipHTML(p); }).join('')); });
+    };
+    $$('#view [data-exdel]').forEach(function (b) { b.onclick = function () { confirmBox('刪除這筆加扣項？', '刪除後無法復原（原始班表與打卡不受影響）。', '刪除', function () { var x0 = DB.extras.find(function (x) { return x.id === b.dataset.exdel; }); DB.extras = DB.extras.filter(function (x) { return x.id !== b.dataset.exdel; }); if (x0) logOnly('刪除加扣項', x0.eid + ' ' + monthLabel(x0.month) + '：' + x0.name2 + ' ' + money(x0.amount) + ' 元', x0.type === 'add' ? -x0.amount : x0.amount); render(); }); }; });
+    var pb = $('#printBoss'); if (pb) pb.onclick = function () { PROG[UI.bossMonth] = PROG[UI.bossMonth] || {}; PROG[UI.bossMonth].report = Date.now(); markDirty(); printHTML(bossReport(UI.bossMonth)); };
+    $$('#clearAll, [data-clear]').forEach(function (b) { b.onclick = clearData; });
+    var b1 = $('#dfNew'); if (b1) b1.onclick = createDataFile;
+    var b2 = $('#dfOpen'); if (b2) b2.onclick = openDataFile;
+    var b3 = $('#dfSave'); if (b3) b3.onclick = function () { saveNow().then(function (ok) { if (ok) toast('已存檔'); }); };
+    var b4 = $('#dfDown'); if (b4) b4.onclick = downloadDataFile;
+    var b4b = $('#dfDown2'); if (b4b) b4b.onclick = downloadDataFile;
+    $$('[data-prog]').forEach(function (b) { b.onclick = function () { UI.progMonth = b.dataset.prog; render(); }; });
+    $$('[data-fold]').forEach(function (d) { d.addEventListener('toggle', function () { UI.open = UI.open || {}; UI.open[d.dataset.fold] = d.open; }); });
+    $$('[data-foldall]').forEach(function (b) { b.onclick = function () { var o = b.dataset.foldall === '1'; UI.open = UI.open || {}; $$('#view [data-fold]').forEach(function (d) { d.open = o; UI.open[d.dataset.fold] = o; }); }; });
+    var hcb = $('#homeCfg'); if (hcb) hcb.onclick = homeCfgDialog;
+    $$('[data-payview]').forEach(function (b) { b.onclick = function () { UI.payView = b.dataset.payview; render(); }; });
+    $$('[data-pp]').forEach(function (b) { b.onclick = function () {
+      var ms = monthsList(), m = UI.month === '全部' || ms.indexOf(UI.month) < 0 ? ms[ms.length - 1] : UI.month;
+      var plist = R.people.filter(function (p) { return p.month === m && (UI.proj === '全部' || p.home === UI.proj); }).sort(function (a, c) { return a.eid < c.eid ? -1 : 1; });
+      var p = plist.find(function (x) { return x.eid === UI.personEid; }), i = plist.indexOf(p), a = b.dataset.pp;
+      if (a === 'prev' && i > 0) { UI.personEid = plist[i - 1].eid; render(); }
+      else if (a === 'next' && i < plist.length - 1) { UI.personEid = plist[i + 1].eid; render(); }
+      else if (a === 'simple' || a === 'detail') { PROG[m] = PROG[m] || {}; PROG[m].slips = Date.now(); markDirty(); printHTML(a === 'detail' ? slipHTML(p) : simpleSlipHTML(p)); }
+      else if (a === 'modal') { UI.month = m; personModal(p.eid, m); }
+    }; });
+    $$('[data-dm]').forEach(function (c) { c.onchange = function () { UI.dMonths[c.dataset.dm] = c.checked; UI.dPage = 0; render(); }; });
+    $$('[data-dpage]').forEach(function (b) { b.onclick = function () { UI.dPage = +b.dataset.dpage; render(); window.scrollTo(0, 0); }; });
+    $$('[data-dday]').forEach(function (r) { var f = function () { var x = r.dataset.dday.split('|'); UI.month = x[1]; personModal(x[0], x[1]); }; r.onclick = f; r.onkeydown = function (e) { if (e.key === 'Enter') f(); }; });
+    $$('[data-msel]').forEach(function (sl) { sl.onchange = function () { var k = { 'data-month': 'month', 'data-pmonth': 'pendMonth', 'data-bmonth': 'bossMonth', 'data-prog': 'progMonth' }[sl.dataset.msel]; UI[k] = sl.value; render(); }; });
+    $$('[data-search]').forEach(function (inp) { inp.oninput = function () { UI[inp.dataset.search] = inp.value; UI.dPage = 0; var pos = inp.selectionStart, id = inp.id; render(); var n = $('#' + id); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }; });
+    $$('[data-filtersel]').forEach(function (sl) { sl.onchange = function () { UI[sl.dataset.filtersel] = sl.value; UI.dPage = 0; render(); }; });
+    $$('[data-ign]').forEach(function (b) { b.onclick = function () { noteRuleDialog(b.dataset.ign); }; });
+    var cpm = $('#copyPM'); if (cpm) cpm.onclick = function () { copyText(pmText()); };
+    var lk = $('#lockNow'); if (lk) lk.onclick = lockApp;
+    $$('[data-step]').forEach(function (b) { b.onclick = function () { var m = b.dataset.m, st = b.dataset.step; if (st === 'pending') UI.pendMonth = m; else if (st === 'boss') UI.bossMonth = m; else UI.month = m; go(st); }; });
+    var b5 = $('#dfPw'); if (b5) b5.onclick = changePassword;
+    var b6 = $('#dfClose'); if (b6) b6.onclick = unlinkDataFile;
+    var cm = $('#closeMonth'); if (cm) cm.onclick = function () { closeMonth(UI.month); };
+    var rm = $('#reopenMonth'); if (rm) rm.onclick = function () { reopenMonth(UI.month); };
+    var ts = $('#tplSched'); if (ts) ts.onclick = function () { downloadTemplate('sched'); };
+    var tp = $('#tplPunch'); if (tp) tp.onclick = function () { downloadTemplate('punch'); };
+    if (UI.tab === 'rules') bindRules();
+  }
+  function bindRules() {
+    function upd(label, extra) { commit(label || '修改規則設定', extra); saveSettings(); render(); toast('已套用新設定並重新計算'); }
+    [['rateNormal', '基本時薪'], ['ot1', '加班前2小時倍率'], ['ot2', '加班第3小時起倍率'], ['holidayMult', '國定假日薪資倍數'], ['otHolidayMult', '國定假日加班倍數']].forEach(function (a) {
+      var el = $('#' + a[0]); el.onchange = function () { var v = parseFloat(el.value); if (!(v > 0)) { toast('請輸入正確數字'); return; } S[a[0]] = v; upd('修改規則：' + a[1], '改為 ' + v); };
+    });
+    $$('[data-bf]').forEach(function (el) { el.onchange = function () {
+      var key = el.dataset.bk, b = bandsOf(key)[+el.dataset.bi], f = el.dataset.bf, name = key === 'N' ? '一般時薪時段' : key === 'A' ? '晚班津貼時段' : '支援 ' + key + ' 專案時段';
+      if (f === 'from' || f === 'to') { var m = parseTm(el.value); if (m == null) { toast('請輸入正確時間'); return; } b[f] = m; if (b.from === b.to) toast('開始和結束時間不能相同'); }
+      else { var v = parseFloat(el.value); if (!(v >= 0)) { toast('請輸入正確數字'); return; } b[f] = v; }
+      upd('修改規則：' + name, PT.bandLabel(b) + ' ' + (b.rate != null ? b.rate : b.amt) + ' 元');
+    }; });
+    $$('[data-badd]').forEach(function (b) { b.onclick = function () {
+      var key = b.dataset.badd, list = bandsOf(key), base = key === 'N' ? S.rateNormal : key === 'A' ? 0 : S.supportRates[key].base;
+      list.push(key === 'A' ? { from: 480, to: 540, amt: 0 } : { from: 480, to: 540, rate: base || null });
+      saveSettings(); logOnly('新增規則：' + (key === 'N' ? '一般時薪' : key === 'A' ? '晚班津貼' : '支援 ' + key + ' 專案') + '時段', '請修改新時段的時間與金額'); render(); toast('已新增一列時段（暫時不影響金額），請修改時間與金額');
+    }; });
+    $$('[data-bdel]').forEach(function (b) { b.onclick = function () { var key = b.dataset.bdel, list = bandsOf(key), x = list[+b.dataset.bi]; confirmBox('刪除這個時段？', PT.bandLabel(x) + '（' + (x.rate != null ? x.rate : x.amt) + ' 元）', '刪除', function () { list.splice(+b.dataset.bi, 1); upd('刪除規則：時段', PT.bandLabel(x)); }); }; });
+    $$('[data-spbase]').forEach(function (el) { el.onchange = function () { var v = parseFloat(el.value); if (!(v > 0)) { toast('請輸入大於 0 的時薪'); return; } S.supportRates[el.dataset.spbase].base = v; upd('修改規則：支援 ' + el.dataset.spbase + ' 專案基本時薪', '改為 ' + v + ' 元'); }; });
+    $$('[data-spdel]').forEach(function (b) { b.onclick = function () { var L = b.dataset.spdel; confirmBox('刪除支援 ' + L + ' 專案的時薪？', '班表寫「支援' + L + '專案」的日子會改列為待處理。', '刪除', function () { delete S.supportRates[L]; upd('刪除規則：支援 ' + L + ' 專案時薪'); }); }; });
+    $('#spAdd').onclick = function () { var L = ($('#spNew').value || '').trim().toUpperCase(); if (!/^[A-Z]$/.test(L)) { toast('請輸入一個英文字母，例如 F'); return; } if (S.supportRates[L]) { toast(L + ' 專案已經有規則'); return; } S.supportRates[L] = { base: null, bands: [] }; saveSettings(); logOnly('新增規則：支援 ' + L + ' 專案', '請填入基本時薪與各時段時薪'); render(); toast('已新增，請填入 ' + L + ' 專案的時薪'); };
+    $$('[data-rt]').forEach(function (el) { el.onchange = function () { var t = S.restTiers[+el.dataset.rt], v = parseFloat(el.value); if (!(v >= 0)) { toast('請輸入正確數字'); return; } if (el.dataset.rf === 'over') t.over = Math.round(v * 60); else t.rest = Math.round(v); upd('修改規則：休息時數', restTierText()); }; });
+    $$('[data-rtdel]').forEach(function (b) { b.onclick = function () { S.restTiers.splice(+b.dataset.rtdel, 1); upd('修改規則：休息時數', restTierText()); }; });
+    $('#rtAdd').onclick = function () { var t = (S.restTiers || []).slice().sort(function (a, b) { return a.over - b.over; }), last = t[t.length - 1]; S.restTiers = (S.restTiers || []).concat([{ over: last ? last.over + 120 : 240, rest: last ? last.rest : 30 }]); upd('新增規則：休息級距', restTierText()); };
+    ['restBefore19', 'restFrom19', 'earlyLeave', 'backpayNote'].forEach(function (id) { var el = $('#' + id); el.onchange = function () { S[id] = el.value; upd('修改規則設定'); }; });
+    $$('[data-nrdel]').forEach(function (b) { b.onclick = function () { var r = S.noteRules[+b.dataset.nrdel]; S.noteRules.splice(+b.dataset.nrdel, 1); upd('刪除規則：班表備註', noteRuleText(r)); }; });
+    $('#nrAdd').onclick = function () { noteRuleDialog(''); };
+    $$('[data-cal]').forEach(function (b) { b.onclick = function () { UI.calMonth = b.dataset.cal; render(); }; });
+    var cj = $('#calJump'); if (cj) cj.onchange = function () { if (cj.value) { UI.calMonth = cj.value; render(); } };
+    $$('[data-day]').forEach(function (b) { b.onclick = function () { holidayDialog(b.dataset.day); }; });
+    $('#calImport').onclick = importCalendar;
+    $$('[data-hdel]').forEach(function (el) { el.onclick = function () { var x = S.holidays[+el.dataset.hdel]; S.holidays.splice(+el.dataset.hdel, 1); upd('修改規則：移除國定假日', (x.date || '') + ' ' + x.name); }; });
+    $$('[data-mwd]').forEach(function (el) { el.onchange = function () { S.minWage[+el.dataset.mwd].from = el.value; upd('修改規則：最低工資表'); }; });
+    $$('[data-mwh]').forEach(function (el) { el.onchange = function () { var v = parseFloat(el.value); if (!(v > 0)) { toast('請輸入正確金額'); return; } S.minWage[+el.dataset.mwh].hourly = v; upd('修改規則：最低工資表'); }; });
+    $$('[data-mwn]').forEach(function (el) { el.onchange = function () { S.minWage[+el.dataset.mwn].note = el.value; upd('修改規則：最低工資表'); }; });
+    $$('[data-mwdel]').forEach(function (el) { el.onclick = function () { S.minWage.splice(+el.dataset.mwdel, 1); upd('修改規則：最低工資表'); }; });
+    $('#mwAdd').onclick = function () { S.minWage.push({ from: '', hourly: '', note: '' }); saveSettings(); render(); };
+    $('#resetRules').onclick = function () { confirmBox('恢復預設值？', '所有規則（包含公司新增的時段、備註規則、支援專案）會回到依逐字稿設定的預設值。', '恢復', function () { S = JSON.parse(JSON.stringify(PT.DEFAULTS)); try { localStorage.removeItem('pt-rule-settings'); } catch (e) { /* 忽略 */ } commit('規則恢復預設值'); render(); toast('已恢復預設值'); }); };
+  }
+  function openModal(html) { var m = $('#modal'); $('#modalBody').innerHTML = html; m.hidden = false; document.body.classList.add('modal-open'); $('#modalBody').scrollTop = 0; m.scrollTop = 0; $('#modalBody').focus(); }
+  function closeModal() { $('#modal').hidden = true; document.body.classList.remove('modal-open'); }
+  function confirmBox(title, msg, okText, fn) {
+    openModal('<div class="confirm"><h2>' + esc(title) + '</h2><p>' + msg + '</p><div class="row"><button class="btn" id="cOk">' + esc(okText) + '</button><button class="btn ghost" id="cNo">取消</button></div></div>');
+    $('#cOk').onclick = function () { var r = document.querySelector('#modal input[name=ver]:checked'); var v = r ? r.value : null; closeModal(); fn(v); };
+    $('#cNo').onclick = closeModal;
+  }
+  function copyText(t) {
+    function fallback() { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('已複製，可直接貼上；已標記為「已通知」'); } catch (e) { toast('無法自動複製，請手動選取'); } ta.remove(); }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(function () { toast('已複製，可直接貼上；已標記為「已通知」'); }, fallback); else fallback();
+  }
+
+  /* ---------- 匯出 ---------- */
+  function exportConfirm() {
+    confirmBox('匯出的檔案含有個資', '檔案內有<b>姓名、員工編號、薪資</b>等個人資料。請存放在公司規定的位置，不要用未加密的方式傳送或分享給無關人員。', '我了解，匯出', doExport);
+  }
+  function doExport() {
+    var wb = XLSX.utils.book_new(), ms = monthsList(), rk = rateKeys();
+    var sum = [['月份', '員工編號', '姓名', '所屬專案', '計薪天數', '暫不計薪天數'].concat(rk.map(function (r) { return '平日' + r + '(時:分)'; }), ['國定假日(時:分)', '支援他專案(時:分)', '正常工時合計(時:分)', '加班(時:分)', '遲到扣(分)', '休息扣(時:分)', '當月每小時津貼', '薪資', '津貼', '加班費', '小計(人力成本)', '其他加項', '扣項', '實發'])];
+    R.people.forEach(function (p) { var t = p.t; sum.push([p.month, p.eid, p.name, p.home, t.paidDays, t.holdDays].concat(rk.map(function (r) { return hm(t.rateMin[r] || 0); }), [hm(t.holidayMin), hm(t.supportMin), hm(t.normalMin), hm(t.otMin), t.lateMin, hm(t.restMin), p.aph, t.wage, t.allowance, t.otPay, t.total].concat((function () { var ex = extrasFor(p.eid, p.month); return [ex.add, ex.ded, t.total + ex.add - ex.ded]; })()))); });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sum), '每人每月薪資');
+    var det = [['日期', '星期', '員工編號', '姓名', '所屬專案', '成本歸屬專案', '國定假日', '班表原文', '上班打卡', '下班打卡', '狀態', '休息(時:分)', '休息時段', '遲到(分)', '正常工時(時:分)', '加班(時:分)', '各時薪時數', '薪資', '其中國定假日加給', '津貼', '加班費', '小計', '計算說明']];
+    R.days.forEach(function (d) {
+      var ok = d.status === 'ok';
+      det.push([d.date, d.wk, d.eid, d.name, d.home, ok ? d.costProj : '', d.holiday, d.raw || '', d.punchIn != null ? PT.secText(d.punchIn) : '', d.punchOut != null ? PT.secText(d.punchOut) : '', PT.STATUS[d.status].label,
+        ok ? hm(d.restMin) : '', ok && d.restMin ? PT.hhmm(d.restFrom, true) + '–' + PT.hhmm(d.restTo) : '', ok ? d.lateMin : '', ok ? hm(d.normalMin) : '', ok ? hm(d.otMin) : '',
+        ok ? Object.keys(d.byRate).map(function (r) { return r + '元 ' + hm(d.byRate[r]); }).join('；') : '', ok ? d.wage : '', ok ? d.holidayPremium : '', ok ? d.allowance : '', ok ? d.otPay : '', ok ? d.wage + d.allowance + d.otPay : '', PT.explain(d, S).join('\n')]);
+    });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(det), '每日明細');
+    var ps = costProjList(), cs = [['月份', '專案', '人數', '計薪人次', '正常工時(時:分)', '加班(時:分)', '薪資', '其中國定假日加給', '津貼', '加班費', '人力成本', '待處理未計入天數', '待處理班表時數(時:分)']];
+    ms.forEach(function (m) { ps.forEach(function (p) { var c = R.cost[m + '|' + p]; if (c) cs.push([m, p + '專案', c.headcount, c.days, hm(c.normalMin), hm(c.otMin), c.wage, c.holidayPremium, c.allowance, c.otPay, c.total, c.pendDays, hm(c.pendSchedMin)]); }); });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cs), '專案人力成本');
+    var pd = [['類別', '日期', '員工編號', '姓名', '專案', '班表原文', '上班打卡', '下班打卡', '原因', '處理方式', '已通知']];
+    pending().forEach(function (d) { pd.push([PT.STATUS[d.status].label, d.date, d.eid, d.name, d.home, d.raw || '', d.punchIn != null ? PT.secText(d.punchIn) : '', d.punchOut != null ? PT.secText(d.punchOut) : '', d.reason, d.action, UI.notified[d.eid + '|' + d.date] ? '是' : '']); });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(pd), '待處理清單');
+    var xs = [['月份', '員工編號', '姓名', '類別', '項目', '金額', '備註']];
+    DB.extras.forEach(function (x) { xs.push([x.month, x.eid, x.name, x.type === 'add' ? '加項' : '扣項', x.name2, x.amount, x.note || '']); });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(xs), '其他加扣項');
+    var diff = rulesDiff();
+    var rl = [['項目', '設定值'], ['國定假日', S.holidays.map(function (h) { return h.date + ' ' + h.name; }).join('、')], ['一般時薪', PT.rateText(S)], ['支援專案時薪', Object.keys(S.supportRates).sort().map(function (L) { return PT.supportRateText(S, L); }).join('；')], ['晚班津貼時段', (S.allowBands || []).map(function (b) { return PT.bandLabel(b) + ' ' + b.amt + ' 元'; }).join('；')], ['休息', restTierText()], ['班表備註規則（公司新增）', (S.noteRules || []).map(noteRuleText).join('、') || '無'], ['加班倍率', '前2小時 ' + S.ot1 + '；第3小時起 ' + S.ot2 + '；國定假日 ×' + S.otHolidayMult], ['國定假日薪資倍數', S.holidayMult], ['早退處理', S.earlyLeave === 'hold' ? '比照缺卡暫不計薪' : '扣早退分鐘數'], ['與預設值不同的項目', diff.length ? diff.join('、') : '無（全部為預設值）'], ['匯出時間', new Date().toLocaleString('zh-TW')], ['注意', '本檔含個資，請妥善保管']];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rl), '計算規則');
+    XLSX.writeFile(wb, 'PT薪資核算結果_' + ms[0].replace('-', '') + '-' + ms[ms.length - 1].replace('-', '') + '.xlsx');
+    toast('已匯出，請到「下載」資料夾查看');
+  }
+
+  function downloadTemplate(kind) {
+    var mv = ($('#tplMonth') || {}).value || tplDefaultMonth(), y = +mv.slice(0, 4), m = +mv.slice(5), n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    var wb = XLSX.utils.book_new(), ym = '' + y + pad(m);
+    if (kind === 'sched') {
+      var hdr = ['姓名', '員工編號'], wk = [null, null];
+      for (var d = 1; d <= n; d++) { hdr.push(y + '/' + pad(m) + '/' + pad(d)); wk.push(PT.weekday(y + '-' + pad(m) + '-' + pad(d))); }
+      ['A', 'B', 'C', 'D'].forEach(function (p) {
+        var ex = ['（範例）王小明', 'P9999'].concat(Array(n).fill('休')); ex[2] = '1800\n2400'; ex[3] = '2200\n0600'; ex[4] = '1800\n2400\n支援E專案'; ex[5] = '0900\n1900\n用餐0.5小時';
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(p === 'A' ? [hdr, wk, ex] : [hdr, wk]), ym + '_' + p + '專案');
+      });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['填寫說明'], ['1. 每個專案一張工作表，工作表名稱保留「' + ym + '_A專案」格式。'], ['2. 第一列是日期、第二列是星期，從第三列開始每人一列。'], ['3. 上班格填「1800」換行「2400」（Alt+Enter 換行），或「18:00-24:00」。休假填「休」。'], ['4. 跨日班直接寫下班時間，例如 2200 換行 0600。'], ['5. 例外寫在第三行：「支援E專案」、「用餐0.5小時」。'], ['6. A專案工作表的範例列（P9999）請刪除後再匯入。']]), '說明');
+      XLSX.writeFile(wb, 'PT班表_範本_' + ym + '.xlsx');
+    } else {
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['專案', '員工編號', '姓名', '日期', '上班打卡', '下班打卡'], ['A專案', 'P9999', '（範例）王小明', y + '/' + pad(m) + '/01', y + '/' + pad(m) + '/01 17:55:00', y + '/' + pad(m) + '/02 00:03:00']]), ym);
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['填寫說明'], ['1. 一天一列。日期填上班那天（跨日班也是）。'], ['2. 打卡時間請寫完整日期與時間，例如 2026/10/01 17:55:00；跨日下班寫隔天日期。'], ['3. 只寫時間（例如 17:55）也可以，下班早於上班時系統視為隔天。'], ['4. 沒打卡就留空白，系統會列入待處理，不會自動補值。'], ['5. 範例列（P9999）請刪除後再匯入。']]), '說明');
+      XLSX.writeFile(wb, 'PT打卡紀錄_範本_' + ym + '.xlsx');
+    }
+    toast('範本已下載');
+  }
+
+  /* ---------- 啟動 ---------- */
+  document.addEventListener('DOMContentLoaded', function () {
+    $$('#nav button[data-tab]').forEach(function (b) { b.onclick = function () { if (!b.disabled) go(b.dataset.tab); }; });
+    $('#hiddenFile').onchange = function () { addFiles(this.files); this.value = ''; };
+    $('#sideBtn').onclick = function () { document.body.classList.toggle('side-open'); };
+    $('#sideMask').onclick = function () { document.body.classList.remove('side-open'); };
+    $('#rulesBar').onclick = function (e) { if (e.target.dataset.goto) go(e.target.dataset.goto); };
+    $('#modal').onclick = function (e) { if (e.target.id === 'modal') closeModal(); };
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
+    document.addEventListener('dragover', function (e) { e.preventDefault(); });
+    document.addEventListener('drop', function (e) { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length && !e.target.closest('#drop')) addFiles(e.dataTransfer.files); });
+    window.addEventListener('beforeunload', function (e) { if (DB.imports.length && (!FILE.key || FILE.dirty)) { e.preventDefault(); e.returnValue = ''; } });
+    render();
+  });
+})();
