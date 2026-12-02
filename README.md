@@ -41,7 +41,10 @@
 2. **在自己的分支上改**，不要直接改 `main`。
 3. **開 PR**，說明改了什麼、關聯哪張 Issue。
 4. **自動檢查**（約 2 分鐘）：GitHub 會組出網頁、跑手算測試、跑整套驗算。打 ✗ 就不能合併。
-5. **另一位組員看過**再按合併。動到 `src/engine.js` 的一定要有人看。
+5. **互相審核**：debby531 的 PR 由 Charlie-ljz 核准，Charlie-ljz 的 PR 由 debby531 核准（設定在 `.github/CODEOWNERS`）。
+   - 沒有核准、或自動檢查沒過，**合併按鈕會鎖住**，連 repo 擁有者也不能跳過。
+   - 核准後又推新的修改，核准會失效，要再審一次。
+   - 審核方式：PR 頁面 → Files changed → Review changes → 選 Approve（同意）或 Request changes（要求修改）。
 6. 合併後，**網站自動更新**。
 
 ### 改了計算規則怎麼辦？
