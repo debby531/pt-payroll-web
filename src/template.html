@@ -846,6 +846,31 @@ table.costbar td small{color:var(--text-2)}
 .tb-more>summary{min-width:36px;text-align:center;font-weight:700;letter-spacing:.1em}
 .tb-more .fm-panel{right:0;width:220px}
 .progcard .box-body{padding:4px 16px}
+/* ==== 企業系統整理：小圓角、清楚的按鈕、規則設定 ==== */
+:root{--radius:3px}
+.btn,.btn.sm,.box,.panel,.stat,.card,.chip,.tag,input,select,textarea,.fm-panel,.drop,.subtabs button,details.fold,.qtip-box,#modalBody,.ms-item,.notice,.hbar span,.rs-item{border-radius:3px!important}
+.chip{padding:4px 10px}
+/* 規則設定 */
+.rs{grid-template-columns:300px minmax(0,1fr)}
+.rs-nav.box{padding:0;position:sticky;top:58px;max-height:calc(100vh - 76px);overflow:auto}
+.rs-nav .rs-grp{background:var(--surface-2);border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px 12px;font-size:.75rem;color:var(--text-2)}
+.rs-item{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;column-gap:8px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);border-left:3px solid transparent;background:var(--surface);padding:9px 12px;text-align:left;cursor:pointer}
+.rs-item .rs-t{font-weight:700;grid-column:1}
+.rs-item .rs-v{grid-column:1;grid-row:2;color:var(--text-2);font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rs-item .rs-c{grid-column:2;grid-row:1/3;color:var(--text-2);font-size:1.2rem}
+.rs-item:hover{background:var(--surface-2)}
+.rs-item.on{background:var(--accent-soft);border-left-color:var(--accent)}
+.rs-item.on .rs-t,.rs-item.on .rs-c{color:var(--accent)}
+fieldset.rules-fs{border:0;padding:0;margin:0;min-width:0}
+.rs-sec.box{margin:0}
+.rs-sec .box-sum{font-size:.82rem}
+/* 唯讀：輸入框看起來像文字、不顯示新增／刪除與說明；按「編輯規則」才出現 */
+fieldset.rules-fs[disabled] input,fieldset.rules-fs[disabled] select{opacity:1!important;cursor:default!important;border-color:transparent!important;background:transparent!important;color:var(--text)!important;padding-left:0;-webkit-appearance:none;appearance:none}
+fieldset.rules-fs[disabled] button,fieldset.rules-fs[disabled] .addrule,fieldset.rules-fs[disabled] .rs-sec p.muted{display:none!important}
+fieldset.rules-fs[disabled] .cal-wrap button{display:inline-flex!important}
+fieldset.rules-fs[disabled] .hol-list button{display:none!important}
+input.tm{width:5.2em;text-align:center;font-variant-numeric:tabular-nums}
+.addrule{border-style:solid!important;border-width:1px!important;background:var(--surface-2)!important}
 </style>
 </head>
 <body>
