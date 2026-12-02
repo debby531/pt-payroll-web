@@ -115,7 +115,8 @@ git switch main && git pull
 - **審核**：每個 PR 都要另一位審核人核准（名單在 `.github/CODEOWNERS`），不能核准自己的 PR。
   - 例外：repo 管理員（debby531）的 PR 可以不等核准，驗算通過後在 PR 頁面勾選「Merge without waiting for requirements to be met」自己合併。
   - 所有人（含管理員）都一定要開 PR、自動驗算一定要通過。
-- **自動驗算**：PR 開出後，GitHub 會自動組出網頁、跑兩種測試，約 1 分鐘。沒過就不能合併。
+- **自動驗算**：PR 開出後，GitHub 會自動組出網頁、跑兩種測試，約 30 秒。沒過就不能合併。
+  - PR 只改了文件（README、CLAUDE.md、`docs/`、Issue／PR 範本、CODEOWNERS）時，只跑手算測試，跳過整套驗算。
 - **核准後又推新修改**，核准會失效，要再審一次。
 - PR 合併後分支會自動刪除；誤刪可在 PR 頁面按 Restore branch。
 - **要問承辦的規則問題**：開 Issue，選「待確認規則」範本，一題一張，問到答案填進去再關掉。
