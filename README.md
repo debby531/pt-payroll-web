@@ -65,7 +65,7 @@ git switch main && git pull
    gh pr create --fill
    ```
    PR 內容照 `.github/pull_request_template.md` 填好，用中文寫清楚改了什麼、為什麼。
-7. 告訴組員：PR 已開，**要等另一位審核人核准**才會合併；合併後網站約 1 分鐘自動更新。
+7. 告訴組員：PR 已開，**要等另一位審核人核准**才會合併（repo 管理員例外，見「協作流程」）；合併後網站約 1 分鐘自動更新。
 
 ### D. 幫組員審核別人的 PR
 
@@ -112,7 +112,9 @@ git switch main && git pull
 開新分支 → 修改 → 跑測試 → 開 PR → 自動驗算 ＋ 另一位審核人核准 → 合併 → 網站自動更新
 ```
 
-- **互相審核**：每個 PR 都要另一位審核人核准（名單在 `.github/CODEOWNERS`），不能核准自己的 PR。
+- **審核**：每個 PR 都要另一位審核人核准（名單在 `.github/CODEOWNERS`），不能核准自己的 PR。
+  - 例外：repo 管理員（debby531）的 PR 可以不等核准，驗算通過後在 PR 頁面勾選「Merge without waiting for requirements to be met」自己合併。
+  - 所有人（含管理員）都一定要開 PR、自動驗算一定要通過。
 - **自動驗算**：PR 開出後，GitHub 會自動組出網頁、跑兩種測試，約 1 分鐘。沒過就不能合併。
 - **核准後又推新修改**，核准會失效，要再審一次。
 - PR 合併後分支會自動刪除；誤刪可在 PR 頁面按 Restore branch。
