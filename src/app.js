@@ -4,6 +4,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function ico(n) { return '<svg class="ico" aria-hidden="true"><use href="#i-' + n + '"/></svg>'; }
   function money(n) { return Math.round(n).toLocaleString('zh-TW'); }
   function h2(min) { var v = PT.hrs(min); return v ? v.toLocaleString('zh-TW', { maximumFractionDigits: 2 }) : '0'; }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -341,14 +342,14 @@
     else if (FILE.dirty) { t = FILE.canAuto ? '有變更，稍後自動存檔' : '有變更尚未存檔，請按「下載資料檔」'; cls = 'warn'; }
     else { t = '已存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '') + '（' + FILE.name + '）'; cls = 'ok'; }
     if (typeof renderSide === 'function' && R !== undefined) renderSide();
-    c.className = 'chip ' + cls; c.textContent = (cls === 'ok' ? '💾 ' : cls === 'off' ? '○ ' : '⚠ ') + t;
+    c.className = 'chip ' + cls; c.innerHTML = (cls === 'ok' ? ico('save') + ' ' : cls === 'off' ? '' : ico('alert') + ' ') + esc(t);
   }
 
   /* 密碼視窗 */
   function askPassword(title, msg, needConfirm, opt) {
     opt = opt || {};
     return new Promise(function (resolve) {
-      var eye = function (id) { return '<button type="button" class="eye" data-eye="' + id + '" aria-label="顯示或隱藏密碼">👁</button>'; };
+      var eye = function (id) { return '<button type="button" class="eye" data-eye="' + id + '" aria-label="顯示或隱藏密碼">' + ico('eye') + '</button>'; };
       openModal('<div class="confirm pwbox"><h2>' + esc(title) + '</h2><p>' + msg + '</p>' + (opt.hint ? '<p class="alert warn-bg">密碼提示：' + esc(opt.hint) + '</p>' : '') +
         '<div class="form col"><label>密碼 <span class="pwrow"><input type="password" id="pw1" autocomplete="' + (needConfirm ? 'new-password' : 'current-password') + '">' + eye('pw1') + '</span></label>' +
         (needConfirm ? '<ul class="pwrules"><li id="r1">至少 8 個字元</li><li id="r2">有英文字母</li><li id="r3">有數字</li></ul><div class="meter"><b id="pwMeter"></b></div><span class="small" id="pwLevel"></span>' +
@@ -401,8 +402,8 @@
     if (!FILE.key) return;
     closeModal(); document.body.classList.add('locked');
     var L = $('#lockScreen');
-    L.innerHTML = '<div class="lockbox"><h2>🔒 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定」後會鎖住畫面。資料仍在，' + (FILE.dirty ? '<b>有變更尚未存檔</b>，' : '') + '請輸入資料檔密碼繼續。</p>' + (FILE.hint ? '<p class="muted">密碼提示：' + esc(FILE.hint) + '</p>' : '') +
-      '<div class="pwrow"><input type="password" id="unlockPw" autocomplete="current-password" aria-label="密碼"><button type="button" class="eye" id="unlockEye" aria-label="顯示密碼">👁</button></div><p class="bad" id="unlockErr"></p><button class="btn" id="unlockBtn">解除鎖定</button></div>';
+    L.innerHTML = '<div class="lockbox"><h2>' + ico('lock') + ' 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定」後會鎖住畫面。資料仍在，' + (FILE.dirty ? '<b>有變更尚未存檔</b>，' : '') + '請輸入資料檔密碼繼續。</p>' + (FILE.hint ? '<p class="muted">密碼提示：' + esc(FILE.hint) + '</p>' : '') +
+      '<div class="pwrow"><input type="password" id="unlockPw" autocomplete="current-password" aria-label="密碼"><button type="button" class="eye" id="unlockEye" aria-label="顯示密碼">' + ico('eye') + '</button></div><p class="bad" id="unlockErr"></p><button class="btn" id="unlockBtn">解除鎖定</button></div>';
     L.hidden = false;
     var go3 = function () { var pw = $('#unlockPw').value; if (!pw) return; verifyPassword(pw).then(function (ok) { if (ok) { L.hidden = true; L.innerHTML = ''; document.body.classList.remove('locked'); resetLockTimer(); } else $('#unlockErr').textContent = '密碼不正確'; }); };
     $('#unlockBtn').onclick = go3; $('#unlockPw').onkeydown = function (e) { if (e.key === 'Enter') go3(); };
@@ -498,14 +499,14 @@
     var h;
     if (!CRYPTO_OK) return card('薪資資料檔', '<p class="alert warn-bg">這個瀏覽器不支援加密，無法使用資料檔。請改用 Chrome 或 Edge 開啟本系統。</p>');
     if (!FILE.key && DB.imports.length) {
-      return '<section class="card datafile slimfile"><div class="row"><b>⚠ 目前資料還沒保存</b><span class="muted small">關閉網頁後會清除</span><button class="btn sm" id="dfNew">建立新資料檔（保存目前資料）</button><button class="btn ghost sm" id="dfOpen">開啟其他資料檔</button><button class="btn ghost sm" data-clear="1">🗑 清除目前資料</button></div></section>';
+      return '<section class="card datafile slimfile"><div class="row"><b>' + ico('alert') + ' 目前資料還沒保存</b><span class="muted small">關閉網頁後會清除</span><button class="btn sm" id="dfNew">建立新資料檔（保存目前資料）</button><button class="btn ghost sm" id="dfOpen">開啟其他資料檔</button><button class="btn ghost sm" data-clear="1">' + ico('trash') + ' 清除目前資料</button></div></section>';
     }
     if (!FILE.key) {
       h = '<p>把所有月份的班表、打卡、加扣項、規則、變更紀錄與關帳資料，<b>加密存成一個檔案</b>（.ptdata）。建議存在公司指定、有權限控管的資料夾。' + (FS_OK ? '建立後，每次匯入或修改都會<b>自動存檔</b>。' : '這個瀏覽器不支援自動存檔，每次變更後請按「下載資料檔」。') + '</p>' +
         '<div class="row"><button class="btn" id="dfOpen">開啟資料檔</button><button class="btn ghost" id="dfNew">建立新資料檔' + (DB.imports.length ? '（保存目前資料）' : '') + '</button></div>' +
         '<p class="muted small">第一次使用：先匯入班表與打卡，再按「建立新資料檔」。之後每次只要「開啟資料檔」，再匯入新月份即可。</p>';
     } else {
-      return '<section class="card datafile slimfile"><div class="row"><b>💾 ' + esc(FILE.name) + '</b><span class="muted small">' + (FILE.canAuto ? '自動存檔' : '手動下載存檔') + '・最後存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleString('zh-TW') : '—') + '</span>' + (FILE.canAuto ? '' : '<button class="btn sm" id="dfDown">下載資料檔</button>') + '<button class="btn ghost sm" id="lockNow" title="離開座位時先鎖定畫面">🔒 鎖定</button><button class="btn ghost sm" data-clear="1">🗑 清除目前資料</button></div><details><summary>資料檔管理（備份、變更密碼、關閉）</summary>' + dfDetail() + '</details></section>';
+      return '<section class="card datafile slimfile"><div class="row"><b>' + ico('save') + ' ' + esc(FILE.name) + '</b><span class="muted small">' + (FILE.canAuto ? '自動存檔' : '手動下載存檔') + '・最後存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleString('zh-TW') : '—') + '</span>' + (FILE.canAuto ? '' : '<button class="btn sm" id="dfDown">下載資料檔</button>') + '<button class="btn ghost sm" id="lockNow" title="離開座位時先鎖定畫面">' + ico('lock') + ' 鎖定</button><button class="btn ghost sm" data-clear="1">' + ico('trash') + ' 清除目前資料</button></div><details><summary>資料檔管理（備份、變更密碼、關閉）</summary>' + dfDetail() + '</details></section>';
     }
     return card('薪資資料檔', h, 'datafile');
   }
@@ -598,7 +599,7 @@
   function closedCard(m) {
     var c = CLOSED[m]; if (!c) return '';
     var diffs = closedDiff(m), sum = diffs.reduce(function (a, x) { return a + x.diff; }, 0);
-    var h = '<p class="alert good-bg">🔒 ' + monthLabel(m) + ' 已於 ' + new Date(c.at).toLocaleString('zh-TW') + ' 關帳。下方「實發」為目前資料重算的金額。</p>';
+    var h = '<p class="alert good-bg">' + ico('lock') + ' ' + monthLabel(m) + ' 已於 ' + new Date(c.at).toLocaleString('zh-TW') + ' 關帳。下方「實發」為目前資料重算的金額。</p>';
     if (!diffs.length) h += '<p class="muted">關帳後沒有任何金額變動。</p>';
     else h += '<p>關帳後有 <b>' + diffs.length + '</b> 人金額變動，合計 <b>' + signed(sum) + ' 元</b>。補發或扣回的期別，請依公司規定（已列入企業確認問題清單）。</p>' +
       '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>員編</th><th>姓名</th><th class="num">關帳時實發</th><th class="num">目前重算</th><th class="num">差額</th><th>處理</th></tr></thead><tbody>' +
@@ -646,7 +647,7 @@
     renderSide(); renderKpi();
     var diff = rulesDiff(), rb = $('#rulesBar');
     rb.hidden = !diff.length;
-    if (diff.length) rb.innerHTML = '⚠ 目前使用的規則與預設值（依逐字稿）不同：' + esc(diff.join('、')) + '。<button class="link" data-goto="rules">查看規則設定</button>';
+    if (diff.length) rb.innerHTML = '' + ico('alert') + ' 目前使用的規則與預設值（依逐字稿）不同：' + esc(diff.join('、')) + '。<button class="link" data-goto="rules">查看規則設定</button>';
     var v = $('#view');
     renderChip();
     var mbt = $('#moreBtn'); if (mbt) mbt.classList.toggle('on', ['log', 'rules', 'help'].indexOf(UI.tab) >= 0);
@@ -679,7 +680,7 @@
   function dropZone(big) {
     return '<label class="drop' + (big ? ' big' : '') + '" id="drop" tabindex="0">' +
       '<input type="file" id="fileIn" multiple accept=".xlsx,.xls,.xlsm,.csv">' +
-      '<span class="drop-ico" aria-hidden="true">⇪</span>' +
+      '<span class="drop-ico" aria-hidden="true">' + ico('upload') + '</span>' +
       '<strong>' + (big ? '把「班表」和「打卡紀錄」Excel 拖到這裡' : '匯入或更新檔案') + '</strong>' +
       '<span>或按這裡選擇檔案（可一次選多個，班表、打卡不分先後）</span></label>';
   }
@@ -693,7 +694,7 @@
       h += dataFileCard();
       h += '<section class="card hero"><h1>兼職人員薪資核算</h1><p class="lead">匯入原本的班表和打卡紀錄 Excel，系統自動算出每人每天的工時、薪資、津貼、加班費，以及各專案人力成本。<b>原始檔案不需要先修改。</b></p>' + dropZone(true) +
         '<ol class="steps"><li><b>匯入</b>班表與打卡紀錄</li><li>看<b>待處理清單</b>（缺卡、早退…）</li><li>看<b>薪資明細</b>、列印<b>薪資單</b>，給主管<b>月報</b></li></ol>' +
-        '<p class="safe">🔒 資料只在這台電腦的瀏覽器裡計算，不會上傳到任何地方。沒有使用薪資資料檔時，關閉或重新整理頁面後資料就會清除。</p>' +
+        '<p class="safe">' + ico('lock') + ' 資料只在這台電腦的瀏覽器裡計算，不會上傳到任何地方。沒有使用薪資資料檔時，關閉或重新整理頁面後資料就會清除。</p>' +
         '<p class="muted">需要手動輸入資料？請到「匯入資料」下載空白範本。</p></section>';
       return h;
     }
@@ -725,9 +726,9 @@
       }
     };
     var lay = homeLayout();
-    h = dataFileCard() + '<div class="home-tools"><button class="btn ghost sm" id="homeCfg">⚙ 自訂首頁</button></div>';
+    h = dataFileCard() + '<div class="home-tools"><button class="btn ghost sm" id="homeCfg">' + ico('settings') + ' 自訂首頁</button></div>';
     lay.forEach(function (b) { if (b.show && blocks[b.id]) h += blocks[b.id](); });
-    if (!lay.some(function (b) { return b.show; })) h += card('', '<p class="muted">首頁的區塊都被隱藏了。按上方「⚙ 自訂首頁」可以重新選擇。</p>');
+    if (!lay.some(function (b) { return b.show; })) h += card('', '<p class="muted">首頁的區塊都被隱藏了。按上方「自訂首頁」可以重新選擇。</p>');
     return h;
   }
   var HOME_BLOCKS = [
@@ -772,7 +773,7 @@
       var tools = '<div class="row filters"><input type="search" id="fq" data-search="fileQ" placeholder="搜尋檔名" value="' + esc(UI.fileQ || '') + '" aria-label="搜尋檔名">' +
         '<select data-filtersel="fileMonth" aria-label="月份"><option value="">全部月份</option>' + Object.keys(ms).sort().reverse().map(function (m) { return '<option value="' + m + '"' + (UI.fileMonth === m ? ' selected' : '') + '>' + monthLabel(m) + '</option>'; }).join('') + '</select>' +
         '<select data-filtersel="fileKind" aria-label="種類"><option value="">全部種類</option>' + ['班表', '打卡紀錄', '其他加扣項'].map(function (k) { return '<option' + (UI.fileKind === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></div>';
-      h += fold('已匯入的檔案', DB.imports.length + ' 個', tools + importsTable() + '<p class="row"><button class="btn ghost" id="clearAll">🗑 清除目前資料</button></p>');
+      h += fold('已匯入的檔案', DB.imports.length + ' 個', tools + importsTable() + '<p class="row"><button class="btn ghost" id="clearAll">' + ico('trash') + ' 清除目前資料</button></p>');
     }
     return h + templatesCard();
   }
@@ -817,7 +818,7 @@
     var miss = list.filter(function (d) { return d.status === 'missing'; });
     if (miss.length) {
       var un = miss.filter(function (d) { return !UI.notified[d.eid + '|' + d.date]; }).length;
-      h += '<p class="row" style="margin-top:12px"><button class="btn" id="copyNotice"' + (un ? '' : ' disabled') + '>複製尚未通知的補登名單（' + un + ' 筆，整份）</button><span class="muted">要通知個人，請用下方「缺卡・待補登」裡每位同仁的「📋 複製通知」。複製後自動勾選「已通知」；訊息含姓名，請注意傳送對象。</span></p>';
+      h += '<p class="row" style="margin-top:12px"><button class="btn" id="copyNotice"' + (un ? '' : ' disabled') + '>複製尚未通知的補登名單（' + un + ' 筆，整份）</button><span class="muted">要通知個人，請用下方「缺卡・待補登」裡每位同仁的「複製通知」。複製後自動勾選「已通知」；訊息含姓名，請注意傳送對象。</span></p>';
     }
     var firstOpen = true;
     groups.forEach(function (g) {
@@ -853,10 +854,10 @@
   function personNotices(items) {
     var by = {}, order = [];
     items.forEach(function (d) { if (!by[d.eid]) { by[d.eid] = []; order.push(d.eid); } by[d.eid].push(d); });
-    return '<h3 class="notice-h">📨 補登通知（每位同仁一則，按「複製」後貼給本人）</h3><div class="notices">' + order.sort().map(function (eid) {
+    return '<h3 class="notice-h">' + ico('mail') + ' 補登通知（每位同仁一則，按「複製」後貼給本人）</h3><div class="notices">' + order.sort().map(function (eid) {
       var list = by[eid], done = list.every(function (d) { return UI.notified[d.eid + '|' + d.date]; });
       return '<div class="notice' + (done ? ' done' : '') + '"><div class="notice-top"><b>' + esc(eid) + ' ' + esc(mask(list[0].name)) + '</b><span class="muted small">' + esc(list[0].home) + '專案・' + list.length + ' 天</span>' + (done ? '<span class="tag good">已通知</span>' : '') +
-        '<button class="btn sm' + (done ? ' ghost' : '') + '" data-pnotice="' + esc(eid) + '">📋 複製通知</button></div><pre class="notice-msg">' + esc(noticeMsg(UI.showNames ? list[0].name : mask(list[0].name), list)) + '</pre></div>';
+        '<button class="btn sm' + (done ? ' ghost' : '') + '" data-pnotice="' + esc(eid) + '">' + ico('copy') + ' 複製通知</button></div><pre class="notice-msg">' + esc(noticeMsg(UI.showNames ? list[0].name : mask(list[0].name), list)) + '</pre></div>';
     }).join('') + '</div><p class="muted small">複製的訊息含同仁完整姓名；畫面上依「顯示完整姓名」設定遮蔽。複製後會自動勾選「已通知」。</p>';
   }
   function noticeList() {
@@ -927,7 +928,7 @@
   function viewPayList() {
     var rc = rateKeys(), list = filteredPeople(), all = UI.month === '全部';
     var h = card('', '<div class="head-row"><h1>' + (all ? '全部月份合計' : monthLabel(UI.month)) + '　薪資明細' + (CLOSED[UI.month] ? ' <span class="tag good">已關帳</span>' : '') + '</h1>' + monthButtons(UI.month, true) + '</div>' +
-      (all ? '' : '<div class="row">' + (CLOSED[UI.month] ? '<button class="btn ghost sm" id="reopenMonth">解除關帳</button>' : '<button class="btn ghost sm" id="closeMonth">🔒 這個月薪資已發放，關帳</button>') + '<span class="muted small">關帳後再補登或修正，會另外列出補發／扣回差額。</span></div>'), 'slim');
+      (all ? '' : '<div class="row">' + (CLOSED[UI.month] ? '<button class="btn ghost sm" id="reopenMonth">解除關帳</button>' : '<button class="btn ghost sm" id="closeMonth">' + ico('lock') + ' 這個月薪資已發放，關帳</button>') + '<span class="muted small">關帳後再補登或修正，會另外列出補發／扣回差額。</span></div>'), 'slim');
     if (!all) h += closedCard(UI.month);
     h += card('', '<div class="toolbar"><label>專案 <select data-filtersel="proj">' + ['全部'].concat(projList()).map(function (p) { return '<option value="' + p + '"' + (UI.proj === p ? ' selected' : '') + '>' + (p === '全部' ? '全部專案' : p + '專案') + '</option>'; }).join('') + '</select></label>' +
       '<label>只看 <select data-filtersel="filter">' + [['all', '全部人員'], ['hold', '有待處理'], ['ot', '有加班'], ['late', '有遲到']].map(function (x) { return '<option value="' + x[0] + '"' + (UI.filter === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
@@ -1094,9 +1095,9 @@
     var c = minWageCheck(), h = '';
     if (c.bad.length) h += '<p class="alert bad-bg">✕ ' + c.bad.map(function (x) { return (+x.m.slice(5)) + '月'; }).join('、') + '：目前最低的時薪設定 ' + c.low + ' 元，<b>低於當時每小時最低工資 ' + c.bad[0].mw.hourly + ' 元</b>。請到「規則設定」確認時薪。</p>';
     if (c.ok.length) h += '<p class="alert good-bg">✓ ' + c.ok.map(function (x) { return (+x.m.slice(5)) + '月'; }).join('、') + '：時薪最低 ' + c.low + ' 元，符合當時每小時最低工資 ' + c.ok[0].mw.hourly + ' 元。</p>';
-    if (c.upcoming) h += '<p class="alert warn-bg">⚠ ' + c.upcoming.from.replace(/-/g, '/') + ' 起每小時最低工資為 <b>' + c.upcoming.hourly + ' 元</b>' + (c.upcoming.note ? '（' + esc(c.upcoming.note) + '）' : '') + '，目前時薪設定 ' + c.low + ' 元，屆時請到「規則設定」調整時薪。</p>';
+    if (c.upcoming) h += '<p class="alert warn-bg">' + ico('alert') + ' ' + c.upcoming.from.replace(/-/g, '/') + ' 起每小時最低工資為 <b>' + c.upcoming.hourly + ' 元</b>' + (c.upcoming.note ? '（' + esc(c.upcoming.note) + '）' : '') + '，目前時薪設定 ' + c.low + ' 元，屆時請到「規則設定」調整時薪。</p>';
     h += '<p class="muted small">最低工資表內建於系統，可在「規則設定」更新。<a href="https://www.mol.gov.tw/" target="_blank" rel="noopener noreferrer">前往勞動部官網查最新公告 ↗</a>（只開啟網頁，不會傳送任何資料）</p>';
-    return fold('最低時薪檢查', c.bad.length ? '<span class="tag warn">時薪低於最低工資</span>' : (c.upcoming ? '✓ 目前符合；⚠ ' + c.upcoming.from.replace(/-/g, '/') + ' 起最低 ' + c.upcoming.hourly + ' 元' : '✓ 符合'), h, { open: c.bad.length > 0 });
+    return fold('最低時薪檢查', c.bad.length ? '<span class="tag warn">時薪低於最低工資</span>' : (c.upcoming ? '✓ 目前符合；' + ico('alert') + ' ' + c.upcoming.from.replace(/-/g, '/') + ' 起最低 ' + c.upcoming.hourly + ' 元' : '✓ 符合'), h, { open: c.bad.length > 0 });
   }
   function extrasListCard() {
     var items = DB.extras.filter(function (x) { return x.month === UI.month; });
@@ -1166,9 +1167,9 @@
   function renderSide() {
     var a = $('#side'); if (!a) return;
     var h = '<div class="side-sec"><h3>① 資料</h3>';
-    if (FILE.key) h += '<p class="side-file">💾 <b>' + esc(FILE.name) + '</b><br><span class="muted small">' + (FILE.saving ? '存檔中…' : FILE.dirty ? (FILE.canAuto ? '有變更，稍後自動存檔' : '有變更尚未存檔') : '已存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '')) + '</span></p>' +
-      '<div class="side-btns">' + (FILE.canAuto ? '' : '<button class="btn sm" data-act="down">下載資料檔</button>') + '<button class="btn ghost sm" data-act="lock">🔒 鎖定</button></div>';
-    else h += '<p class="muted small">' + (DB.imports.length ? '⚠ 資料還沒保存，關閉網頁後會清除' : '尚未載入資料') + '</p><div class="side-btns"><button class="btn sm" data-act="open">開啟資料檔</button>' + (DB.imports.length ? '<button class="btn ghost sm" data-act="new">建立新資料檔</button>' : '') + '</div>';
+    if (FILE.key) h += '<p class="side-file">' + ico('save') + ' <b>' + esc(FILE.name) + '</b><br><span class="muted small">' + (FILE.saving ? '存檔中…' : FILE.dirty ? (FILE.canAuto ? '有變更，稍後自動存檔' : '有變更尚未存檔') : '已存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '')) + '</span></p>' +
+      '<div class="side-btns">' + (FILE.canAuto ? '' : '<button class="btn sm" data-act="down">下載資料檔</button>') + '<button class="btn ghost sm" data-act="lock">' + ico('lock') + ' 鎖定</button></div>';
+    else h += '<p class="muted small">' + (DB.imports.length ? '' + ico('alert') + ' 資料還沒保存，關閉網頁後會清除' : '尚未載入資料') + '</p><div class="side-btns"><button class="btn sm" data-act="open">開啟資料檔</button>' + (DB.imports.length ? '<button class="btn ghost sm" data-act="new">建立新資料檔</button>' : '') + '</div>';
     h += '<div class="side-btns"><button class="btn ghost sm" data-act="import">＋ 匯入班表／打卡</button></div>';
     if (DB.imports.length) {
       var fl = DB.imports.slice().reverse();
@@ -1178,10 +1179,10 @@
     var hs = S.holidays.filter(function (x) { return x.date; }).sort(function (x, y) { return x.date < y.date ? -1 : 1; });
     h += '<div class="side-sec"><h3>② 國定假日</h3>' + (hs.length ? '<ul class="side-hol">' + hs.slice(-8).map(function (x) { return '<li><b>' + x.date + '</b> <span class="muted">' + esc(x.name) + '</span></li>'; }).join('') + '</ul>' + (hs.length > 8 ? '<p class="muted small">另有 ' + (hs.length - 8) + ' 天</p>' : '') : '<p class="muted small">尚未設定</p>') + '<button class="link small" data-act="hol">在月曆新增或修改 →</button></div>';
     h += '<div class="side-sec"><h3>③ 設定與紀錄</h3>' +
-      [['rules', '⚙️ 規則與假設'], ['log', '📝 變更紀錄'], ['help', '❓ 使用說明']].map(function (x) { return '<button class="side-link' + (UI.tab === x[0] ? ' on' : '') + '" data-act="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
+      [['rules', '' + ico('settings') + ' 規則與假設'], ['log', '' + ico('history') + ' 變更紀錄'], ['help', '' + ico('help') + ' 使用說明']].map(function (x) { return '<button class="side-link' + (UI.tab === x[0] ? ' on' : '') + '" data-act="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
       '<label class="chk side-chk"><input type="checkbox" id="nameToggle"' + (UI.showNames ? ' checked' : '') + '> 顯示完整姓名</label>' +
-      (DB.imports.length || FILE.key ? '<button class="side-link" data-act="clear">🗑 清除目前資料</button>' : '') + '</div>' +
-      '<p class="muted small side-foot">🔒 資料只在本機瀏覽器計算，不上傳。</p>';
+      (DB.imports.length || FILE.key ? '<button class="side-link" data-act="clear">' + ico('trash') + ' 清除目前資料</button>' : '') + '</div>' +
+      '<p class="muted small side-foot">' + ico('lock') + ' 資料只在本機瀏覽器計算，不上傳。</p>';
     a.innerHTML = h;
     var acts = { open: openDataFile, new: createDataFile, down: downloadDataFile, lock: lockApp, clear: clearData, import: function () { $('#hiddenFile').click(); }, files: function () { go('import'); }, hol: function () { UI.open = UI.open || {}; UI.open['國定假日'] = true; go('rules'); }, rules: function () { go('rules'); }, log: function () { go('log'); }, help: function () { go('help'); }, export: exportConfirm };
     $$('#side [data-act]').forEach(function (b) { b.onclick = function () { document.body.classList.remove('side-open'); acts[b.dataset.act](); }; });
@@ -1199,7 +1200,7 @@
       '<button class="kpi-i" data-kgo="pay"><span>計薪人數</span><b>' + Object.keys(ppl).length + ' 人</b></button>' +
       '<button class="kpi-i' + (miss ? ' warn' : '') + '" data-kgo="pending" title="缺卡，補登前不計薪"><span>待補登</span><b>' + miss + ' 筆</b></button>' +
       '<button class="kpi-i' + (abn ? ' warn' : '') + '" data-kgo="pending" title="早退、班表看不懂、規則無法套用、打卡異常、重複排班"><span>異常提醒</span><b>' + abn + ' 筆</b></button>' +
-      '<button class="btn kpi-x" data-kact="export">⬇ 下載完整 Excel 報表</button></div></div>';
+      '<button class="btn kpi-x" data-kact="export">' + ico('download') + ' 下載完整 Excel 報表</button></div></div>';
     $$('#kpi [data-kgo]').forEach(function (b) { b.onclick = function () { go(b.dataset.kgo); }; });
     $$('#kpi [data-kact]').forEach(function (b) { b.onclick = exportConfirm; });
   }
@@ -1211,7 +1212,7 @@
     if (!plist.length) return card('', '<p class="muted">這個月份沒有資料。</p>');
     var p = plist.find(function (x) { return x.eid === UI.personEid; }) || plist[0]; UI.personEid = p.eid;
     var t = p.t, ex = extrasFor(p.eid, m), i = plist.indexOf(p);
-    var h = card('', '<div class="toolbar"><label>月份 ' + monthButtons(m, false) + '</label><label>員工 <select data-filtersel="personEid" class="wide-sel">' + plist.map(function (x) { return '<option value="' + esc(x.eid) + '"' + (x === p ? ' selected' : '') + '>' + esc(x.eid) + ' ' + esc(mask(x.name)) + '（' + esc(x.home) + '專案）' + (x.t.holdDays ? '⚠' : '') + '</option>'; }).join('') + '</select></label>' +
+    var h = card('', '<div class="toolbar"><label>月份 ' + monthButtons(m, false) + '</label><label>員工 <select data-filtersel="personEid" class="wide-sel">' + plist.map(function (x) { return '<option value="' + esc(x.eid) + '"' + (x === p ? ' selected' : '') + '>' + esc(x.eid) + ' ' + esc(mask(x.name)) + '（' + esc(x.home) + '專案）' + (x.t.holdDays ? '・有待處理' : '') + '</option>'; }).join('') + '</select></label>' +
       '<button class="btn ghost sm" data-pp="prev"' + (i > 0 ? '' : ' disabled') + '>← 上一位</button><button class="btn ghost sm" data-pp="next"' + (i < plist.length - 1 ? '' : ' disabled') + '>下一位 →</button></div>', 'slim');
     h += '<section class="card"><div class="tiles small">' + miniTile('實發合計', t.total + ex.add - ex.ded, true) + miniTile('薪資', t.wage) + miniTile('津貼', t.allowance) + miniTile('加班費', t.otPay) +
       '<div class="mtile"><span>正常工時／加班</span><b>' + hm(t.normalMin) + '</b><small>／' + hm(t.otMin) + '</small></div></div>' +
@@ -1221,7 +1222,7 @@
     return h;
   }
   function payViewToggle() {
-    return '<div class="seg" role="group" aria-label="檢視方式"><button data-payview="list" class="' + (UI.payView !== 'person' ? 'on' : '') + '">👥 全部人員</button><button data-payview="person" class="' + (UI.payView === 'person' ? 'on' : '') + '">👤 個人薪資明細</button></div>';
+    return '<div class="seg" role="group" aria-label="檢視方式"><button data-payview="list" class="' + (UI.payView !== 'person' ? 'on' : '') + '">' + ico('users') + ' 全部人員</button><button data-payview="person" class="' + (UI.payView === 'person' ? 'on' : '') + '">' + ico('user') + ' 個人薪資明細</button></div>';
   }
 
   /* 每日明細總表：所有人、所有天，一張表篩選 */
@@ -1384,8 +1385,8 @@
     var exm = extrasMonthTotal(m);
     if (exm.add) h += '<p class="note">另列（不含在上方人力成本，逐字稿未定義）：本月其他加項（獎金等）共 <b>' + money(exm.add) + ' 元</b>。</p>';
     var cd = closedDiff(m), cds = cd.reduce(function (a, x) { return a + x.diff; }, 0);
-    h += '<p class="status-line">資料狀態：' + (CLOSED[m] ? '🔒 已於 ' + new Date(CLOSED[m].at).toLocaleDateString('zh-TW') + ' 關帳' + (cd.length ? '，關帳後 ' + cd.length + ' 人需補發／扣回，合計 ' + signed(cds) + ' 元' : '，關帳後無變動') : '尚未關帳（金額可能因補登而變動）') + '；待處理 ' + cur.pendDays + ' 天' + (FILE.lastSaved ? '；資料最後存檔 ' + FILE.lastSaved.toLocaleString('zh-TW') : '') + '。</p>';
-    if (cur.pendDays) h += '<p class="note">⚠ 本月另有 <b>' + cur.pendDays + ' 天</b>（班表共 ' + hm(cur.pendSchedMin) + ' 小時）因缺卡等原因尚未計入上述金額，補登後金額會增加。</p>';
+    h += '<p class="status-line">資料狀態：' + (CLOSED[m] ? '' + ico('lock') + ' 已於 ' + new Date(CLOSED[m].at).toLocaleDateString('zh-TW') + ' 關帳' + (cd.length ? '，關帳後 ' + cd.length + ' 人需補發／扣回，合計 ' + signed(cds) + ' 元' : '，關帳後無變動') : '尚未關帳（金額可能因補登而變動）') + '；待處理 ' + cur.pendDays + ' 天' + (FILE.lastSaved ? '；資料最後存檔 ' + FILE.lastSaved.toLocaleString('zh-TW') : '') + '。</p>';
+    if (cur.pendDays) h += '<p class="note">' + ico('alert') + ' 本月另有 <b>' + cur.pendDays + ' 天</b>（班表共 ' + hm(cur.pendSchedMin) + ' 小時）因缺卡等原因尚未計入上述金額，補登後金額會增加。</p>';
     h += '<p class="muted small">資料來源：班表與打卡紀錄；人力成本 = 薪資 + 津貼 + 加班費。產出時間：' + new Date().toLocaleString('zh-TW') + '</p>';
     return h + '</article>';
   }
@@ -1437,7 +1438,7 @@
     h += '<p class="row screen-only"><button class="btn" id="printBoss">列印月報 / 存成 PDF</button><span class="muted">一頁摘要，可直接交給主管（不含個人姓名與薪資）。</span></p>';
     h += bossReport(UI.bossMonth);
     var tm = monthsList(); if (tm.length > 6) tm = tm.slice(-6);
-    h += innerFold('insight', '💡 給主管的排班觀察（' + monthLabel(UI.bossMonth) + '）', scheduleInsights(UI.bossMonth), true);
+    h += innerFold('insight', '' + ico('bulb') + ' 給主管的排班觀察（' + monthLabel(UI.bossMonth) + '）', scheduleInsights(UI.bossMonth), true);
     h += innerFold('comp', '成本組成（薪資／津貼／加班費，依專案、月份）', compChart(tm, costProjList()), true);
     h += innerFold('trend', '近幾個月趨勢（各專案）', trendBars(tm, costProjList()), false);
     var vc = viewCost().replace(/^<section class="card">/, '').replace(/<\/section>$/, '');
@@ -1652,11 +1653,11 @@
   function viewHelpRaw() {
     return '<section class="card help"><h1>使用說明</h1>' +
       '<div class="quick"><h2>快速上手（每月 4 步）</h2><ol><li><b>匯入</b>：點「匯入資料」分頁，選班表和打卡兩個 Excel。</li><li><b>通知補登</b>：「待處理」→「複製尚未通知的補登名單」→ 貼到 LINE。</li><li><b>發薪資單</b>：「薪資明細」→ 選月份 →「列印這些人的薪資單」，或點某人 → 列印 / 存成 PDF。</li><li><b>給主管月報</b>：「主管摘要」→「列印月報 / 存成 PDF」。</li></ol></div>' +
-      '<h2>第11版</h2><ul><li>班表時段一律顯示成「18-24」「18:30-24」「22-6（跨日）」這種寫法；原始資料不變，Excel 也保留「班表原文」欄。</li><li>待處理的「缺卡・待補登」裡，每位同仁有一則補登通知，按「📋 複製通知」貼給本人即可。</li><li>成本報表新增「💡 給主管的排班觀察」：成本趨勢、夜間時段、加班、國定假日、出勤紀律、跨專案支援，以及各專案排班指標；主管月報也附上前幾則。</li></ul>' +
+      '<h2>第11版</h2><ul><li>班表時段一律顯示成「18-24」「18:30-24」「22-6（跨日）」這種寫法；原始資料不變，Excel 也保留「班表原文」欄。</li><li>待處理的「缺卡・待補登」裡，每位同仁有一則補登通知，按「複製通知」貼給本人即可。</li><li>成本報表新增「給主管的排班觀察」：成本趨勢、夜間時段、加班、國定假日、出勤紀律、跨專案支援，以及各專案排班指標；主管月報也附上前幾則。</li></ul>' +
       '<h2>第10版：側欄與重點數字</h2><ul><li>左側欄：① 資料（資料檔、匯入、已載入的檔案）② 國定假日 ③ 設定與紀錄（規則與假設、變更紀錄、使用說明、顯示完整姓名、清除資料）。手機上按左上角 ☰ 打開。</li><li>上方固定顯示四個重點數字：人力成本合計、計薪人數、待補登、異常提醒，旁邊有「下載完整 Excel 報表」。</li><li>薪資明細可以切換「全部人員」或「個人薪資明細」（選月份、選員工，直接在頁面上看）。</li><li>新增「每日明細總表」：所有人、所有天在一張表，可依月份、專案、狀態篩選。</li><li>成本報表新增「成本組成」圖：每個專案、每個月的薪資、津貼、加班費。</li></ul>' +
-      '<h2>第9版：全部展開／收起、自訂首頁</h2><ul><li>有收合區塊的頁面，上方有「＋ 全部展開」「－ 全部收起」。</li><li>首頁的「⚙ 自訂首頁」可以勾選要顯示的區塊（工作進度、重點數字、最低時薪檢查、各月份成本、待處理前 5 筆、最近變更），並用 ↑ ↓ 調整順序。</li></ul>' +
+      '<h2>第9版：全部展開／收起、自訂首頁</h2><ul><li>有收合區塊的頁面，上方有「＋ 全部展開」「－ 全部收起」。</li><li>首頁的「自訂首頁」可以勾選要顯示的區塊（工作進度、重點數字、最低時薪檢查、各月份成本、待處理前 5 筆、最近變更），並用 ↑ ↓ 調整順序。</li></ul>' +
       '<h2>第8版：畫面更精簡</h2><ul><li>規則設定、待處理、成本報表、匯入資料的各區塊都可以收合；標題列會顯示一行摘要，點開才看細節。</li><li>月份、專案、篩選都改成下拉選單。</li><li>「變更紀錄」「規則設定」「使用說明」「顯示完整姓名」收進右上角的「更多 ▾」。</li></ul>' +
-      '<h2>第7版新增</h2><ul><li>規則設定的時薪、晚班津貼都可以「＋新增時段」或刪除，適用不同公司的規則；預設仍是這家公司的規則。</li><li>休息分成「① 休多久」和「② 扣在哪裡」兩個表，級距可以增減。</li><li>班表備註可以新增三種規則：不影響計薪、指定休息時數、算支援某專案。</li><li>國定假日用月曆點選新增，也可以匯入 .ics 行事曆或政府辦公日曆表。</li><li>「🗑 清除目前資料」可以只清除畫面，或連同資料檔內容一起清空（需要密碼）。</li></ul>' +
+      '<h2>第7版新增</h2><ul><li>規則設定的時薪、晚班津貼都可以「＋新增時段」或刪除，適用不同公司的規則；預設仍是這家公司的規則。</li><li>休息分成「① 休多久」和「② 扣在哪裡」兩個表，級距可以增減。</li><li>班表備註可以新增三種規則：不影響計薪、指定休息時數、算支援某專案。</li><li>國定假日用月曆點選新增，也可以匯入 .ics 行事曆或政府辦公日曆表。</li><li>「清除目前資料」可以只清除畫面，或連同資料檔內容一起清空（需要密碼）。</li></ul>' +
       '<h2>第6版新增</h2><ul><li>分頁依每月工作順序排列：總覽 → 匯入資料 → 待處理 → 薪資明細 → 成本報表。</li><li>月份超過 6 個時，月份按鈕會改成下拉選單，並有「◀ ▶」可以切換上、下一個月。匯入檔案、待處理、變更紀錄都有搜尋列。</li><li>規則設定可以「＋新增規則」：支援其他專案的時薪、不影響計薪的班表備註。</li><li>密碼至少 8 個字元，並包含英文字母和數字；可以設定密碼提示；變更密碼前要先輸入舊密碼；閒置 15 分鐘會自動鎖定畫面。</li></ul>' +
       '<h2>薪資資料檔</h2><ul><li>第一次：匯入班表與打卡 → 首頁「建立新資料檔」→ 選存放位置 → 設定密碼。</li><li>之後：開啟系統 →「開啟資料檔」→ 輸入密碼 → 匯入新月份。Chrome／Edge 會自動存檔；畫面右上角會顯示存檔狀態。</li><li>密碼遺失就無法開啟，請交由公司指定的人保管。</li></ul>' +
       '<h2>變更紀錄與關帳</h2><ul><li>「變更紀錄」會列出每次匯入或修改的時間、內容，以及哪幾天的資料或金額變動。</li><li>薪資發放後，在「薪資明細」按「關帳」。之後再補登或修正，系統會列出每人的補發／扣回差額。</li></ul>' +

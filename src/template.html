@@ -500,13 +500,30 @@ table.days-s td,table.days-s th{padding:4px 6px}
   .hero-num{font-size:26pt}
   button{display:none!important}
 }
+/* ---- 視覺統一：線條圖示、按鈕層級、卡片 ---- */
+.ico{width:1.15em;height:1.15em;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+nav#nav button{display:inline-flex;align-items:center;gap:6px}
+nav#nav button .ico{opacity:.75}
+nav#nav button.on .ico{opacity:1}
+.side-btn .ico{width:1.3em;height:1.3em}
+.drop-ico .ico{width:2.2rem;height:2.2rem;stroke-width:1.6}
+/* 卡片：拿掉框線，用底色差與留白分隔 */
+.card{border:0;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.kpi-i,details.inner-fold{border-color:transparent;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.tile{border-top-color:transparent;border-right-color:transparent;border-bottom-color:transparent;border-left-width:4px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+/* 按鈕三層：主要＝實心藍；次要＝灰框；文字連結 */
+.btn{border-radius:8px}
+.btn.ghost{background:var(--surface);color:var(--text);border-color:var(--line);font-weight:600}
+.btn.ghost:hover{border-color:var(--accent);color:var(--accent);filter:none}
+.btn .ico{margin-right:2px}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol><symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18.5 14.8c2 .7 3.5 2.4 3.5 5.2"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M8 17v-5"/><path d="M13 17V8"/><path d="M18 17v-8"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 3v5h7V3"/><path d="M7 21v-7h10v7"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.5v.7"/><path d="M12 17h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 21h16"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol><symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.3 1 2.2h5.2c0-.9.4-1.7 1-2.2A6 6 0 0 0 12 3z"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol></svg>
 <header class="top">
   <div class="bar1">
-    <button type="button" id="sideBtn" class="side-btn" aria-label="打開側欄">☰</button>
-    <div class="brand">PT 兼職薪資核算 <span class="ver">第11版</span><small>🔒 資料只在本機瀏覽器計算，不上傳</small></div>
+    <button type="button" id="sideBtn" class="side-btn" aria-label="打開側欄"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    <div class="brand">PT 兼職薪資核算 <span class="ver">第11版</span><small><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> 資料只在本機瀏覽器計算，不上傳</small></div>
     <span id="fileChip" class="chip off"></span>
     <input type="file" id="hiddenFile" multiple accept=".xlsx,.xls,.xlsm,.csv" hidden>
   </div>
@@ -516,11 +533,11 @@ table.days-s td,table.days-s th{padding:4px 6px}
   <div class="maincol">
     <div id="kpi"></div>
     <nav id="nav" aria-label="功能">
-      <button data-tab="home">🏠 總覽</button>
-      <button data-tab="pending">⚠️ 待處理<span class="badge" id="navPend" hidden></span></button>
-      <button data-tab="pay">👤 薪資明細</button>
-      <button data-tab="boss">📊 成本報表</button>
-      <button data-tab="daily">📋 每日明細總表</button>
+      <button data-tab="home"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>總覽</button>
+      <button data-tab="pending"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>待處理<span class="badge" id="navPend" hidden></span></button>
+      <button data-tab="pay"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>薪資明細</button>
+      <button data-tab="boss"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg>成本報表</button>
+      <button data-tab="daily"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg>每日明細總表</button>
     </nav>
     <div id="rulesBar" class="rules-bar" hidden></div>
     <main id="view"></main>
