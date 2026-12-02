@@ -516,6 +516,19 @@ nav#nav button.on .ico{opacity:1}
 .btn.ghost{background:var(--surface);color:var(--text);border-color:var(--line);font-weight:600}
 .btn.ghost:hover{border-color:var(--accent);color:var(--accent);filter:none}
 .btn .ico{margin-right:2px}
+/* ---- 全系統月份＋資料檔選單 ---- */
+.kpi-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 10px}
+.kpi-head .kpi-title{margin:0}
+.gmonth{display:inline-flex;align-items:center;gap:8px;font-weight:700}
+.gmonth>span{color:var(--text-2);font-weight:400}
+.filechip{position:relative}
+.filemenu>summary{list-style:none;cursor:pointer;max-width:none}
+.filemenu>summary::-webkit-details-marker{display:none}
+.fm-panel{position:absolute;right:0;top:calc(100% + 8px);width:min(380px,92vw);background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:14px 16px;z-index:40}
+.fm-panel .att{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin:0 0 10px;font-size:.88rem}
+.fm-panel .att span{display:block;color:var(--text-2);font-size:.8rem}
+.fm-panel .row,.fm-btns{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
+@media screen and (max-width:640px){.filechip{order:3;flex-basis:100%}.fm-panel{left:0;right:auto}}
 </style>
 </head>
 <body>
