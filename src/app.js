@@ -561,9 +561,10 @@
     ];
     var h = '<ol class="progress">' + steps.map(function (s, i) {
       var cur = !s[2] && steps.slice(0, i).every(function (x) { return x[2]; });
-      return '<li class="' + (s[2] ? 'done' : cur ? 'cur' : '') + '"><span class="pg-dot">' + (s[2] ? '✓' : i + 1) + '</span><div><b>' + s[1] + '</b><small>' + s[3] + '</small></div>' + ('<button class="btn ' + (cur ? '' : 'ghost') + ' sm" data-step="' + s[4] + '" data-m="' + m + '">' + (cur ? '去處理' : '查看') + '</button>') + '</li>';
+      return '<li class="' + (s[2] ? 'done' : cur ? 'cur' : '') + '"><span class="pg-dot">' + (s[2] ? '✓' : i + 1) + '</span><div><b>' + s[1] + '</b><small>' + s[3] + '</small></div>' + (cur ? '<button class="btn sm" data-step="' + s[4] + '" data-m="' + m + '">去處理</button>' : '') + '</li>';
     }).join('') + '</ol>';
-    return panel('<h2>本月工作進度</h2>' + h, 'progcard');
+    var nd = steps.filter(function (s) { return s[2]; }).length;
+    return box('本月工作進度', monthLabel(m) + '・完成 ' + nd + '／' + steps.length, h, '', 'progcard');
   }
   function dataFileCard() {
     var h;
@@ -845,17 +846,17 @@
     var n = DB.imports.length;
     var h = pageHead('匯入資料', n ? '已匯入 ' + n + ' 個檔案' : '尚未匯入', '<button class="btn" id="pickFiles">' + ico('upload') + ' 選擇檔案</button>' +
       tip('把班表、打卡紀錄（或補登後的新檔案）拖進來，可以一次選多個檔案，不分先後，原始檔不需修改。補登或修正後，直接再匯入一次：同檔名會整份取代；不同檔名時，同一人同一天以<b>後匯入</b>的資料為準。系統不提供在畫面上改時間，以確保以原始資料為準。'));
-    h += panel(dropZone(!n));
+    h += dropZone(!n);
     if (R && R.days.length) {
       // 各月份資料是否齊全：一眼看出缺班表或缺打卡
       var rows = monthsList().map(function (m) {
         var ds = R.days.filter(function (d) { return d.date.slice(0, 7) === m; });
         var sch = ds.filter(function (d) { return d.raw; }).length, pun = ds.filter(function (d) { return d.hasPunchRow; }).length;
         var ok = ds.filter(function (d) { return d.status === 'ok'; }).length, hold = ds.filter(function (d) { return PT.STATUS[d.status].kind === 'hold'; }).length;
-        var st = !sch ? '<span class="tag warn">缺班表</span>' : !pun ? '<span class="tag warn">缺打卡</span>' : hold ? '<span class="tag warn">' + hold + ' 筆待處理</span>' : '<span class="tag good">齊全</span>';
+        var st = !sch ? '<span class="tag warn">缺班表</span>' : !pun ? '<span class="tag warn">缺打卡</span>' : '<span class="tag good">齊全</span>';
         return '<tr>' + td('月份', monthLabel(m), 'nowrap') + td('排班（人・天）', sch, 'num') + td('有打卡（人・天）', pun, 'num') + td('已計薪', ok, 'num') + td('待處理', hold ? '<button class="link" data-goto="pending" data-month="' + m + '">' + hold + '</button>' : '0', 'num') + td('狀態', st) + '</tr>';
       }).join('');
-      h += panel('<h2>各月份資料</h2><div class="tbl-wrap"><table class="rtable"><thead><tr><th>月份</th><th class="num">排班（人・天）</th><th class="num">有打卡（人・天）</th><th class="num">已計薪</th><th class="num">待處理</th><th>狀態</th></tr></thead><tbody>' + rows + '</tbody></table></div>');
+      h += box('各月份資料', '班表、打卡是否齊全', '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>月份</th><th class="num">排班（人・天）</th><th class="num">有打卡（人・天）</th><th class="num">已計薪</th><th class="num">待處理</th><th>狀態</th></tr></thead><tbody>' + rows + '</tbody></table></div>');
     }
     if (n) {
       var ms = {}; DB.imports.forEach(function (x) { (x.months || []).forEach(function (m) { ms[m] = 1; }); });
@@ -919,8 +920,8 @@
       (showNotice ? (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : '<button class="link small" data-goto="rules" data-rsec="發薪日與補登通知">設定發薪日</button>') : '') +
       tip('補登後請重新匯入更新後的檔案。點資料列可核對薪資明細。通知內含完整姓名，請確認收件人。實際傳送後，再回清單標記已通知。');
     var h = pageHead('待處理　' + (UI.month === '全部' ? '全部月份' : monthLabel(UI.month)), sum, tools);
-    if (!gs.length) return '<section class="pending-page">' + h + panel('<p class="good-box" style="margin:0">✓ 這個範圍沒有需要處理的資料。</p>') + '</section>';
-    h += '<div class="subtabs pending-tabs">' + gs.map(function (x) { return '<button data-ptab="' + x.g.st[0] + '" class="' + (x === cur ? 'on' : '') + '">' + x.g.title + ' <span class="count">' + x.items.length + '</span></button>'; }).join('') + '</div>';
+    if (!gs.length) return '<section class="pending-page">' + h + box('待處理', '0 筆', '<p class="good-box" style="margin:0">✓ 這個範圍沒有需要處理的資料。</p>') + '</section>';
+    if (gs.length > 1) h += '<div class="subtabs pending-tabs">' + gs.map(function (x) { return '<button data-ptab="' + x.g.st[0] + '" class="' + (x === cur ? 'on' : '') + '">' + x.g.title + ' <span class="count">' + x.items.length + '</span></button>'; }).join('') + '</div>';
     var g = cur.g, items = cur.items, isMiss = g.st[0] === 'missing';
     if (isMiss && UI.pendStatus) items = items.filter(function (d) {
       return Boolean(UI.notified[d.eid + '|' + d.date]) === (UI.pendStatus === 'sent');
@@ -928,9 +929,11 @@
     var acts = items.map(function (d) { return d.action; }).filter(function (a, i, arr) { return arr.indexOf(a) === i; });
     var oneAct = acts.length === 1 && !items.some(function (d) { return d.unknownNotes && d.unknownNotes.length === 1; });
     var desc = oneAct ? (isMiss ? '' : g.desc + ' ') + '<b>怎麼處理：</b>' + esc(acts[0]) : g.desc;
-    var body = '<p class="muted small" style="margin-top:0">' + desc + '　顯示 ' + items.length + ' 筆' + (isMiss ? ' · 待通知 ' + items.filter(function (d) { return !UI.notified[d.eid + '|' + d.date]; }).length + ' 筆' : '') + '</p>';
+    var nSent = items.filter(function (d) { return UI.notified[d.eid + '|' + d.date]; }).length;
+    var bt = g.title, bs = items.length + ' 筆' + (isMiss ? '・已通知 ' + nSent + '／' + items.length : '');
+    var body = '<p class="muted small box-desc">' + desc + '</p>';
     if (g.st[0] === 'badcell') body += '<p class="row"><button class="btn ghost sm" id="copyPM">' + ico('copy') + ' 複製「班表問題」給專案主管</button>' + tip('依專案整理，方便專案主管確認或修正班表。') + '</p>';
-    if (!items.length) return '<section class="pending-page">' + h + panel(body + '<p class="muted">這個範圍沒有符合的資料。</p>', 'flush-top') + '</section>';
+    if (!items.length) return '<section class="pending-page">' + h + box(bt, bs, body + '<p class="muted">這個範圍沒有符合的資料。</p>') + '</section>';
     body += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr><th>日期</th><th>員工</th><th>專案</th><th>班表</th><th>打卡紀錄</th><th>原因</th>' + (oneAct ? '' : '<th>怎麼處理</th>') + (isMiss ? '<th>通知狀態</th><th>操作</th>' : '') + '</tr></thead><tbody>' +
       items.map(function (d) {
         var k = d.eid + '|' + d.date;
@@ -944,7 +947,7 @@
           (isMiss ? td('通知狀態', done ? '已通知' : '待通知', done ? 'pending-sent' : 'pending-unread') +
             td('操作', '<div class="pending-actions"><button class="link" data-pnotice="' + esc(k) + '">查看通知</button><button class="link" data-notify="' + esc(k) + '">' + (done ? '取消標記' : '標記已通知') + '</button></div>') : '') + '</tr>';
       }).join('') + '</tbody></table></div>';
-    return '<section class="pending-page">' + h + panel(body, 'flush-top') + '</section>';
+    return '<section class="pending-page">' + h + box(bt, bs, body) + '</section>';
   }
   function pmText() {
     var by = {};
@@ -1475,8 +1478,9 @@
     Object.keys(R.cost).forEach(function (x) { if (all || R.cost[x].month === UI.month) total += R.cost[x].total; });
     var ppl = {}; R.people.forEach(function (p) { if (p.t.paidDays && (all || p.month === UI.month)) ppl[p.eid] = 1; });
     var pd = pending().filter(inMonth), miss = pd.filter(function (d) { return d.status === 'missing'; }).length, abn = pd.filter(function (d) { return ['early', 'badcell', 'rule', 'badpunch', 'dup'].indexOf(d.status) >= 0; }).length;
-    var st = function (label, val, go, warn) { return '<button class="stat' + (warn ? ' warn' : '') + '" data-goto="' + go + '"><span>' + label + '</span><b>' + val + '</b></button>'; };
-    return '<div class="stats">' + st('人力成本', money(total) + ' 元', 'boss') + st('計薪人數', Object.keys(ppl).length + ' 人', 'pay') + st('待補登', miss + ' 筆', 'pending', miss) + st('其他異常', abn + ' 筆', 'pending', abn) + '</div>';
+    var st = function (label, val, go, warn, sub) { return '<button class="stat' + (warn ? ' warn' : '') + '" data-goto="' + go + '"><span>' + label + '</span><b>' + val + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</button>'; };
+    var holdN = pd.filter(function (d) { return PT.STATUS[d.status].kind === 'hold'; }).length;
+    return '<div class="stats">' + st('人力成本', money(total) + ' 元', 'boss', 0, holdN ? '不含待處理 ' + holdN + ' 天' : '薪資＋津貼＋加班費') + st('計薪人數', Object.keys(ppl).length + ' 人', 'pay') + st('待補登', miss + ' 筆', 'pending', miss) + st('其他異常', abn + ' 筆', 'pending', abn) + '</div>';
   }
 
   /* 個人薪資明細：選月份、選員工，直接在頁面上看 */
@@ -2253,7 +2257,7 @@
     var applyTheme = function () {
       var eff = themePref === 'system' ? (mq && mq.matches ? 'dark' : 'light') : themePref;
       document.documentElement.setAttribute('data-theme', eff);
-      var tb = $('#themeBtn'); if (tb) { tb.innerHTML = ico(THEMES[themePref][0]) + ' ' + THEMES[themePref][1]; tb.title = '外觀：' + THEMES[themePref][1] + '（點一下切換）'; }
+      var tb = $('#themeBtn'); if (tb) { tb.innerHTML = ico(THEMES[themePref][0]) + ' 外觀：' + THEMES[themePref][1]; tb.title = '外觀：' + THEMES[themePref][1] + '（點一下切換）'; }
     };
     applyTheme();
     if (mq && mq.addEventListener) mq.addEventListener('change', function () { if (themePref === 'system') applyTheme(); });
