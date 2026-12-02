@@ -392,7 +392,7 @@
     if (!renderChip.bound) { renderChip.bound = true;
       // 說明提示：手機沒有滑鼠，點一下開／關；點別處關閉
       document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('.qtip'); $$('.qtip.on').forEach(function (x) { if (x !== b) x.classList.toggle('on', false); }); if (b) { e.preventDefault(); e.stopPropagation(); b.classList.toggle('on'); } }, true);
-      document.addEventListener('click', function (e) { var d = $('#fileChip details'); if (d && d.open && !d.contains(e.target)) d.open = false; }); }
+      document.addEventListener('click', function (e) { document.querySelectorAll('.filemenu[open]').forEach(function (d) { if (!d.contains(e.target)) d.open = false; }); }); }
   }
 
   /* 密碼視窗 */
@@ -703,8 +703,7 @@
     var mbt = $('#moreBtn'); if (mbt) mbt.classList.toggle('on', ['log', 'rules', 'help'].indexOf(UI.tab) >= 0);
     if (UI.tab === 'cost') UI.tab = 'boss';
     var f = { home: viewHome, import: viewImport, pending: viewPending, pay: viewPay, boss: viewBoss, daily: viewDaily, log: viewLog, rules: viewRules, help: viewHelp }[UI.tab] || viewHome;
-    var html = f(), nFold = (html.match(/data-fold="/g) || []).length;
-    v.innerHTML = (nFold >= 2 ? '<div class="foldbar"><button class="btn ghost sm" data-foldall="1">＋ 全部展開</button><button class="btn ghost sm" data-foldall="0">－ 全部收起</button></div>' : '') + html;
+    v.innerHTML = f();
     bindView();
   }
 
@@ -775,10 +774,7 @@
         return card('最近變更（前 3 筆）', LOG.length ? '<ul class="exlist">' + LOG.slice(0, 3).map(function (e) { return '<li><span class="muted small">' + new Date(e.t).toLocaleString('zh-TW') + '</span> <b>' + esc(e.label) + '</b> ' + esc(e.extra || '') + '</li>'; }).join('') + '</ul><p><button class="btn ghost sm" data-goto="log">看全部變更紀錄 →</button></p>' : '<p class="muted">目前沒有紀錄。</p>');
       }
     };
-    var lay = homeLayout();
-    h = reminderCard() + '<div class="home-tools"><button class="btn ghost sm" id="homeCfg">' + ico('settings') + ' 自訂首頁</button></div>';
-    lay.forEach(function (b) { if (b.show && blocks[b.id]) h += blocks[b.id](); });
-    if (!lay.some(function (b) { return b.show; })) h += card('', '<p class="muted">首頁的區塊都被隱藏了。按上方「自訂首頁」可以重新選擇。</p>');
+    h = reminderCard() + blocks.progress();
     return h;
   }
   var HOME_BLOCKS = [
@@ -1296,21 +1292,16 @@
   }
 
   /* ---------- 第10版：側欄、重點數字、個人明細、每日明細總表、成本組成圖 ---------- */
+  // 原本的左側欄改成右上角「設定」選單（規則、國定假日、變更紀錄、說明、顯示姓名）
   function renderSide() {
-    var a = $('#side'); if (!a) return;
-    // 資料檔的狀態與開啟／建立／清除，只放在右上角的資料檔選單
-    var h = '<div class="side-sec"><h3>① 資料</h3>' +
-      '<div class="side-btns"><button class="btn ghost sm" data-act="import">＋ 匯入班表／打卡</button></div>' +
-      '<button class="link small" data-act="files">' + (DB.imports.length ? '已匯入 ' + DB.imports.length + ' 個檔案・管理與範本 →' : '下載空白範本 →') + '</button></div>';
-    var hs = S.holidays.filter(function (x) { return x.date; }).sort(function (x, y) { return x.date < y.date ? -1 : 1; });
-    h += '<div class="side-sec"><h3>② 國定假日</h3>' + (hs.length ? '<ul class="side-hol">' + hs.slice(-8).map(function (x) { return '<li><b>' + x.date + '</b> <span class="muted">' + esc(x.name) + '</span></li>'; }).join('') + '</ul>' + (hs.length > 8 ? '<p class="muted small">另有 ' + (hs.length - 8) + ' 天</p>' : '') : '<p class="muted small">尚未設定</p>') + '<button class="link small" data-act="hol">在月曆新增或修改 →</button></div>';
-    h += '<div class="side-sec"><h3>③ 設定與紀錄</h3>' +
-      [['rules', '' + ico('settings') + ' 規則與假設'], ['log', '' + ico('history') + ' 變更紀錄'], ['help', '' + ico('help') + ' 使用說明']].map(function (x) { return '<button class="side-link' + (UI.tab === x[0] ? ' on' : '') + '" data-act="' + x[0] + '">' + x[1] + '</button>'; }).join('') +
-      '<label class="chk side-chk"><input type="checkbox" id="nameToggle"' + (UI.showNames ? ' checked' : '') + '> 顯示完整姓名</label></div>' +
-      '';
-    a.innerHTML = h;
-    var acts = { open: openDataFile, new: createDataFile, down: downloadDataFile, lock: lockApp, clear: clearData, import: function () { $('#hiddenFile').click(); }, files: function () { go('import'); }, hol: function () { UI.open = UI.open || {}; UI.open['國定假日'] = true; go('rules'); }, rules: function () { go('rules'); }, log: function () { go('log'); }, help: function () { go('help'); }, export: exportConfirm };
-    $$('#side [data-act]').forEach(function (b) { b.onclick = function () { document.body.classList.remove('side-open'); acts[b.dataset.act](); }; });
+    var a = $('#setMenu'); if (!a) return;
+    var old = a.querySelector('details'), wasOpen = old && old.open;
+    var items = [['rules', 'settings', '規則設定'], ['hol', 'home', '國定假日'], ['log', 'history', '變更紀錄'], ['help', 'help', '使用說明']];
+    a.innerHTML = '<details class="filemenu"' + (wasOpen ? ' open' : '') + '><summary class="chip off">' + ico('settings') + ' 設定 ▾</summary><div class="fm-panel menu-list">' +
+      items.map(function (x) { return '<button class="side-link' + (UI.tab === x[0] ? ' on' : '') + '" data-act="' + x[0] + '">' + ico(x[1]) + ' ' + x[2] + '</button>'; }).join('') +
+      '<label class="chk side-chk"><input type="checkbox" id="nameToggle"' + (UI.showNames ? ' checked' : '') + '> 顯示完整姓名</label></div></details>';
+    var acts = { hol: function () { UI.open = UI.open || {}; UI.open['國定假日'] = true; go('rules'); }, rules: function () { go('rules'); }, log: function () { go('log'); }, help: function () { go('help'); } };
+    a.querySelectorAll('[data-act]').forEach(function (b) { b.onclick = function () { a.querySelector('details').open = false; acts[b.dataset.act](); }; });
     var nt = $('#nameToggle'); if (nt) nt.onchange = function () { UI.showNames = nt.checked; render(); };
   }
   function renderKpi() {
@@ -1321,7 +1312,7 @@
     var ppl = {}; R.people.forEach(function (p) { if (p.t.paidDays && (all || p.month === UI.month)) ppl[p.eid] = 1; });
     var pd = pending().filter(inMonth), miss = pd.filter(function (d) { return d.status === 'missing'; }).length, abn = pd.filter(function (d) { return ['early', 'badcell', 'rule', 'badpunch', 'dup'].indexOf(d.status) >= 0; }).length;
     var ms = monthsList(), range = ms.length ? (+ms[0].slice(5)) + (ms.length > 1 ? '–' + (+ms[ms.length - 1].slice(5)) : '') + ' 月' : '';
-    k.innerHTML = '<div class="kpi"><div class="kpi-head"><h1 class="kpi-title">兼職薪資核算與人力成本</h1><div class="gmonth"><span>月份</span>' + monthButtons(UI.month, true) + '</div></div><div class="kpi-row' + (abn ? '' : ' n3') + '">' +
+    k.innerHTML = '<div class="kpi"><div class="kpi-head"><div class="gmonth"><span>月份</span>' + monthButtons(UI.month, true) + '</div></div><div class="kpi-row' + (abn ? '' : ' n3') + '">' +
       '<button class="kpi-i" data-kgo="boss"><span>人力成本' + (all ? '（' + range + '合計）' : '') + '</span><b>' + money(total) + ' 元</b></button>' +
       '<button class="kpi-i" data-kgo="pay"><span>計薪人數</span><b>' + Object.keys(ppl).length + ' 人</b></button>' +
       '<button class="kpi-i' + (miss ? ' warn' : '') + '" data-kgo="pending" title="缺卡，補登前不計薪"><span>待補登</span><b>' + miss + ' 筆</b></button>' +
@@ -1784,19 +1775,13 @@
   function viewHelpRaw() {
     return '<section class="card help"><h1>使用說明</h1>' +
       '<div class="quick"><h2>快速上手（每月 4 步）</h2><ol><li><b>匯入</b>：點「匯入資料」分頁，選班表和打卡兩個 Excel。</li><li><b>通知補登</b>：「待處理」→「複製尚未通知的補登名單」→ 貼到 LINE。</li><li><b>發薪資單</b>：「薪資明細」→ 選月份 →「列印這些人的薪資單」，或點某人 → 列印 / 存成 PDF。</li><li><b>給主管月報</b>：「主管摘要」→「列印月報 / 存成 PDF」。</li></ol></div>' +
-      '<h2>第11版</h2><ul><li>班表時段一律顯示成「18-24」「18:30-24」「22-6（跨日）」這種寫法；原始資料不變，Excel 也保留「班表原文」欄。</li><li>待處理的「缺卡・待補登」裡，每位同仁有一則補登通知，按「複製通知」貼給本人即可。</li><li>成本報表新增「給主管的排班觀察」：成本趨勢、夜間時段、加班、國定假日、出勤紀律、跨專案支援，以及各專案排班指標；主管月報也附上前幾則。</li></ul>' +
-      '<h2>第10版：側欄與重點數字</h2><ul><li>左側欄：① 資料（資料檔、匯入、已載入的檔案）② 國定假日 ③ 設定與紀錄（規則與假設、變更紀錄、使用說明、顯示完整姓名、清除資料）。手機上按左上角 ☰ 打開。</li><li>上方固定顯示四個重點數字：人力成本合計、計薪人數、待補登、異常提醒，旁邊有「下載完整 Excel 報表」。</li><li>薪資明細可以切換「全部人員」或「個人薪資明細」（選月份、選員工，直接在頁面上看）。</li><li>新增「每日明細總表」：所有人、所有天在一張表，可依月份、專案、狀態篩選。</li><li>成本報表新增「成本組成」圖：每個專案、每個月的薪資、津貼、加班費。</li></ul>' +
-      '<h2>第9版：全部展開／收起、自訂首頁</h2><ul><li>有收合區塊的頁面，上方有「＋ 全部展開」「－ 全部收起」。</li><li>首頁的「自訂首頁」可以勾選要顯示的區塊（工作進度、重點數字、最低時薪檢查、各月份成本、待處理前 5 筆、最近變更），並用 ↑ ↓ 調整順序。</li></ul>' +
-      '<h2>第8版：畫面更精簡</h2><ul><li>規則設定、待處理、成本報表、匯入資料的各區塊都可以收合；標題列會顯示一行摘要，點開才看細節。</li><li>月份、專案、篩選都改成下拉選單。</li><li>「變更紀錄」「規則設定」「使用說明」「顯示完整姓名」收進右上角的「更多 ▾」。</li></ul>' +
-      '<h2>第7版新增</h2><ul><li>規則設定的時薪、晚班津貼都可以「＋新增時段」或刪除，適用不同公司的規則；預設仍是這家公司的規則。</li><li>休息分成「① 休多久」和「② 扣在哪裡」兩個表，級距可以增減。</li><li>班表備註可以新增三種規則：不影響計薪、指定休息時數、算支援某專案。</li><li>國定假日用月曆點選新增，也可以匯入 .ics 行事曆或政府辦公日曆表。</li><li>「清除目前資料」可以只清除畫面，或連同資料檔內容一起清空（需要密碼）。</li></ul>' +
-      '<h2>第6版新增</h2><ul><li>分頁依每月工作順序排列：總覽 → 匯入資料 → 待處理 → 薪資明細 → 成本報表。</li><li>月份超過 6 個時，月份按鈕會改成下拉選單，並有「◀ ▶」可以切換上、下一個月。匯入檔案、待處理、變更紀錄都有搜尋列。</li><li>規則設定可以「＋新增規則」：支援其他專案的時薪、不影響計薪的班表備註。</li><li>密碼至少 8 個字元，並包含英文字母和數字；可以設定密碼提示；變更密碼前要先輸入舊密碼；閒置 15 分鐘會自動鎖定畫面。</li></ul>' +
-      '<h2>薪資資料檔</h2><ul><li>第一次：匯入班表與打卡 → 首頁「建立新資料檔」→ 選存放位置 → 設定密碼。</li><li>之後：開啟系統 →「開啟資料檔」→ 輸入密碼 → 匯入新月份。Chrome／Edge 會自動存檔；畫面右上角會顯示存檔狀態。</li><li>密碼遺失就無法開啟，請交由公司指定的人保管。</li></ul>' +
+      '<h2>薪資資料檔</h2><ul><li>第一次：匯入班表與打卡 → 右上角資料檔選單的「建立新資料檔」→ 選存放位置 → 設定密碼。</li><li>之後：開啟系統 →「開啟資料檔」→ 輸入密碼 → 匯入新月份。Chrome／Edge 會自動存檔；畫面右上角會顯示存檔狀態。</li><li>密碼遺失就無法開啟，請交由公司指定的人保管。</li></ul>' +
       '<h2>變更紀錄與關帳</h2><ul><li>「變更紀錄」會列出每次匯入或修改的時間、內容，以及哪幾天的資料或金額變動。</li><li>薪資發放後，在「薪資明細」按「關帳」。之後再補登或修正，系統會列出每人的補發／扣回差額。</li></ul>' +
       '<h2>匯入資料</h2><p>可接受 .xlsx、.xls、.csv。班表照原本格式即可（「1800 換行 2400」不用改），工作表名稱或檔名要有「A專案」這類字樣。同仁補登後，再匯入一次更新後的打卡檔即可自動重算。</p>' +
       '<h2>看懂數字</h2><ul><li>時數以「小時:分鐘」表示，例如 8:30 是 8 小時 30 分。</li><li>「待處理」的天數暫不計薪，也不算入人力成本。</li><li>點欄位名稱可排序；「只看」可篩選有待處理、有加班、有遲到的人。</li></ul>' +
       '<h2>兼職薪資單</h2><p>每人一頁：上方是本月合計與計薪規則，中間是每日明細（用白話寫這天怎麼算），列印時會自動附上「每日詳細計算」附頁。在薪資單畫面可以用「上一位／下一位」快速切換、逐一存成 PDF 傳給同仁。</p>' +
       '<h2>主管摘要</h2><p>本月總額、和上月比較、各專案排名，以及「為什麼變多或變少」（工時、國定假日加給、津貼、加班費各影響多少）。月報不含個人姓名與薪資。</p>' +
-      '<h2>手動輸入資料</h2><p>首頁下方可下載空白範本。班表每格填「1800」換行「2400」（Alt+Enter 換行），或「18:00-24:00」；休假填「休」；例外在下一行寫「支援E專案」或「用餐0.5小時」。</p>' +
+      '<h2>手動輸入資料</h2><p>「匯入資料」分頁可下載空白範本。班表每格填「1800」換行「2400」（Alt+Enter 換行），或「18:00-24:00」；休假填「休」；例外在下一行寫「支援E專案」或「用餐0.5小時」。</p>' +
       '<h2>個資與安全</h2><ul><li>這個網頁不會連線到網路，所有計算都在您的電腦上完成。</li><li>關閉或重新整理頁面後，匯入的資料就會清除；只會記住「規則設定」（不含個資）。</li><li>清單預設只顯示部分姓名（如 陳○安），需要時勾選右上角「顯示完整姓名」。</li></ul>' +
       '<h2>常見問題</h2><dl><dt>為什麼某人某天沒算錢？</dt><dd>請看待處理清單或個人薪資單，那天會寫原因（例如缺下班卡）。</dd><dt>遲到幾秒會扣嗎？</dt><dd>不會，秒數不算，滿 1 分鐘才扣。</dd><dt>畫面上方出現黃色提醒？</dt><dd>代表有人改過規則設定，請確認是否正確，或按「恢復預設值」。</dd></dl></section>';
   }
@@ -1843,8 +1828,6 @@
     var b4 = $('#dfDown'); if (b4) b4.onclick = downloadDataFile;
     var b4b = $('#dfDown2'); if (b4b) b4b.onclick = downloadDataFile;
     $$('[data-fold]').forEach(function (d) { d.addEventListener('toggle', function () { UI.open = UI.open || {}; UI.open[d.dataset.fold] = d.open; }); });
-    $$('[data-foldall]').forEach(function (b) { b.onclick = function () { var o = b.dataset.foldall === '1'; UI.open = UI.open || {}; $$('#view [data-fold]').forEach(function (d) { d.open = o; UI.open[d.dataset.fold] = o; }); }; });
-    var hcb = $('#homeCfg'); if (hcb) hcb.onclick = homeCfgDialog;
     $$('[data-payview]').forEach(function (b) { b.onclick = function () {
       // 在名單搜尋或篩選後切到個人頁：直接帶到名單上的第一位
       if (b.dataset.payview === 'person' && UI.payView !== 'person' && (UI.q.trim() || UI.proj !== '全部' || UI.filter !== 'all')) { var fp = filteredPeople()[0]; if (fp) UI.personEid = fp.eid; }
@@ -1989,8 +1972,7 @@
   document.addEventListener('DOMContentLoaded', function () {
     $$('#nav button[data-tab]').forEach(function (b) { b.onclick = function () { if (!b.disabled) go(b.dataset.tab); }; });
     $('#hiddenFile').onchange = function () { addFiles(this.files); this.value = ''; };
-    $('#sideBtn').onclick = function () { document.body.classList.toggle('side-open'); };
-    $('#sideMask').onclick = function () { document.body.classList.remove('side-open'); };
+    $('#importBtn').onclick = function () { $('#hiddenFile').click(); };
     $('#rulesBar').onclick = function (e) { if (e.target.dataset.goto) go(e.target.dataset.goto); };
     $('#modal').onclick = function (e) { if (e.target.id === 'modal') closeModal(); };
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
