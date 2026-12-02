@@ -49,13 +49,17 @@
 ```bash
 git switch main && git pull
 ```
-確認拿到最新版，再開始。
+確認拿到最新版，再開始。如果是接著改自己還沒合併的分支，先把最新的 main 併進來：
+```bash
+git switch <分支> && git fetch && git merge origin/main
+```
+開始改之前，看一下 `gh pr list` 有沒有別人正在改同一個頁面或同一段程式；有的話提醒組員先跟對方確認。
 
 ### C. 組員想改東西時
 
 1. **先確認需求**：用一兩句話複述組員要改什麼，有不清楚的先問。
 2. **開新分支**（從最新的 main）：`git switch -c <簡短描述>`，例如 `fix-payslip-font`。一個修改一個分支。
-3. **修改**：只改 `src/`、`tests/`、`e2e/`、`docs/`、`README.md`。
+3. **修改**：只改 `src/`、`tests/`、`e2e/`、`docs/`、`README.md`。一個 PR 只做一件事；畫面樣式優先寫在 `src/template.html` 的 CSS。
    - 動到計算規則（`src/engine.js`）時，**先**在 `tests/engine.test.js` 寫一題手算案例（人工算出答案，算式寫在註解），再改程式。
    - 7–9 月總額（3,272,203 元）如果因此改變，要把 `e2e/full-data.spec.js` 的數字一起改，並在 PR 寫清楚為什麼變。
 4. **跑測試**：`npm test && npm run e2e`，必須全部通過。
@@ -90,6 +94,14 @@ git switch main && git pull
 - ❌ 合併 PR：由組員自己在 GitHub 網頁按 Merge
 - ❌ 把真實員工的薪資資料放進 repo（`testdata/` 只能放假資料，這個 repo 是公開的）
 
+### G. 解決衝突
+
+1. `git switch <分支> && git fetch && git merge origin/main`。
+2. 對每個衝突的地方，用白話向組員說明：**自己這邊改了什麼、對方（main）改了什麼**，並建議怎麼合（通常是兩邊都留）。
+3. **由組員決定**留哪一邊或怎麼合併，再修改；不確定時建議先問改那段的人。
+4. 解完跑 `npm test && npm run e2e`，通過後經組員同意再 commit、push，PR 會自動更新。
+5. 不可以用 `git push --force` 或直接丟掉對方的修改來「解決」衝突。
+
 ---
 
 ## 資料夾
@@ -120,6 +132,26 @@ git switch main && git pull
 - **核准後又推新修改**，核准會失效，要再審一次。
 - PR 合併後分支會自動刪除；誤刪可在 PR 頁面按 Restore branch。
 - **要問承辦的規則問題**：開 Issue，選「待確認規則」範本，一題一張，問到答案填進去再關掉。
+
+## 避免衝突
+
+**為什麼可能衝突**：功能和畫面都寫在同一個 `src/app.js`（每個功能都用程式組出畫面的 HTML），所以改功能和改介面常會動到同一個檔案。
+
+- 兩個人改同一個檔案的**不同地方** → Git 自動合在一起，沒事。
+- 兩個人改**同幾行或很靠近的幾行** → 衝突，要有人決定留哪一邊。
+
+**怎麼避免**
+
+1. **PR 小、合得快**：一次只改一個頁面或一件事，改完就開 PR、盡快合併，不要在分支上放好幾天。
+2. **開工前先拿最新版**（見下方 Claude Code 規則 B）。
+3. **改同一頁前先跟對方說**：例如「我今天要改待處理頁的版面」，對方先避開那一頁。
+4. **樣式盡量寫在 CSS**：顏色、間距、字體、圓角等，優先改 `src/template.html` 的 `<style>`，不要在 `app.js` 寫行內樣式。
+
+**常見狀況**
+
+- PR 顯示「This branch is out-of-date with the base branch」：不是衝突，只是對方先合併了。在 PR 頁面下方按 **Update branch**，等驗算重跑完即可。
+  - 更新後之前的核准會失效，要請對方再核准一次。
+- PR 顯示「This branch has conflicts」：真的衝突了。跟 Claude Code 說「幫我解決 PR 的衝突」，照規則 G 處理。
 
 ## 發布新版本給承辦
 
