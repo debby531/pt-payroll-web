@@ -876,40 +876,45 @@
       { st: ['badcell', 'rule', 'badpunch', 'dup'], title: '資料需確認', desc: '班表或打卡內容系統無法判斷，這天先不計薪。' },
       { st: ['nosched'], title: '參考：有打卡但沒排班', desc: '不影響薪資，只提醒您看一下。' }
     ];
-    var h = '<section class="card"><div class="head-row"><h1>待處理清單　' + (UI.month === '全部' ? '全部月份' : monthLabel(UI.month)) + ' ' + tip('以下資料系統<b>沒有修改、也沒有補值</b>，只做標記。處理完成後，重新匯入更新後的檔案，系統會自動重算。點任一列可看那位同仁的薪資單。') + '</h1></div>' + (function () { var o = holdCount('all') - holdCount(); return o > 0 ? '<p class="note">其他月份還有 <b>' + o + '</b> 筆待處理。<button class="link" data-month="全部">看全部月份</button></p>' : ''; })() +
-      '<div class="row filters"><input type="search" id="pq" data-search="pendQ" placeholder="搜尋員編、姓名或專案（例如 A專案）" value="' + esc(UI.pendQ || '') + '" aria-label="搜尋"></div>';
-    if (!list.length) h += '<p class="good-box">✓ 這個範圍沒有需要處理的資料。</p>';
     var miss = list.filter(function (d) { return d.status === 'missing'; });
-    if (miss.length) {
-      var un = miss.filter(function (d) { return !UI.notified[d.eid + '|' + d.date]; }).length;
-      var pin = UI.month !== '全部' ? payInfo(UI.month) : null;
-      h += '<p class="row" style="margin-top:12px"><button class="btn" data-sendnotice="' + esc(UI.month) + '"' + (un ? '' : ' disabled') + '>' + ico('mail') + ' 寄出補登通知（逐人確認）</button>' +
-        (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : '<button class="link" data-goto="rules">設定發薪日</button>') +
-        tip('先逐位確認收件人與內容，可以修改訊息或取消勾選，再用「逐則複製」或「下載通知清單」寄出；寄出後自動標記「已通知」並寫入變更紀錄。在規則設定填好發薪日，發薪前會在首頁和這裡提醒。系統不會自己寄出訊息。') +
-        '<button class="btn ghost" id="copyNotice"' + (un ? '' : ' disabled') + '>複製尚未通知的補登名單（' + un + ' 筆，整份）</button>' + tip('要通知個人，請用下方「缺卡・待補登」裡每位同仁的「複製通知」。複製後自動勾選「已通知」；訊息含姓名，請注意傳送對象。') + '</p>';
-    }
+    var un = miss.filter(function (d) { return !UI.notified[d.eid + '|' + d.date]; }).length;
+    var pin = miss.length && UI.month !== '全部' ? payInfo(UI.month) : null, other = holdCount('all') - holdCount();
+    // 上方：標題＋筆數一行；工具列一行（搜尋、主要動作、次要動作）
+    var h = '<section class="card"><div class="head-row"><h1>待處理　' + (UI.month === '全部' ? '全部月份' : monthLabel(UI.month)) + ' ' + tip('以下資料系統<b>沒有修改、也沒有補值</b>，只做標記。處理完成後，重新匯入更新後的檔案，系統會自動重算。點任一列可看那位同仁的薪資單。') + '</h1>' +
+      '<span class="muted">' + (list.length ? '共 <b>' + list.length + '</b> 筆' : '') + (other > 0 ? (list.length ? '・' : '') + '其他月份還有 ' + other + ' 筆 <button class="link" data-month="全部">看全部月份</button>' : '') + '</span></div>' +
+      '<div class="toolbar"><input type="search" id="pq" data-search="pendQ" placeholder="搜尋員編、姓名或專案" value="' + esc(UI.pendQ || '') + '" aria-label="搜尋">' +
+      (miss.length ? '<button class="btn" data-sendnotice="' + esc(UI.month) + '"' + (un ? '' : ' disabled') + '>' + ico('mail') + ' 寄出補登通知' + (un ? '（' + un + ' 筆）' : '') + '</button>' +
+        '<button class="btn ghost" id="copyNotice"' + (un ? '' : ' disabled') + '>' + ico('copy') + ' 複製整份名單</button>' : '') +
+      '<button class="btn ghost" data-export="1">匯出 Excel</button>' +
+      (miss.length ? (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : '<button class="link small" data-goto="rules">設定發薪日</button>') +
+        tip('「寄出補登通知」：逐位確認收件人與內容（可修改、可取消勾選），再用逐則複製或下載清單寄出，寄出後自動標記已通知。「複製整份名單」：把還沒通知的人整理成一段文字。表格每列的「複製通知」只複製那位同仁的訊息。訊息含完整姓名，請注意傳送對象。系統不會自己寄出訊息。') : '') +
+      '</div></section>';
+    if (!list.length) h += '<section class="card"><p class="good-box" style="margin:0">✓ 這個範圍沒有需要處理的資料。</p></section>';
     var firstOpen = true;
     groups.forEach(function (g) {
       var items = list.filter(function (d) { return g.st.indexOf(d.status) >= 0; });
       if (!items.length) return;
       var gk = 'p-' + g.title, gOpen = isOpen(gk, firstOpen && g.st[0] !== 'nosched'); firstOpen = false;
       var isMiss = g.st[0] === 'missing';
-      // 這一類每筆的「怎麼處理」都一樣時，只在上方寫一次，表格不再每列重複
+      // 這一類每筆的「怎麼處理」都一樣時，只在上方寫一次
       var acts = items.map(function (d) { return d.action; }).filter(function (a, i, arr) { return arr.indexOf(a) === i; });
       var oneAct = acts.length === 1 && !items.some(function (d) { return d.unknownNotes && d.unknownNotes.length === 1; });
-      h += '</section><details class="card fold" data-fold="' + esc(gk) + '"' + (gOpen ? ' open' : '') + '><summary><span class="f-title">' + g.title + '</span><span class="f-sum"><span class="count">' + items.length + ' 筆</span></span><span class="f-chev" aria-hidden="true">▾</span></summary><div class="f-body"><p class="muted">' + g.desc + (oneAct ? '<br><b>怎麼處理：</b>' + esc(acts[0]) : '') + '</p>';
-      if (g.st[0] === 'badcell') h += '<p class="row"><button class="btn ghost" id="copyPM">複製「班表問題」給專案主管</button><span class="muted small">依專案整理，方便專案主管確認或修正班表。</span></p>';
-      h += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr>' + (isMiss ? '<th><label class="chk" title="整類全部標記／取消已通知"><input type="checkbox" data-notifyall="1"' + (items.every(function (d) { return UI.notified[d.eid + "|" + d.date]; }) ? ' checked' : '') + ' aria-label="全部已通知"> 已通知</label></th>' : '') + '<th>日期</th><th>員編</th><th>姓名</th><th>專案</th><th>班表</th><th>上班打卡</th><th>下班打卡</th><th>原因</th>' + (oneAct ? '' : '<th>怎麼處理</th>') + '</tr></thead><tbody>' +
+      var desc = oneAct ? (isMiss ? '' : g.desc + ' ') + '<b>怎麼處理：</b>' + esc(acts[0]) : g.desc;
+      h += '<details class="card fold" data-fold="' + esc(gk) + '"' + (gOpen ? ' open' : '') + '><summary><span class="f-title">' + g.title + '</span><span class="f-sum"><span class="count">' + items.length + ' 筆</span>' +
+        (isMiss ? '<span class="muted small">　已通知 ' + items.filter(function (d) { return UI.notified[d.eid + '|' + d.date]; }).length + '／' + items.length + '</span>' : '') + '</span><span class="f-chev" aria-hidden="true">▾</span></summary><div class="f-body"><p class="muted small">' + desc + '</p>';
+      if (g.st[0] === 'badcell') h += '<p class="row"><button class="btn ghost sm" id="copyPM">' + ico('copy') + ' 複製「班表問題」給專案主管</button>' + tip('依專案整理，方便專案主管確認或修正班表。') + '</p>';
+      h += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr>' + (isMiss ? '<th><label class="chk" title="整類全部標記／取消已通知"><input type="checkbox" data-notifyall="1"' + (items.every(function (d) { return UI.notified[d.eid + "|" + d.date]; }) ? ' checked' : '') + ' aria-label="全部已通知"> 已通知</label></th>' : '') + '<th>日期</th><th>員編</th><th>姓名</th><th>專案</th><th>班表</th><th>上班打卡</th><th>下班打卡</th><th>原因</th>' + (oneAct ? '' : '<th>怎麼處理</th>') + (isMiss ? '<th></th>' : '') + '</tr></thead><tbody>' +
         items.map(function (d) {
           var k = d.eid + '|' + d.date;
           return '<tr class="click' + (UI.notified[k] ? ' done' : '') + '" data-dday="' + esc(d.eid) + '|' + d.date.slice(0, 7) + '|' + d.date + '" tabindex="0" title="點一下看這位同仁的薪資單">' + (isMiss ? td('已通知', '<input type="checkbox" class="big-chk" data-notify="' + esc(k) + '"' + (UI.notified[k] ? ' checked' : '') + ' aria-label="已通知">') : '') +
-            td('日期', shortDate(d.date) + '（' + d.wk + '）', 'nowrap') + td('員編', esc(d.eid)) + td('姓名', esc(mask(d.name)), 'nowrap') + td('專案', esc(d.home)) + td('班表', '<span title="班表原文：' + esc(String(d.raw == null ? '' : d.raw).replace(/\n/g, ' ')) + '">' + esc(shiftText(d.raw)) + '</span>', 'raw') +
-            td('上班打卡', d.punchIn != null ? PT.secText(d.punchIn) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap') +
-            td('下班打卡', d.punchOut != null ? PT.secText(d.punchOut) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap') +
-            td('原因', esc(d.reason)) + (oneAct ? '' : td('怎麼處理', esc(d.action) + (d.unknownNotes && d.unknownNotes.length === 1 ? '<br><button class="btn ghost sm" data-ign="' + esc(d.unknownNotes[0]) + '">＋新增備註規則</button>' : ''))) + '</tr>';
-        }).join('') + '</tbody></table></div>' + (isMiss ? personNotices(items) : '') + '</div></details><section class="card slim">';
+            td('日期', shortDate(d.date) + '（' + d.wk + '）', 'nowrap') + td('員編', esc(d.eid), 'mx') + td('姓名', esc(mask(d.name)), 'nowrap') + td('專案', esc(d.home), 'mx') + td('班表', '<span title="班表原文：' + esc(String(d.raw == null ? '' : d.raw).replace(/\n/g, ' ')) + '">' + esc(shiftText(d.raw)) + '</span>', 'raw') +
+            td('上班打卡', d.punchIn != null ? PT.secText(d.punchIn) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap mx') +
+            td('下班打卡', d.punchOut != null ? PT.secText(d.punchOut) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap mx') +
+            td('原因', esc(d.reason)) + (oneAct ? '' : td('怎麼處理', esc(d.action) + (d.unknownNotes && d.unknownNotes.length === 1 ? '<br><button class="btn ghost sm" data-ign="' + esc(d.unknownNotes[0]) + '">＋新增備註規則</button>' : ''))) +
+            (isMiss ? td('', '<button class="btn ghost sm" data-pnotice="' + esc(d.eid) + '" title="複製這位同仁的補登通知">' + ico('copy') + ' 複製通知</button>', 'nowrap') : '') + '</tr>';
+        }).join('') + '</tbody></table></div></div></details>';
     });
-    return h + '<p class="row" style="margin:0"><button class="btn ghost" data-export="1">匯出 Excel</button></p></section>';
+    return h;
   }
   function pmText() {
     var by = {};
@@ -921,15 +926,6 @@
   function noticeMsg(name, list) {
     return name + ' 您好：系統比對班表與打卡紀錄，發現以下日期打卡不完整，該日薪資暫不計算，請盡快至打卡系統完成補登，謝謝。\n' +
       list.map(function (d) { return '・' + shortDate(d.date) + '（' + d.wk + '）班表 ' + shiftText(d.raw) + '：' + d.missType; }).join('\n');
-  }
-  function personNotices(items) {
-    var by = {}, order = [];
-    items.forEach(function (d) { if (!by[d.eid]) { by[d.eid] = []; order.push(d.eid); } by[d.eid].push(d); });
-    return '<h3 class="notice-h">' + ico('mail') + ' 補登通知（每位同仁一則，按「複製」後貼給本人）' + tip('複製的訊息含同仁完整姓名；畫面上依「顯示完整姓名」設定遮蔽。複製後會自動勾選「已通知」。') + '</h3><div class="notices">' + order.sort().map(function (eid) {
-      var list = by[eid], done = list.every(function (d) { return UI.notified[d.eid + '|' + d.date]; });
-      return '<div class="notice' + (done ? ' done' : '') + '"><div class="notice-top"><b>' + esc(eid) + ' ' + esc(mask(list[0].name)) + '</b><span class="muted small">' + esc(list[0].home) + '專案・' + list.length + ' 天</span>' + (done ? '<span class="tag good">已通知</span>' : '') +
-        '<button class="btn ghost sm" data-pnotice="' + esc(eid) + '">' + ico('copy') + ' 複製通知</button></div><pre class="notice-msg">' + esc(noticeMsg(UI.showNames ? list[0].name : mask(list[0].name), list)) + '</pre></div>';
-    }).join('') + '</div>';
   }
   function noticeList() {
     return pending().filter(function (d) { return d.status === 'missing' && inMonth(d) && !UI.notified[d.eid + '|' + d.date]; });
