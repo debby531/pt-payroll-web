@@ -5,6 +5,8 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function ico(n) { return '<svg class="ico" aria-hidden="true"><use href="#i-' + n + '"/></svg>'; }
+  // ⓘ 說明：滑過或點一下才顯示（text 是程式內的固定文字，可含 <b>）
+  function tip(text) { return '<button type="button" class="qtip" aria-label="說明">' + ico('help') + '<span class="qtip-box" role="tooltip">' + text + '</span></button>'; }
   function money(n) { return Math.round(n).toLocaleString('zh-TW'); }
   function h2(min) { var v = PT.hrs(min); return v ? v.toLocaleString('zh-TW', { maximumFractionDigits: 2 }) : '0'; }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -356,7 +358,10 @@
     c.innerHTML = '<details class="filemenu"' + (wasOpen ? ' open' : '') + '><summary class="chip ' + cls + '">' + (cls === 'ok' ? ico('save') + ' ' : cls === 'off' ? '' : ico('alert') + ' ') + esc(t) + ' ▾</summary><div class="fm-panel">' + menu + '</div></details>';
     var acts = { new: createDataFile, open: openDataFile, clear: clearData, lock: lockApp, save: function () { saveNow().then(function (ok) { if (ok) toast('已存檔'); }); }, down: downloadDataFile, pw: changePassword, close: unlinkDataFile };
     $$('[data-fm]', c).forEach(function (b) { b.onclick = function () { c.querySelector('details').open = false; acts[b.dataset.fm](); }; });
-    if (!renderChip.bound) { renderChip.bound = true; document.addEventListener('click', function (e) { var d = $('#fileChip details'); if (d && d.open && !d.contains(e.target)) d.open = false; }); }
+    if (!renderChip.bound) { renderChip.bound = true;
+      // 說明提示：手機沒有滑鼠，點一下開／關；點別處關閉
+      document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('.qtip'); $$('.qtip.on').forEach(function (x) { if (x !== b) x.classList.toggle('on', false); }); if (b) { e.preventDefault(); e.stopPropagation(); b.classList.toggle('on'); } }, true);
+      document.addEventListener('click', function (e) { var d = $('#fileChip details'); if (d && d.open && !d.contains(e.target)) d.open = false; }); }
   }
 
   /* 密碼視窗 */
@@ -728,7 +733,7 @@
       months: function () {
         var showMs = ms.slice(-4), x = '<section class="card"><h2>各月份人力成本' + (ms.length > 4 ? '（最近 4 個月）' : '') + '</h2><div class="months">';
         showMs.forEach(function (m) { var i = ms.indexOf(m); x += '<button class="mcard" data-goto="pay" data-month="' + m + '"><span>' + monthLabel(m) + '</span><b>' + money(byM[m] || 0) + ' 元</b>' + (i ? chg(byM[m] || 0, byM[ms[i - 1]]) : '') + '<small>看這個月的薪資明細 →</small></button>'; });
-        return x + '</div><p class="row" style="margin-top:12px"><button class="btn" data-goto="boss">看成本報表' + (ms.length > 4 ? '（全部月份）' : '') + '</button></p></section>';
+        return x + '</div><p class="row" style="margin-top:12px"><button class="btn ghost" data-goto="boss">看成本報表' + (ms.length > 4 ? '（全部月份）' : '') + '</button></p></section>';
       },
       pending: function () {
         var list = pending().filter(function (d) { return PT.STATUS[d.status].kind === 'hold' && inMonth(d); }).slice(0, 5);
@@ -824,14 +829,13 @@
       { st: ['badcell', 'rule', 'badpunch', 'dup'], title: '資料需確認', desc: '班表或打卡內容系統無法判斷，這天先不計薪。' },
       { st: ['nosched'], title: '參考：有打卡但沒排班', desc: '不影響薪資，只提醒您看一下。' }
     ];
-    var h = '<section class="card"><div class="head-row"><h1>待處理清單　' + (UI.month === '全部' ? '全部月份' : monthLabel(UI.month)) + '</h1></div>' + (function () { var o = holdCount('all') - holdCount(); return o > 0 ? '<p class="note">其他月份還有 <b>' + o + '</b> 筆待處理。<button class="link" data-month="全部">看全部月份</button></p>' : ''; })() +
-      '<p class="lead" style="margin:0">以下資料系統<b>沒有修改、也沒有補值</b>，只做標記。處理完成後，重新匯入更新後的檔案，系統會自動重算。</p>' +
+    var h = '<section class="card"><div class="head-row"><h1>待處理清單　' + (UI.month === '全部' ? '全部月份' : monthLabel(UI.month)) + ' ' + tip('以下資料系統<b>沒有修改、也沒有補值</b>，只做標記。處理完成後，重新匯入更新後的檔案，系統會自動重算。') + '</h1></div>' + (function () { var o = holdCount('all') - holdCount(); return o > 0 ? '<p class="note">其他月份還有 <b>' + o + '</b> 筆待處理。<button class="link" data-month="全部">看全部月份</button></p>' : ''; })() +
       '<div class="row filters"><input type="search" id="pq" data-search="pendQ" placeholder="搜尋員編、姓名或專案（例如 A專案）" value="' + esc(UI.pendQ || '') + '" aria-label="搜尋"></div>';
     if (!list.length) h += '<p class="good-box">✓ 這個範圍沒有需要處理的資料。</p>';
     var miss = list.filter(function (d) { return d.status === 'missing'; });
     if (miss.length) {
       var un = miss.filter(function (d) { return !UI.notified[d.eid + '|' + d.date]; }).length;
-      h += '<p class="row" style="margin-top:12px"><button class="btn" id="copyNotice"' + (un ? '' : ' disabled') + '>複製尚未通知的補登名單（' + un + ' 筆，整份）</button><span class="muted">要通知個人，請用下方「缺卡・待補登」裡每位同仁的「複製通知」。複製後自動勾選「已通知」；訊息含姓名，請注意傳送對象。</span></p>';
+      h += '<p class="row" style="margin-top:12px"><button class="btn" id="copyNotice"' + (un ? '' : ' disabled') + '>複製尚未通知的補登名單（' + un + ' 筆，整份）</button>' + tip('要通知個人，請用下方「缺卡・待補登」裡每位同仁的「複製通知」。複製後自動勾選「已通知」；訊息含姓名，請注意傳送對象。') + '</p>';
     }
     var firstOpen = true;
     groups.forEach(function (g) {
@@ -839,16 +843,19 @@
       if (!items.length) return;
       var gk = 'p-' + g.title, gOpen = isOpen(gk, firstOpen && g.st[0] !== 'nosched'); firstOpen = false;
       var isMiss = g.st[0] === 'missing';
-      h += '</section><details class="card fold" data-fold="' + esc(gk) + '"' + (gOpen ? ' open' : '') + '><summary><span class="f-title">' + g.title + '</span><span class="f-sum"><span class="count">' + items.length + ' 筆</span></span><span class="f-chev" aria-hidden="true">▾</span></summary><div class="f-body"><p class="muted">' + g.desc + '</p>';
+      // 這一類每筆的「怎麼處理」都一樣時，只在上方寫一次，表格不再每列重複
+      var acts = items.map(function (d) { return d.action; }).filter(function (a, i, arr) { return arr.indexOf(a) === i; });
+      var oneAct = acts.length === 1 && !items.some(function (d) { return d.unknownNotes && d.unknownNotes.length === 1; });
+      h += '</section><details class="card fold" data-fold="' + esc(gk) + '"' + (gOpen ? ' open' : '') + '><summary><span class="f-title">' + g.title + '</span><span class="f-sum"><span class="count">' + items.length + ' 筆</span></span><span class="f-chev" aria-hidden="true">▾</span></summary><div class="f-body"><p class="muted">' + g.desc + (oneAct ? '<br><b>怎麼處理：</b>' + esc(acts[0]) : '') + '</p>';
       if (g.st[0] === 'badcell') h += '<p class="row"><button class="btn ghost" id="copyPM">複製「班表問題」給專案主管</button><span class="muted small">依專案整理，方便專案主管確認或修正班表。</span></p>';
-      h += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr>' + (isMiss ? '<th>已通知</th>' : '') + '<th>日期</th><th>員編</th><th>姓名</th><th>專案</th><th>班表</th><th>上班打卡</th><th>下班打卡</th><th>原因</th><th>怎麼處理</th></tr></thead><tbody>' +
+      h += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr>' + (isMiss ? '<th>已通知</th>' : '') + '<th>日期</th><th>員編</th><th>姓名</th><th>專案</th><th>班表</th><th>上班打卡</th><th>下班打卡</th><th>原因</th>' + (oneAct ? '' : '<th>怎麼處理</th>') + '</tr></thead><tbody>' +
         items.map(function (d) {
           var k = d.eid + '|' + d.date;
           return '<tr class="' + (UI.notified[k] ? 'done' : '') + '">' + (isMiss ? td('已通知', '<input type="checkbox" class="big-chk" data-notify="' + esc(k) + '"' + (UI.notified[k] ? ' checked' : '') + ' aria-label="已通知">') : '') +
             td('日期', shortDate(d.date) + '（' + d.wk + '）', 'nowrap') + td('員編', esc(d.eid)) + td('姓名', esc(mask(d.name)), 'nowrap') + td('專案', esc(d.home)) + td('班表', '<span title="班表原文：' + esc(String(d.raw == null ? '' : d.raw).replace(/\n/g, ' ')) + '">' + esc(shiftText(d.raw)) + '</span>', 'raw') +
             td('上班打卡', d.punchIn != null ? PT.secText(d.punchIn) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap') +
             td('下班打卡', d.punchOut != null ? PT.secText(d.punchOut) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap') +
-            td('原因', esc(d.reason)) + td('怎麼處理', esc(d.action) + (d.unknownNotes && d.unknownNotes.length === 1 ? '<br><button class="btn ghost sm" data-ign="' + esc(d.unknownNotes[0]) + '">＋新增備註規則</button>' : '')) + '</tr>';
+            td('原因', esc(d.reason)) + (oneAct ? '' : td('怎麼處理', esc(d.action) + (d.unknownNotes && d.unknownNotes.length === 1 ? '<br><button class="btn ghost sm" data-ign="' + esc(d.unknownNotes[0]) + '">＋新增備註規則</button>' : ''))) + '</tr>';
         }).join('') + '</tbody></table></div>' + (isMiss ? personNotices(items) : '') + '</div></details><section class="card slim">';
     });
     return h + '<p class="row" style="margin:0"><button class="btn ghost" data-export="1">匯出 Excel</button></p></section>';
@@ -867,11 +874,11 @@
   function personNotices(items) {
     var by = {}, order = [];
     items.forEach(function (d) { if (!by[d.eid]) { by[d.eid] = []; order.push(d.eid); } by[d.eid].push(d); });
-    return '<h3 class="notice-h">' + ico('mail') + ' 補登通知（每位同仁一則，按「複製」後貼給本人）</h3><div class="notices">' + order.sort().map(function (eid) {
+    return '<h3 class="notice-h">' + ico('mail') + ' 補登通知（每位同仁一則，按「複製」後貼給本人）' + tip('複製的訊息含同仁完整姓名；畫面上依「顯示完整姓名」設定遮蔽。複製後會自動勾選「已通知」。') + '</h3><div class="notices">' + order.sort().map(function (eid) {
       var list = by[eid], done = list.every(function (d) { return UI.notified[d.eid + '|' + d.date]; });
       return '<div class="notice' + (done ? ' done' : '') + '"><div class="notice-top"><b>' + esc(eid) + ' ' + esc(mask(list[0].name)) + '</b><span class="muted small">' + esc(list[0].home) + '專案・' + list.length + ' 天</span>' + (done ? '<span class="tag good">已通知</span>' : '') +
-        '<button class="btn sm' + (done ? ' ghost' : '') + '" data-pnotice="' + esc(eid) + '">' + ico('copy') + ' 複製通知</button></div><pre class="notice-msg">' + esc(noticeMsg(UI.showNames ? list[0].name : mask(list[0].name), list)) + '</pre></div>';
-    }).join('') + '</div><p class="muted small">複製的訊息含同仁完整姓名；畫面上依「顯示完整姓名」設定遮蔽。複製後會自動勾選「已通知」。</p>';
+        '<button class="btn ghost sm" data-pnotice="' + esc(eid) + '">' + ico('copy') + ' 複製通知</button></div><pre class="notice-msg">' + esc(noticeMsg(UI.showNames ? list[0].name : mask(list[0].name), list)) + '</pre></div>';
+    }).join('') + '</div>';
   }
   function noticeList() {
     return pending().filter(function (d) { return d.status === 'missing' && inMonth(d) && !UI.notified[d.eid + '|' + d.date]; });
@@ -950,8 +957,7 @@
     list.forEach(function (p) { var t = p.t, ex = extrasFor(p.eid, p.month); T.add += ex.add; T.ded += ex.ded; ['paidDays', 'holdDays', 'wage', 'allowance', 'otPay', 'total', 'otMin', 'lateMin', 'restMin', 'holidayMin', 'supportMin', 'normalMin'].forEach(function (k) { T[k] += t[k]; }); rc.forEach(function (r) { T.rate[r] = (T.rate[r] || 0) + (t.rateMin[r] || 0); }); });
     h += card('合計（' + list.length + ' 人）', '<div class="tiles small">' + miniTile('薪資', T.wage) + miniTile('津貼', T.allowance) + miniTile('加班費', T.otPay) + miniTile('小計（人力成本）', T.total, true) + '</div>' +
       ((T.add || T.ded) ? '<div class="tiles small">' + miniTile('其他加項', T.add) + miniTile('扣項', T.ded) + miniTile('實發合計', T.total + T.add - T.ded, true) + '</div>' : ''));
-    var body = '<p class="muted">點任一列可看薪資單、新增獎金或扣款。時數以「小時:分鐘」表示（8:30 是 8 小時 30 分）。點欄位名稱可以排序。</p>' +
-      '<div class="row">' + (all ? '' : '<button class="btn" id="printAll">列印這 ' + list.length + ' 人的薪資單</button>') + '<button class="btn ghost" data-export="1">匯出 Excel</button></div>';
+    var body = '<div class="row">' + (all ? '' : '<button class="btn" id="printAll">列印這 ' + list.length + ' 人的薪資單</button>') + '<button class="btn ghost" data-export="1">匯出 Excel</button>' + tip('點任一列可看薪資單、新增獎金或扣款。時數以「小時:分鐘」表示（8:30 是 8 小時 30 分）。點欄位名稱可以排序。') + '</div>';
     body += '<label class="chk" style="margin:8px 0"><input type="checkbox" id="showX"' + (UI.showX ? ' checked' : '') + '> 顯示工時與金額明細欄位（平日各時薪、國定假日、休息扣、薪資、津貼、加班費）</label>';
     body += '<div class="tbl-wrap sticky2' + (UI.showX ? '' : ' hide-x') + '"><table class="pay rtable"><thead><tr>' + th('員編', 'eid') + th('姓名', 'name') + th('專案', 'home') + th('計薪<br>天數', 'days', 'num') +
       rc.map(function (r) { return '<th class="num xcol">平日 ' + r + '</th>'; }).join('') +
@@ -1202,11 +1208,11 @@
     var ppl = {}; R.people.forEach(function (p) { if (p.t.paidDays && (all || p.month === UI.month)) ppl[p.eid] = 1; });
     var pd = pending().filter(inMonth), miss = pd.filter(function (d) { return d.status === 'missing'; }).length, abn = pd.filter(function (d) { return ['early', 'badcell', 'rule', 'badpunch', 'dup'].indexOf(d.status) >= 0; }).length;
     var ms = monthsList(), range = ms.length ? (+ms[0].slice(5)) + (ms.length > 1 ? '–' + (+ms[ms.length - 1].slice(5)) : '') + ' 月' : '';
-    k.innerHTML = '<div class="kpi"><div class="kpi-head"><h1 class="kpi-title">兼職薪資核算與人力成本</h1><div class="gmonth"><span>月份</span>' + monthButtons(UI.month, true) + '</div></div><div class="kpi-row">' +
+    k.innerHTML = '<div class="kpi"><div class="kpi-head"><h1 class="kpi-title">兼職薪資核算與人力成本</h1><div class="gmonth"><span>月份</span>' + monthButtons(UI.month, true) + '</div></div><div class="kpi-row' + (abn ? '' : ' n3') + '">' +
       '<button class="kpi-i" data-kgo="boss"><span>人力成本' + (all ? '（' + range + '合計）' : '') + '</span><b>' + money(total) + ' 元</b></button>' +
       '<button class="kpi-i" data-kgo="pay"><span>計薪人數</span><b>' + Object.keys(ppl).length + ' 人</b></button>' +
       '<button class="kpi-i' + (miss ? ' warn' : '') + '" data-kgo="pending" title="缺卡，補登前不計薪"><span>待補登</span><b>' + miss + ' 筆</b></button>' +
-      '<button class="kpi-i' + (abn ? ' warn' : '') + '" data-kgo="pending" title="早退、班表看不懂、規則無法套用、打卡異常、重複排班"><span>異常提醒</span><b>' + abn + ' 筆</b></button>' +
+      (abn ? '<button class="kpi-i warn" data-kgo="pending" title="早退、班表看不懂、規則無法套用、打卡異常、重複排班"><span>異常提醒</span><b>' + abn + ' 筆</b></button>' : '') +
       '<button class="btn kpi-x" data-kact="export">' + ico('download') + ' 下載完整 Excel 報表</button></div></div>';
     $$('#kpi [data-kgo]').forEach(function (b) { b.onclick = function () { go(b.dataset.kgo); }; });
     $$('#kpi [data-kact]').forEach(function (b) { b.onclick = exportConfirm; });
@@ -1251,7 +1257,7 @@
     }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.eid < b.eid ? -1 : 1; });
     var per = 100, pages = Math.max(1, Math.ceil(list.length / per)), pg = Math.min(UI.dPage || 0, pages - 1);
     var sum = { w: 0, a: 0, o: 0 }; list.forEach(function (d) { if (d.status === 'ok') { sum.w += d.wage; sum.a += d.allowance; sum.o += d.otPay; } });
-    var h = card('', '<div class="head-row"><h1>每日明細總表</h1><span class="muted">所有人、所有天的計算結果，一張表查詢</span></div>' +
+    var h = card('', '<div class="head-row"><h1>每日明細總表 ' + tip('所有人、所有天的計算結果，一張表查詢。點任一列可以開啟那個人當月的薪資單；完整資料請用上方「下載完整 Excel 報表」。') + '</h1></div>' +
       '<div class="toolbar"><label>成本歸屬專案 <select data-filtersel="dProj"><option value="">全部</option>' + costProjList().map(function (p) { return '<option' + (dp === p ? ' selected' : '') + ' value="' + p + '">' + p + '專案</option>'; }).join('') + '</select></label>' +
       '<label>狀態 <select data-filtersel="dSt">' + [['', '全部'], ['ok', '已計薪'], ['hold', '待處理（暫不計薪）'], ['info', '參考（有打卡沒排班）'], ['ot', '有加班'], ['late', '有遲到'], ['hol', '國定假日']].map(function (x) { return '<option value="' + x[0] + '"' + (st === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
       '<input type="search" id="dq" data-search="dQ" placeholder="搜尋員編或姓名" value="' + esc(UI.dQ || '') + '"></div>', 'slim');
@@ -1266,7 +1272,6 @@
           td('薪資', ok ? money(d.wage) : '—', 'num') + td('津貼', ok && d.allowance ? money(d.allowance) : '—', 'num') + td('加班費', ok && d.otPay ? money(d.otPay) : '—', 'num') + td('小計', ok ? money(d.wage + d.allowance + d.otPay) : '暫不計', 'num strong') + '</tr>';
       }).join('') + '</tbody></table></div>';
     if (pages > 1) body += '<div class="row pager"><button class="btn ghost sm" data-dpage="' + (pg - 1) + '"' + (pg ? '' : ' disabled') + '>← 上一頁</button><span>第 ' + (pg + 1) + ' / ' + pages + ' 頁（每頁 ' + per + ' 筆）</span><button class="btn ghost sm" data-dpage="' + (pg + 1) + '"' + (pg < pages - 1 ? '' : ' disabled') + '>下一頁 →</button></div>';
-    body += '<p class="muted small">點任一列可以開啟那個人當月的薪資單。完整資料請用上方「下載完整 Excel 報表」。</p>';
     return h + card('', body);
   }
 

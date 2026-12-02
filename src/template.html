@@ -529,6 +529,15 @@ nav#nav button.on .ico{opacity:1}
 .fm-panel .att span{display:block;color:var(--text-2);font-size:.8rem}
 .fm-panel .row,.fm-btns{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
 @media screen and (max-width:640px){.filechip{order:3;flex-basis:100%}.fm-panel{left:0;right:auto}}
+/* ---- 說明提示（問號圖示） ---- */
+.qtip{position:relative;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;padding:2px;margin-left:2px;color:var(--text-2);cursor:help;vertical-align:middle;font-size:1rem;font-weight:400}
+.qtip:hover,.qtip.on,.qtip:focus-visible{color:var(--accent)}
+.qtip-box{display:none;position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);width:max-content;max-width:min(320px,80vw);background:var(--text);color:var(--surface);font-size:.85rem;line-height:1.5;font-weight:400;text-align:left;padding:8px 12px;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.18);z-index:50;white-space:normal}
+.qtip:hover .qtip-box,.qtip.on .qtip-box,.qtip:focus-visible .qtip-box{display:block}
+@media print{.qtip{display:none}}
+@media screen and (max-width:640px){.qtip-box{position:fixed;left:16px;right:16px;top:auto;bottom:16px;transform:none;width:auto;max-width:none}}
+.kpi-row.n3{grid-template-columns:repeat(3,minmax(0,1fr)) auto}
+@media screen and (max-width:640px){.kpi-row.n3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
