@@ -584,6 +584,17 @@ table.costsum .cur{background:var(--accent-soft)}
   table.rtable td.mx,table.rtable th.mx{display:none}
   table.pay tr,table.daily tr{padding:6px 0}
 }
+/* ==== 第 3 批：搜尋、右側薪資單、規則唯讀 ==== */
+.gsearch{position:relative}
+.gsearch input{width:min(260px,60vw);padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+.gs-res{left:0;right:auto;width:300px}
+#modal.drawer{justify-content:flex-end;align-items:stretch;padding:0}
+#modal.drawer #modalBody{max-width:min(880px,96vw);min-height:100%;border-radius:0;margin:0}
+fieldset.rules-fs{border:0;padding:0;margin:0;min-width:0}
+fieldset.rules-fs[disabled] input,fieldset.rules-fs[disabled] select,fieldset.rules-fs[disabled] button{opacity:.6;cursor:not-allowed}
+h2.grp{margin:16px 0 8px;color:var(--text-2);font-size:.95rem;letter-spacing:.05em}
+.rules-bar2 .row{justify-content:space-between}
+@media screen and (max-width:640px){.gsearch{order:4;flex-basis:100%}.gsearch input{width:100%}}
 </style>
 </head>
 <body>
@@ -591,6 +602,7 @@ table.costsum .cur{background:var(--accent-soft)}
 <header class="top">
   <div class="bar1">
     <div class="brand">PT 兼職薪資核算 <span class="ver">第11版</span><small><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> 資料只在本機瀏覽器計算，不上傳</small></div>
+    <div id="gsearch" class="gsearch" hidden><input type="search" placeholder="搜尋同仁（員編或姓名）  /" aria-label="搜尋同仁"><div class="gs-res fm-panel menu-list" hidden></div></div>
     <button type="button" id="importBtn" class="btn sm"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg> 匯入 Excel</button>
     <div id="setMenu" class="filechip"></div>
     <span id="fileChip" class="chip off"></span>
