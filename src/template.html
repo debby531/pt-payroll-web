@@ -871,6 +871,24 @@ fieldset.rules-fs[disabled] .cal-wrap button{display:inline-flex!important}
 fieldset.rules-fs[disabled] .hol-list button{display:none!important}
 input.tm{width:5.2em;text-align:center;font-variant-numeric:tabular-nums}
 .addrule{border-style:solid!important;border-width:1px!important;background:var(--surface-2)!important}
+/* ==== 規則內容：表格 ==== */
+table.rtbl{width:100%;border-collapse:collapse;margin:6px 0 12px;font-size:.92rem}
+table.rtbl th,table.rtbl td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:middle}
+table.rtbl thead th{background:var(--surface-2);font-weight:700;font-size:.85rem;position:static}
+table.rtbl th.num,table.rtbl td.num{text-align:right}
+table.rtbl tbody th{background:var(--surface-2);font-weight:700;width:12em;white-space:nowrap}
+table.rtbl tr.base td{background:var(--surface-2)}
+table.rtbl input[type=number]{width:6em;text-align:right}
+table.rtbl.kv td:nth-child(2){white-space:nowrap}
+fieldset.rules-fs[disabled] .ed-only{display:none!important}
+.rs-sec .box-body>h3:first-child{margin-top:0}
+.rest2{display:grid;grid-template-columns:1fr;gap:4px}
+table.rtbl input,table.rtbl select{height:30px;min-height:0;padding:2px 6px;font-size:.92rem}
+table.rtbl input[type=text]:not(.tm){width:100%}
+table.rtbl .rest-tbl input,table.rest-tbl input[type=number]{width:4.5em}
+fieldset.rules-fs[disabled] table.rtbl input,fieldset.rules-fs[disabled] table.rtbl select{height:auto;padding:0;width:auto;min-width:0;field-sizing:content}
+fieldset.rules-fs[disabled] table.rtbl input[type=text]:not(.tm){width:100%}
+fieldset.rules-fs[disabled] table.rtbl td.num input{text-align:right;width:4em}
 </style>
 </head>
 <body>
