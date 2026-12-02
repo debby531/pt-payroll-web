@@ -5,16 +5,17 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
+  pull-requests: write
 
 jobs:
   test:
     name: 組出網頁並驗算
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,18 +51,85 @@ jobs:
         run: |
           npx playwright install chromium
           npx playwright test
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: dist }
+      - uses: actions/upload-artifact@v4
+        with: { name: site, path: dist/index.html, retention-days: 3 }
 
+  # 網站放在 gh-pages 分支：根目錄＝正式網站，pr-preview/pr-編號/＝各 PR 的預覽
   deploy:
     name: 更新網站
     needs: test
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
+    concurrency: { group: gh-pages, cancel-in-progress: false }
     steps:
-      - id: d
-        uses: actions/deploy-pages@v4
+      - uses: actions/checkout@v4
+        with: { ref: gh-pages }
+      - uses: actions/download-artifact@v4
+        with: { name: site, path: . }
+      - name: 推上 gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git diff --cached --quiet || git commit -m "網站更新：${GITHUB_SHA::7}"
+          git push
+
+  preview:
+    name: PR 預覽網站
+    needs: test
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    concurrency: { group: gh-pages, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: gh-pages }
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: pr-preview/pr-${{ github.event.number }}
+      - name: 推上 gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pr-preview
+          git diff --cached --quiet || git commit -m "PR #${{ github.event.number }} 預覽：${{ github.event.pull_request.head.sha }}"
+          git push
+      - name: 在 PR 留言預覽網址
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.event.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/pr-preview/pr-$N/"
+          body="<!-- pr-preview -->
+          ### 🔍 預覽這個 PR 改完的網站
+          **$url**
+
+          - 對照正式網站：https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/
+          - 預覽版本：\`${SHA::7}\`（每次推新修改會自動更新，約 1 分鐘後生效；沒更新請重新整理）
+          - 想看有資料的畫面：把 repo 裡 \`testdata/\` 的 6 個 Excel 拖進網頁（假資料）
+          - PR 關閉或合併後，預覽會自動刪除"
+          body=$(echo "$body" | sed 's/^          //')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$N/comments" --jq '.[] | select(.body | startswith("<!-- pr-preview -->")) | .id' | head -1)
+          if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null
+          else gh pr comment "$N" -R "$GITHUB_REPOSITORY" -b "$body"; fi
+
+  preview-cleanup:
+    name: 刪除 PR 預覽
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    concurrency: { group: gh-pages, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: gh-pages }
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -d "pr-preview/pr-${{ github.event.number }}" ]; then
+            git rm -rq "pr-preview/pr-${{ github.event.number }}"
+            git commit -m "刪除 PR #${{ github.event.number }} 預覽"
+            git push
+          fi
 
   release:
     name: 發布離線版 HTML
