@@ -1048,40 +1048,56 @@
     return '<th class="sortable' + (cls ? ' ' + cls : '') + (on ? ' on' : '') + '" data-sort="' + key + '" tabindex="0" title="點一下排序">' + label + arrow + '</th>';
   }
   function viewPay() {
-    var tog = card('', '<div class="toolbar">' + payViewToggle() + '<span class="muted small">' + (UI.payView === 'person' ? '一次看一個人：選月份、選員工' : '一次看全部人員的名單與合計') + '</span></div>', 'slim');
-    return tog + (UI.payView === 'person' ? viewPerson() : viewPayList());
+    if (UI.payView === 'person') return card('', '<div class="toolbar">' + payViewToggle() + '</div>', 'slim') + viewPerson();
+    return viewPayList();
   }
+  // 欄位：xcol＝勾「顯示更多欄位」才出現；mx＝手機版不顯示（手機只看員編、姓名、實發，點進去看薪資單）
   function viewPayList() {
     var rc = rateKeys(), list = filteredPeople(), all = UI.month === '全部';
-    var h = card('', '<div class="head-row"><h1>' + (all ? '全部月份合計' : monthLabel(UI.month)) + '　薪資明細' + (CLOSED[UI.month] ? ' <span class="tag good">已關帳</span>' : '') + '</h1></div>' +
-      (all ? '' : '<div class="row">' + (CLOSED[UI.month] ? '<button class="btn ghost sm" id="reopenMonth">解除關帳</button>' : '<button class="btn ghost sm" id="closeMonth">' + ico('lock') + ' 這個月薪資已發放，關帳</button>') + '<span class="muted small">關帳後再補登或修正，會另外列出補發／扣回差額。</span></div>'), 'slim');
-    if (!all) h += closedCard(UI.month);
-    h += card('', '<div class="toolbar"><label>專案 <select data-filtersel="proj">' + ['全部'].concat(projList()).map(function (p) { return '<option value="' + p + '"' + (UI.proj === p ? ' selected' : '') + '>' + (p === '全部' ? '全部專案' : p + '專案') + '</option>'; }).join('') + '</select></label>' +
+    var h = '<section class="card"><div class="head-row"><h1>' + (all ? '全部月份合計' : monthLabel(UI.month)) + '　薪資明細' + (CLOSED[UI.month] ? ' <span class="tag good">已關帳</span>' : '') + '</h1>' + payViewToggle() + '</div>' +
+      '<div class="toolbar"><label>專案 <select data-filtersel="proj">' + ['全部'].concat(projList()).map(function (p) { return '<option value="' + p + '"' + (UI.proj === p ? ' selected' : '') + '>' + (p === '全部' ? '全部專案' : p + '專案') + '</option>'; }).join('') + '</select></label>' +
       '<label>只看 <select data-filtersel="filter">' + [['all', '全部人員'], ['hold', '有待處理'], ['ot', '有加班'], ['late', '有遲到']].map(function (x) { return '<option value="' + x[0] + '"' + (UI.filter === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
-      '<input type="search" id="q" placeholder="搜尋員編或姓名" value="' + esc(UI.q) + '" aria-label="搜尋員編或姓名"></div>', 'slim');
+      '<input type="search" id="q" placeholder="搜尋員編或姓名" value="' + esc(UI.q) + '" aria-label="搜尋員編或姓名"></div>' +
+      '<div class="row">' + (all ? '' : '<button class="btn" id="printAll">列印這 ' + list.length + ' 人的薪資單</button>') + '<button class="btn ghost" id="payExport">匯出這份名單</button>' +
+      (all ? '' : (CLOSED[UI.month] ? '<button class="btn ghost" id="reopenMonth">解除關帳</button>' : '<button class="btn ghost" id="closeMonth">' + ico('lock') + ' 這個月薪資已發放，關帳</button>')) +
+      '<label class="chk"><input type="checkbox" id="showX"' + (UI.showX ? ' checked' : '') + '> 顯示更多欄位</label>' +
+      tip('點任一列可看薪資單、新增獎金或扣款。時數以「小時:分鐘」表示（8:30 是 8 小時 30 分）。點欄位名稱可以排序。「匯出這份名單」只匯出目前篩選的人與全部欄位。關帳後再補登或修正，會另外列出補發／扣回差額。') + '</div>';
+    if (!all) h += closedCard(UI.month).replace(/^<section class="card[^"]*">/, '<div class="sub">').replace(/<\/section>$/, '</div>');
     var T = { paidDays: 0, holdDays: 0, wage: 0, allowance: 0, otPay: 0, total: 0, otMin: 0, lateMin: 0, restMin: 0, holidayMin: 0, supportMin: 0, normalMin: 0, rate: {}, add: 0, ded: 0 };
     list.forEach(function (p) { var t = p.t, ex = extrasFor(p.eid, p.month); T.add += ex.add; T.ded += ex.ded; ['paidDays', 'holdDays', 'wage', 'allowance', 'otPay', 'total', 'otMin', 'lateMin', 'restMin', 'holidayMin', 'supportMin', 'normalMin'].forEach(function (k) { T[k] += t[k]; }); rc.forEach(function (r) { T.rate[r] = (T.rate[r] || 0) + (t.rateMin[r] || 0); }); });
-    h += card('合計（' + list.length + ' 人）', '<div class="tiles small">' + miniTile('薪資', T.wage) + miniTile('津貼', T.allowance) + miniTile('加班費', T.otPay) + miniTile('小計（人力成本）', T.total, true) + '</div>' +
-      ((T.add || T.ded) ? '<div class="tiles small">' + miniTile('其他加項', T.add) + miniTile('扣項', T.ded) + miniTile('實發合計', T.total + T.add - T.ded, true) + '</div>' : ''));
-    var body = '<div class="row">' + (all ? '' : '<button class="btn" id="printAll">列印這 ' + list.length + ' 人的薪資單</button>') + '<button class="btn ghost" data-export="1">匯出 Excel</button>' + tip('點任一列可看薪資單、新增獎金或扣款。時數以「小時:分鐘」表示（8:30 是 8 小時 30 分）。點欄位名稱可以排序。') + '</div>';
-    body += '<label class="chk" style="margin:8px 0"><input type="checkbox" id="showX"' + (UI.showX ? ' checked' : '') + '> 顯示工時與金額明細欄位（平日各時薪、國定假日、休息扣、薪資、津貼、加班費）</label>';
-    body += '<div class="tbl-wrap sticky2' + (UI.showX ? '' : ' hide-x') + '"><table class="pay rtable"><thead><tr>' + th('員編', 'eid') + th('姓名', 'name') + th('專案', 'home') + th('計薪<br>天數', 'days', 'num') +
+    var body = '<div class="tbl-wrap sticky2 tall' + (UI.showX ? '' : ' hide-x') + '"><table class="pay rtable"><thead><tr>' + th('員編', 'eid') + th('姓名', 'name') + th('專案', 'home', 'mx') + th('計薪<br>天數', 'days', 'num xcol') +
       rc.map(function (r) { return '<th class="num xcol">平日 ' + r + '</th>'; }).join('') +
-      '<th class="num xcol">國定<br>假日</th><th class="num xcol">支援<br>他專案</th><th class="num">正常工時<br>合計</th>' + th('加班', 'ot', 'num') + th('遲到扣', 'late', 'num') + '<th class="num xcol">休息扣</th>' + th('薪資', 'wage', 'num xcol') + th('津貼', 'allow', 'num xcol') + th('加班費', 'otpay', 'num xcol') + th('小計', 'total', 'num') + '<th class="num">其他<br>加項</th><th class="num">扣項</th>' + th('實發', 'net', 'num') + th('待處理', 'hold') + '</tr></thead><tbody>';
+      '<th class="num xcol">國定<br>假日</th><th class="num xcol">支援<br>他專案</th><th class="num mx">正常<br>工時</th>' + th('加班', 'ot', 'num xcol') + th('遲到扣', 'late', 'num xcol') + '<th class="num xcol">休息扣</th>' + th('薪資', 'wage', 'num mx') + th('津貼', 'allow', 'num mx') + th('加班費', 'otpay', 'num mx') + th('小計', 'total', 'num xcol') + '<th class="num xcol">其他<br>加項</th><th class="num xcol">扣項</th>' + th('實發', 'net', 'num') + '</tr></thead><tbody>';
     list.forEach(function (p) {
       var t = p.t, ex = extrasFor(p.eid, p.month);
-      body += '<tr class="click" data-person="' + esc(p.eid) + '" tabindex="0">' + td('員編', esc(p.eid)) + td('姓名', esc(mask(p.name)), 'nowrap') + td('專案', esc(p.home)) + td('計薪天數', t.paidDays, 'num') +
+      body += '<tr class="click" data-person="' + esc(p.eid) + '" tabindex="0">' + td('員編', esc(p.eid)) + td('姓名', esc(mask(p.name)) + (t.holdDays ? ' <span class="tag warn">待處理 ' + t.holdDays + ' 天</span>' : ''), 'nowrap') + td('專案', esc(p.home), 'mx') + td('計薪天數', t.paidDays, 'num xcol') +
         rc.map(function (r) { return td('平日 ' + r, hm(t.rateMin[r] || 0), 'num xcol'); }).join('') +
-        td('國定假日', hm(t.holidayMin), 'num xcol') + td('支援他專案', hm(t.supportMin), 'num xcol') + td('正常工時合計', hm(t.normalMin), 'num') + td('加班', hm(t.otMin), 'num') + td('遲到扣', t.lateMin ? t.lateMin + '分' : '0', 'num') + td('休息扣', hm(t.restMin), 'num xcol') +
-        td('薪資', money(t.wage), 'num xcol') + td('津貼', money(t.allowance), 'num xcol') + td('加班費', money(t.otPay), 'num xcol') + td('小計', money(t.total), 'num') +
-        td('其他加項', ex.add ? money(ex.add) : '—', 'num') + td('扣項', ex.ded ? money(ex.ded) : '—', 'num') + td('實發', money(t.total + ex.add - ex.ded), 'num strong') +
-        td('待處理', t.holdDays ? '<span class="tag warn">' + t.holdDays + ' 天暫不計薪</span>' : '—') + '</tr>';
+        td('國定假日', hm(t.holidayMin), 'num xcol') + td('支援他專案', hm(t.supportMin), 'num xcol') + td('正常工時', hm(t.normalMin), 'num mx') + td('加班', hm(t.otMin), 'num xcol') + td('遲到扣', t.lateMin ? t.lateMin + '分' : '0', 'num xcol') + td('休息扣', hm(t.restMin), 'num xcol') +
+        td('薪資', money(t.wage), 'num mx') + td('津貼', money(t.allowance), 'num mx') + td('加班費', money(t.otPay), 'num mx') + td('小計', money(t.total), 'num xcol') +
+        td('其他加項', ex.add ? money(ex.add) : '—', 'num xcol') + td('扣項', ex.ded ? money(ex.ded) : '—', 'num xcol') + td('實發', money(t.total + ex.add - ex.ded), 'num strong') + '</tr>';
     });
-    body += '</tbody><tfoot><tr>' + td('', '合計（' + list.length + ' 人）', 'nowrap') + '<td class="m-hide"></td><td class="m-hide"></td>' + td('計薪天數', T.paidDays, 'num') + rc.map(function (r) { return td('平日 ' + r, hm(T.rate[r] || 0), 'num xcol'); }).join('') +
-      td('國定假日', hm(T.holidayMin), 'num xcol') + td('支援他專案', hm(T.supportMin), 'num xcol') + td('正常工時合計', hm(T.normalMin), 'num') + td('加班', hm(T.otMin), 'num') + td('遲到扣', T.lateMin + '分', 'num') + td('休息扣', hm(T.restMin), 'num xcol') + td('薪資', money(T.wage), 'num xcol') + td('津貼', money(T.allowance), 'num xcol') + td('加班費', money(T.otPay), 'num xcol') + td('小計', money(T.total), 'num') + td('其他加項', money(T.add), 'num') + td('扣項', money(T.ded), 'num') + td('實發', money(T.total + T.add - T.ded), 'num strong') + td('待處理', T.holdDays ? T.holdDays + ' 天' : '—') + '</tr></tfoot></table></div>';
-    h += card('人員名單', body);
+    body += '</tbody><tfoot><tr>' + td('', '合計（' + list.length + ' 人）', 'nowrap') + '<td class="m-hide">' + (T.holdDays ? '<span class="tag warn">待處理 ' + T.holdDays + ' 天</span>' : '') + '</td><td class="m-hide mx"></td>' + td('計薪天數', T.paidDays, 'num xcol') + rc.map(function (r) { return td('平日 ' + r, hm(T.rate[r] || 0), 'num xcol'); }).join('') +
+      td('國定假日', hm(T.holidayMin), 'num xcol') + td('支援他專案', hm(T.supportMin), 'num xcol') + td('正常工時', hm(T.normalMin), 'num mx') + td('加班', hm(T.otMin), 'num xcol') + td('遲到扣', T.lateMin + '分', 'num xcol') + td('休息扣', hm(T.restMin), 'num xcol') + td('薪資', money(T.wage), 'num mx') + td('津貼', money(T.allowance), 'num mx') + td('加班費', money(T.otPay), 'num mx') + td('小計', money(T.total), 'num xcol') + td('其他加項', money(T.add), 'num xcol') + td('扣項', money(T.ded), 'num xcol') + td('實發', money(T.total + T.add - T.ded), 'num strong') + '</tr></tfoot></table></div>';
+    h += body + '</section>';
     if (!all) h += extrasListCard();
     return h;
+  }
+  /* 匯出目前篩選結果（全部欄位，含完整姓名） */
+  function exportRows(fname, sheet, rows) {
+    confirmBox('匯出的檔案含有個資', '檔案內有<b>姓名、員工編號、薪資</b>等個人資料。請存放在公司規定的位置，不要用未加密的方式傳送或分享給無關人員。', '我了解，匯出', function () {
+      var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), sheet); XLSX.writeFile(wb, fname + '.xlsx');
+    });
+  }
+  function exportDailyList() {
+    var rows = [['日期', '星期', '員編', '姓名', '原屬專案', '成本歸屬', '班表', '上班打卡', '下班打卡', '狀態', '休息扣（時）', '遲到（分）', '正常工時（時）', '加班（時）', '薪資', '津貼', '加班費', '小計']];
+    (UI.dList || []).forEach(function (d) { var ok = d.status === 'ok'; rows.push([d.date, d.wk, d.eid, d.name, d.home, ok ? d.costProj : '', shiftText(d.raw), d.punchIn != null ? PT.secText(d.punchIn) : '', d.punchOut != null ? PT.secText(d.punchOut) : '', ok ? '正常' : PT.STATUS[d.status].label, ok ? PT.hrs(d.restMin) : '', ok ? d.lateMin : '', ok ? PT.hrs(d.normalMin) : '', ok ? PT.hrs(d.otMin) : '', ok ? d.wage : '', ok ? d.allowance : '', ok ? d.otPay : '', ok ? d.wage + d.allowance + d.otPay : '']); });
+    exportRows('每日明細_' + (UI.month === '全部' ? '全部月份' : UI.month), '每日明細', rows);
+  }
+  function exportPayList() {
+    var rc = rateKeys(), list = filteredPeople();
+    var rows = [['月份', '員編', '姓名', '專案', '計薪天數'].concat(rc.map(function (r) { return '平日' + r + '（時）'; })).concat(['國定假日（時）', '支援他專案（時）', '正常工時（時）', '加班（時）', '遲到扣（分）', '休息扣（時）', '薪資', '津貼', '加班費', '小計', '其他加項', '扣項', '實發', '待處理天數'])];
+    list.forEach(function (p) { var t = p.t, ex = extrasFor(p.eid, p.month); rows.push([p.month, p.eid, p.name, p.home, t.paidDays].concat(rc.map(function (r) { return PT.hrs(t.rateMin[r] || 0); })).concat([PT.hrs(t.holidayMin), PT.hrs(t.supportMin), PT.hrs(t.normalMin), PT.hrs(t.otMin), t.lateMin, PT.hrs(t.restMin), t.wage, t.allowance, t.otPay, t.total, ex.add, ex.ded, t.total + ex.add - ex.ded, t.holdDays])); });
+    exportRows('薪資明細_' + (UI.month === '全部' ? '全部月份' : UI.month), '薪資明細', rows);
   }
   function miniTile(l, v, strong, sub) { return '<div class="mtile' + (strong ? ' strong' : '') + '"><span>' + l + '</span><b>' + money(v) + '</b><small>元</small>' + (sub ? '<em>' + sub + '</em>' : '') + '</div>'; }
 
@@ -1359,21 +1375,23 @@
       if (dq && d.eid.toUpperCase().indexOf(dq) < 0 && (d.name || '').indexOf(UI.dQ.trim()) < 0) return false;
       return true;
     }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.eid < b.eid ? -1 : 1; });
-    var per = 100, pages = Math.max(1, Math.ceil(list.length / per)), pg = Math.min(UI.dPage || 0, pages - 1);
+    UI.dList = list;
+    var per = window.innerWidth <= 640 ? 30 : 100, pages = Math.max(1, Math.ceil(list.length / per)), pg = Math.min(UI.dPage || 0, pages - 1);
     var sum = { w: 0, a: 0, o: 0 }; list.forEach(function (d) { if (d.status === 'ok') { sum.w += d.wage; sum.a += d.allowance; sum.o += d.otPay; } });
-    var h = card('', '<div class="head-row"><h1>每日明細總表 ' + tip('所有人、所有天的計算結果，一張表查詢。點任一列可以開啟那個人當月的薪資單；完整資料請用上方「下載完整 Excel 報表」。') + '</h1></div>' +
+    var h = card('', '<div class="head-row"><h1>每日查詢 ' + tip('所有人、所有天的計算結果，一張表查詢。點任一列可以開啟那個人當月的薪資單。「匯出這份清單」只匯出目前篩選的天數與全部欄位。') + '</h1></div>' +
       '<div class="toolbar"><label>成本歸屬專案 <select data-filtersel="dProj"><option value="">全部</option>' + costProjList().map(function (p) { return '<option' + (dp === p ? ' selected' : '') + ' value="' + p + '">' + p + '專案</option>'; }).join('') + '</select></label>' +
       '<label>狀態 <select data-filtersel="dSt">' + [['', '全部'], ['ok', '已計薪'], ['hold', '待處理（暫不計薪）'], ['info', '參考（有打卡沒排班）'], ['ot', '有加班'], ['late', '有遲到'], ['hol', '國定假日']].map(function (x) { return '<option value="' + x[0] + '"' + (st === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
-      '<input type="search" id="dq" data-search="dQ" placeholder="搜尋員編或姓名" value="' + esc(UI.dQ || '') + '"></div>', 'slim');
+      '<input type="search" id="dq" data-search="dQ" placeholder="搜尋員編或姓名" value="' + esc(UI.dQ || '') + '"></div>' +
+      '<div class="row"><button class="btn ghost" id="dExport">匯出這份清單</button><label class="chk"><input type="checkbox" id="showXd"' + (UI.showXd ? ' checked' : '') + '> 顯示更多欄位</label></div>', 'slim');
     var rows = list.slice(pg * per, pg * per + per);
     var body = '<p class="row"><b>' + list.length.toLocaleString('zh-TW') + ' 筆</b><span class="muted">薪資 ' + money(sum.w) + '｜津貼 ' + money(sum.a) + '｜加班費 ' + money(sum.o) + '｜合計 ' + money(sum.w + sum.a + sum.o) + ' 元（已計薪的天數）</span></p>' +
-      '<div class="tbl-wrap sticky2"><table class="rtable daily"><thead><tr><th>日期</th><th>員編</th><th>姓名</th><th>原屬專案</th><th>成本歸屬</th><th>班表</th><th>上班打卡</th><th>下班打卡</th><th>狀態</th><th class="num">休息扣</th><th class="num">遲到</th><th class="num">正常工時</th><th class="num">加班</th><th class="num">薪資</th><th class="num">津貼</th><th class="num">加班費</th><th class="num">小計</th></tr></thead><tbody>' +
+      '<div class="tbl-wrap sticky2 tall' + (UI.showXd ? '' : ' hide-x') + '"><table class="rtable daily"><thead><tr><th>日期</th><th class="mx">員編</th><th>姓名</th><th class="xcol">原屬專案</th><th class="mx">專案</th><th class="mx">班表</th><th class="xcol">上班打卡</th><th class="xcol">下班打卡</th><th>狀態</th><th class="num xcol">休息扣</th><th class="num xcol">遲到</th><th class="num mx">正常工時</th><th class="num mx">加班</th><th class="num xcol">薪資</th><th class="num xcol">津貼</th><th class="num xcol">加班費</th><th class="num">小計</th></tr></thead><tbody>' +
       rows.map(function (d) {
         var ok = d.status === 'ok';
-        return '<tr class="click' + (ok ? '' : ' holdrow') + '" data-dday="' + esc(d.eid) + '|' + d.date.slice(0, 7) + '|' + d.date + '" tabindex="0">' + td('日期', shortDate(d.date) + '（' + d.wk + '）' + (d.holiday ? ' <span class="dot">假</span>' : ''), 'nowrap') + td('員編', esc(d.eid)) + td('姓名', esc(mask(d.name)), 'nowrap') + td('原屬專案', esc(d.home)) + td('成本歸屬', ok ? esc(d.costProj) : '—') +
-          td('班表', esc(shiftText(d.raw)), 'raw') + td('上班打卡', d.punchIn != null ? PT.secText(d.punchIn) : '<span class="bad">缺</span>', 'nowrap') + td('下班打卡', d.punchOut != null ? PT.secText(d.punchOut) : '<span class="bad">缺</span>', 'nowrap') +
-          td('狀態', ok ? '正常' : '<span class="tag warn">' + PT.STATUS[d.status].label + '</span>') + td('休息扣', ok && d.restMin ? hm(d.restMin) : '—', 'num') + td('遲到', ok && d.lateMin ? d.lateMin + '分' : '—', 'num') + td('正常工時', ok ? hm(d.normalMin) : '—', 'num') + td('加班', ok && d.otMin ? hm(d.otMin) : '—', 'num') +
-          td('薪資', ok ? money(d.wage) : '—', 'num') + td('津貼', ok && d.allowance ? money(d.allowance) : '—', 'num') + td('加班費', ok && d.otPay ? money(d.otPay) : '—', 'num') + td('小計', ok ? money(d.wage + d.allowance + d.otPay) : '暫不計', 'num strong') + '</tr>';
+        return '<tr class="click' + (ok ? '' : ' holdrow') + '" data-dday="' + esc(d.eid) + '|' + d.date.slice(0, 7) + '|' + d.date + '" tabindex="0">' + td('日期', shortDate(d.date) + '（' + d.wk + '）' + (d.holiday ? ' <span class="dot">假</span>' : ''), 'nowrap') + td('員編', esc(d.eid), 'mx') + td('姓名', esc(mask(d.name)), 'nowrap') + td('原屬專案', esc(d.home), 'xcol') + td('專案', ok ? esc(d.costProj) : esc(d.home), 'mx') +
+          td('班表', esc(shiftText(d.raw)), 'raw mx') + td('上班打卡', d.punchIn != null ? PT.secText(d.punchIn) : '<span class="bad">缺</span>', 'nowrap xcol') + td('下班打卡', d.punchOut != null ? PT.secText(d.punchOut) : '<span class="bad">缺</span>', 'nowrap xcol') +
+          td('狀態', ok ? '正常' : '<span class="tag warn">' + PT.STATUS[d.status].label + '</span>') + td('休息扣', ok && d.restMin ? hm(d.restMin) : '—', 'num xcol') + td('遲到', ok && d.lateMin ? d.lateMin + '分' : '—', 'num xcol') + td('正常工時', ok ? hm(d.normalMin) : '—', 'num mx') + td('加班', ok && d.otMin ? hm(d.otMin) : '—', 'num mx') +
+          td('薪資', ok ? money(d.wage) : '—', 'num xcol') + td('津貼', ok && d.allowance ? money(d.allowance) : '—', 'num xcol') + td('加班費', ok && d.otPay ? money(d.otPay) : '—', 'num xcol') + td('小計', ok ? money(d.wage + d.allowance + d.otPay) : '暫不計', 'num strong') + '</tr>';
       }).join('') + '</tbody></table></div>';
     if (pages > 1) body += '<div class="row pager"><button class="btn ghost sm" data-dpage="' + (pg - 1) + '"' + (pg ? '' : ' disabled') + '>← 上一頁</button><span>第 ' + (pg + 1) + ' / ' + pages + ' 頁（每頁 ' + per + ' 筆）</span><button class="btn ghost sm" data-dpage="' + (pg + 1) + '"' + (pg < pages - 1 ? '' : ' disabled') + '>下一頁 →</button></div>';
     return h + card('', body);
@@ -1549,15 +1567,24 @@
     return h;
   }
   function viewBoss() {
-    var h = '<section class="card"><div class="head-row"><h1>成本報表　' + monthLabel(curMonth()) + '</h1></div>' + (UI.month === '全部' ? '<p class="muted small">成本報表以月為單位，目前顯示最新月份；要看其他月份，請在上方選擇月份。</p>' : '');
-    h += '<p class="row screen-only"><button class="btn" id="printBoss">列印月報 / 存成 PDF</button><span class="muted">一頁摘要，可直接交給主管（不含個人姓名與薪資）。</span></p>';
-    h += bossReport(curMonth());
-    var tm = monthsList(); if (tm.length > 6) tm = tm.slice(-6);
-    h += innerFold('insight', '' + ico('bulb') + ' 給主管的排班觀察（' + monthLabel(curMonth()) + '）', scheduleInsights(curMonth()), true);
-    h += innerFold('comp', '成本組成（薪資／津貼／加班費，依專案、月份）', compChart(tm, costProjList()), true);
-    h += innerFold('trend', '近幾個月趨勢（各專案）', trendBars(tm, costProjList()), false);
+    var m = curMonth(), ms = monthsList(), ps = costProjList(), tm = ms.length > 6 ? ms.slice(-6) : ms;
+    var h = '<section class="card"><div class="head-row"><h1>成本報表</h1></div>' +
+      '<div class="row screen-only"><button class="btn" id="printBoss">列印 ' + monthLabel(m) + ' 月報 / 存成 PDF</button>' + tip('一頁摘要，可直接交給主管（不含個人姓名與薪資）。列印的是上方選的月份；選「全部月份」時印最新月份。') + '</div>';
+    // 專案 × 月份總表（上方選的月份標藍）
+    var colT = {}, all = 0;
+    h += '<h2>各專案每月人力成本（元）</h2><div class="tbl-wrap"><table class="rtable costsum"><thead><tr><th>專案</th>' + tm.map(function (x) { return '<th class="num' + (x === UI.month ? ' cur' : '') + '">' + (+x.slice(5)) + ' 月</th>'; }).join('') + '<th class="num">合計</th></tr></thead><tbody>' +
+      ps.map(function (p) {
+        var sum = 0;
+        var cells = tm.map(function (x) { var c = getCost(x, p), v = c ? c.total : 0; sum += v; colT[x] = (colT[x] || 0) + v; return td((+x.slice(5)) + ' 月', v ? money(v) : '—', 'num' + (x === UI.month ? ' cur' : '')); }).join('');
+        all += sum;
+        return '<tr>' + td('專案', p + '專案', 'nowrap') + cells + td('合計', money(sum), 'num strong') + '</tr>';
+      }).join('') + '</tbody><tfoot><tr>' + td('', '合計', 'nowrap') + tm.map(function (x) { return td((+x.slice(5)) + ' 月', money(colT[x] || 0), 'num' + (x === UI.month ? ' cur' : '')); }).join('') + td('合計', money(all), 'num strong') + '</tr></tfoot></table></div>';
+    h += '<h2>成本組成（薪資／津貼／加班費）</h2>' + compChart(tm, ps) + '</section>';
+    h += fold(monthLabel(m) + ' 主管月報', '列印出來就是這一頁', bossReport(m), { key: 'boss-report' });
+    h += fold('給主管的排班觀察', monthLabel(m), scheduleInsights(m), { key: 'boss-insight' });
+    h += fold('近幾個月趨勢（各專案）', '', trendBars(tm, ps), { key: 'boss-trend' });
     var vc = viewCost().replace(/^<section class="card">/, '').replace(/<\/section>$/, '');
-    return h + '</section>' + fold('各專案每月人力成本明細', '總表、明細、尚未計入的待處理', vc);
+    return h + fold('各專案每月人力成本明細', '總表、明細、尚未計入的待處理', vc, { key: 'boss-detail' });
   }
 
 
@@ -1805,6 +1832,9 @@
       b.onclick = f; b.onkeydown = function (e) { if (e.key === 'Enter') f(); };
     });
     var sx = $('#showX'); if (sx) sx.onchange = function () { UI.showX = sx.checked; render(); };
+    var sxd = $('#showXd'); if (sxd) sxd.onchange = function () { UI.showXd = sxd.checked; render(); };
+    var pe = $('#payExport'); if (pe) pe.onclick = exportPayList;
+    var de = $('#dExport'); if (de) de.onclick = exportDailyList;
     var q = $('#q'); if (q) q.oninput = function () { UI.q = q.value; var pos = q.selectionStart; render(); var n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
     $$('[data-person]').forEach(function (r) { r.onclick = function () { personModal(r.dataset.person); }; r.onkeydown = function (e) { if (e.key === 'Enter') personModal(r.dataset.person); }; });
     $$('[data-export]').forEach(function (b) { b.onclick = exportConfirm; });

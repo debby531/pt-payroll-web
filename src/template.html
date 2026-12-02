@@ -573,6 +573,17 @@ details.fold .f-body{padding:10px 16px 14px}
 #setMenu .fm-panel{width:220px}
 .badge[hidden]{display:none}
 @media screen and (max-width:640px){#importBtn{order:2}#setMenu.filechip{order:2;flex-basis:auto}}
+/* ==== 第 2 批：表格 ==== */
+.tbl-wrap.tall{max-height:72vh;overflow:auto}
+.pay td.num,.daily td.num{font-variant-numeric:tabular-nums}
+table.costsum .cur{background:var(--accent-soft)}
+.head-row .seg{margin-left:auto}
+.sub{margin:10px 0 0}
+@media screen and (max-width:640px){
+  .tbl-wrap.tall{max-height:none}
+  table.rtable td.mx,table.rtable th.mx{display:none}
+  table.pay tr,table.daily tr{padding:6px 0}
+}
 </style>
 </head>
 <body>
