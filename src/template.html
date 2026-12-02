@@ -600,34 +600,107 @@ h2.grp{margin:16px 0 8px;color:var(--text-2);font-size:.95rem;letter-spacing:.05
 table.pend tr.done td{color:var(--text-2)}
 table.pend tr.done td .bad{color:var(--text-2)}
 .toolbar input[type=search]{min-width:220px}
+/* ================= 新外框：左側導覽＋上方工具列（電腦優先） ================= */
+html{font-size:14px}
+body{background:#f5f6f8}
+:root[data-theme="dark"] body{background:var(--bg)}
+.app{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100vh}
+body.side-mini .app{grid-template-columns:56px minmax(0,1fr)}
+#sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:var(--surface);border-right:1px solid var(--line);overflow-y:auto}
+.sb-brand{padding:14px 16px 10px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.sb-brand b{font-size:1.05rem}
+.sb-brand .ver{font-size:.75rem;color:var(--text-2)}
+#sidebar nav#nav{display:flex;flex-direction:column;gap:1px;padding:8px;max-width:none;margin:0;overflow:visible}
+.sb-group{font-size:.75rem;color:var(--text-2);padding:12px 10px 4px;letter-spacing:.05em}
+#sidebar nav#nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;border-left:3px solid transparent;border-radius:4px;background:none;padding:8px 10px;font-size:.95rem;color:var(--text);cursor:pointer;white-space:nowrap}
+#sidebar nav#nav button:hover:not(:disabled){background:var(--surface-2)}
+#sidebar nav#nav button.on{background:var(--accent-soft);color:var(--accent);font-weight:700;border-left-color:var(--accent)}
+#sidebar nav#nav button:disabled{opacity:.4;cursor:not-allowed}
+#sidebar nav#nav button .ico{opacity:.8}
+#sidebar .badge{margin-left:auto}
+.sb-st{margin-left:auto;color:var(--good);font-weight:700}
+.sb-foot{margin-top:auto;padding:8px;border-top:1px solid var(--line)}
+.sb-foot p{margin:4px 8px 8px}
+.sb-arrow{display:inline-block;width:1.2em;text-align:center}
+body.side-mini .lbl,body.side-mini .sb-foot p{display:none}
+body.side-mini #sidebar nav#nav button{justify-content:center;padding:10px 0}
+body.side-mini .sb-arrow{transform:rotate(180deg)}
+body.side-mini #sidebar .badge{position:absolute;margin:-14px 0 0 18px;transform:scale(.8)}
+body.side-mini .sb-brand{padding:14px 0;align-items:center}
+body.side-mini .sb-brand::before{content:"PT";font-weight:800}
+.app-main{min-width:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
+.tb-gap{flex:1}
+.tb-lab{color:var(--text-2)}
+.tb-names{font-size:.88rem;color:var(--text-2)}
+.topbar .gmonth{display:flex;align-items:center;gap:6px}
+#view{max-width:none;width:100%;padding:16px 20px 40px;margin:0}
+/* 頁面三層 */
+.page-head{display:flex;flex-direction:column;gap:10px;margin:0 0 12px}
+.ph-title{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.ph-title h1{font-size:1.35rem;margin:0}
+.ph-sum{color:var(--text-2)}
+.ph-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ph-tools input[type=search]{min-width:240px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-bottom:12px}
+.panel h2:first-child{margin-top:0}
+.panel.flush-top{border-top-left-radius:0}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.stat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:10px 14px;cursor:pointer;text-align:left}
+.stat:hover{border-color:var(--accent)}
+.stat span{color:var(--text-2);font-size:.85rem}
+.stat b{font-size:1.35rem;font-variant-numeric:tabular-nums}
+.stat.warn b{color:var(--bad)}
+/* 次分頁 */
+.subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:0}
+.subtabs button{border:1px solid transparent;border-bottom:0;background:none;padding:8px 14px;cursor:pointer;color:var(--text-2);border-radius:6px 6px 0 0;margin-bottom:-1px}
+.subtabs button.on{background:var(--surface);border-color:var(--line);color:var(--text);font-weight:700}
+.subtabs .count{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:var(--surface-2);font-size:.8rem;text-align:center}
+.subtabs button.on .count{background:var(--bad);color:#fff}
+.panel.flush-top{border-top:0;border-radius:0 0 6px 6px}
+/* 匯入區縮小 */
+.drop{padding:14px}
+.drop.big{padding:36px 16px}
+/* 小螢幕：側欄自動變窄條（不另外設計手機版） */
+@media screen and (max-width:900px){.app{grid-template-columns:56px minmax(0,1fr)}#sidebar .lbl,#sidebar .sb-foot p{display:none}#sidebar nav#nav button{justify-content:center;padding:10px 0}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{#sidebar,.topbar,.page-head,.subtabs{display:none!important}.app{display:block}}
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol><symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18.5 14.8c2 .7 3.5 2.4 3.5 5.2"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M8 17v-5"/><path d="M13 17V8"/><path d="M18 17v-8"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 3v5h7V3"/><path d="M7 21v-7h10v7"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.5v.7"/><path d="M12 17h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 21h16"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol><symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.3 1 2.2h5.2c0-.9.4-1.7 1-2.2A6 6 0 0 0 12 3z"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol></svg>
-<header class="top">
-  <div class="bar1">
-    <div class="brand">PT 兼職薪資核算 <span class="ver">第11版</span><small><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> 資料只在本機瀏覽器計算，不上傳</small></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol><symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18.5 14.8c2 .7 3.5 2.4 3.5 5.2"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M8 17v-5"/><path d="M13 17V8"/><path d="M18 17v-8"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 3v5h7V3"/><path d="M7 21v-7h10v7"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.5v.7"/><path d="M12 17h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 21h16"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol><symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.3 1 2.2h5.2c0-.9.4-1.7 1-2.2A6 6 0 0 0 12 3z"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol></svg>
+<div class="app">
+<aside id="sidebar" aria-label="導覽">
+  <div class="sb-brand"><b class="lbl">PT 兼職薪資核算</b><span class="ver lbl">第11版</span></div>
+  <nav id="nav" aria-label="功能">
+    <div class="sb-group lbl">每月作業</div>
+      <button data-tab="home" title="總覽"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg><span class="lbl">總覽</span></button>
+      <button data-tab="import" title="① 匯入資料"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg><span class="lbl">① 匯入資料</span><span class="sb-st" id="navImp"></span></button>
+      <button data-tab="pending" title="② 待處理"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg><span class="lbl">② 待處理</span><span class="badge" id="navPend" hidden></span></button>
+      <button data-tab="pay" title="③ 薪資明細"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span class="lbl">③ 薪資明細</span></button>
+      <button data-tab="boss" title="④ 人力成本"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span class="lbl">④ 人力成本</span></button>
+      <button data-tab="daily" title="每日查詢"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg><span class="lbl">每日查詢</span></button>
+    <div class="sb-group lbl">設定</div>
+      <button data-tab="rules" title="規則設定"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg><span class="lbl">規則設定</span></button>
+      <button data-tab="hol" title="國定假日"><svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg><span class="lbl">國定假日</span></button>
+      <button data-tab="log" title="變更紀錄"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg><span class="lbl">變更紀錄</span></button>
+      <button data-tab="help" title="使用說明"><svg class="ico" aria-hidden="true"><use href="#i-help"/></svg><span class="lbl">使用說明</span></button>
+  </nav>
+  <div class="sb-foot"><p class="muted small lbl"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> 資料只在本機瀏覽器計算，不上傳</p><button type="button" id="sbToggle" class="side-link" title="收合／展開側欄"><span class="sb-arrow">«</span><span class="lbl"> 收合側欄</span></button></div>
+</aside>
+<div class="app-main">
+  <header class="topbar">
+    <div id="topMonth" class="gmonth"></div>
     <div id="gsearch" class="gsearch" hidden><input type="search" placeholder="搜尋同仁（員編或姓名）  /" aria-label="搜尋同仁"><div class="gs-res fm-panel menu-list" hidden></div></div>
-    <button type="button" id="importBtn" class="btn sm"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg> 匯入 Excel</button>
-    <div id="setMenu" class="filechip"></div>
+    <span class="tb-gap"></span>
+    <button type="button" id="importBtn" class="btn ghost sm"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg> 匯入 Excel</button>
+    <button type="button" id="exportBtn" class="btn ghost sm" hidden><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> 下載完整報表</button>
+    <label class="chk tb-names"><input type="checkbox" id="nameToggle"> 顯示完整姓名</label>
     <span id="fileChip" class="chip off"></span>
     <input type="file" id="hiddenFile" multiple accept=".xlsx,.xls,.xlsm,.csv" hidden>
-  </div>
-</header>
-<div class="layout">
-  <div class="maincol">
-    <div id="kpi"></div>
-    <nav id="nav" aria-label="功能">
-      <button data-tab="home"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg>本月進度</button>
-      <button data-tab="import"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg>匯入資料</button>
-      <button data-tab="pending"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>待處理<span class="badge" id="navPend" hidden></span></button>
-      <button data-tab="pay"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg>薪資明細</button>
-      <button data-tab="boss"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg>成本報表</button>
-      <button data-tab="daily"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg>每日查詢</button>
-    </nav>
-    <div id="rulesBar" class="rules-bar" hidden></div>
-    <main id="view"></main>
-  </div>
+  </header>
+  <div id="rulesBar" class="rules-bar" hidden></div>
+  <main id="view"></main>
+</div>
 </div>
 <div id="printArea"></div>
 <div id="modal" hidden role="dialog" aria-modal="true"><div id="modalBody" tabindex="-1"></div></div>

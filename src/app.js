@@ -563,7 +563,7 @@
       var cur = !s[2] && steps.slice(0, i).every(function (x) { return x[2]; });
       return '<li class="' + (s[2] ? 'done' : cur ? 'cur' : '') + '"><span class="pg-dot">' + (s[2] ? '✓' : i + 1) + '</span><div><b>' + s[1] + '</b><small>' + s[3] + '</small></div>' + (s[0] === 'import' ? '' : '<button class="btn ' + (cur ? '' : 'ghost') + ' sm" data-step="' + s[4] + '" data-m="' + m + '">' + (cur ? '去處理' : '查看') + '</button>') + '</li>';
     }).join('') + '</ol>';
-    return card(monthLabel(m) + ' 的工作進度', h + '<p class="row"><button class="btn ghost" id="bundleBtn">' + ico('download') + ' 一鍵產出本月報表</button>' + tip('一次產出：完整 Excel、主管月報、全部同仁薪資單（月報與薪資單合在同一個列印視窗）。') + '</p>', 'progcard');
+    return panel('<h2>本月工作進度</h2>' + h, 'progcard');
   }
   function dataFileCard() {
     var h;
@@ -708,8 +708,9 @@
   function render() {
     var has = R && R.days.length;
     $$('#nav button').forEach(function (b) {
-      b.classList.toggle('on', b.dataset.tab === UI.tab);
+      b.classList.toggle('on', b.dataset.tab === UI.tab && !(b.dataset.tab === 'rules' && UI.holNav));
       b.disabled = !has && ['pending', 'pay', 'boss', 'daily'].indexOf(b.dataset.tab) >= 0;
+      if (b.dataset.tab === 'hol') b.classList.toggle('on', UI.tab === 'rules' && UI.holNav);
     });
     var hc = holdCount();
     $('#navPend').textContent = hc ? hc : '';
@@ -746,6 +747,11 @@
   function td(label, html, cls) { return '<td data-label="' + label + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + html + '</td>'; }
 
   /* ---------- 首頁 ---------- */
+  // 每頁固定結構：標題列（頁名＋一行摘要）→ 頁面工具列（篩選＋按鈕，第一顆實心是主要動作）→ 內容
+  function pageHead(title, summary, tools) {
+    return '<div class="page-head"><div class="ph-title"><h1>' + title + '</h1>' + (summary ? '<span class="ph-sum">' + summary + '</span>' : '') + '</div>' + (tools ? '<div class="ph-tools">' + tools + '</div>' : '') + '</div>';
+  }
+  function panel(body, cls) { return '<section class="panel' + (cls ? ' ' + cls : '') + '">' + body + '</section>'; }
   function dropZone(big) {
     return '<label class="drop' + (big ? ' big' : '') + '" id="drop" tabindex="0">' +
       '<input type="file" id="fileIn" multiple accept=".xlsx,.xls,.xlsm,.csv">' +
@@ -794,7 +800,9 @@
         return card('最近變更（前 3 筆）', LOG.length ? '<ul class="exlist">' + LOG.slice(0, 3).map(function (e) { return '<li><span class="muted small">' + new Date(e.t).toLocaleString('zh-TW') + '</span> <b>' + esc(e.label) + '</b> ' + esc(e.extra || '') + '</li>'; }).join('') + '</ul><p><button class="btn ghost sm" data-goto="log">看全部變更紀錄 →</button></p>' : '<p class="muted">目前沒有紀錄。</p>');
       }
     };
-    h = reminderCard() + blocks.progress();
+    var m0 = curMonth();
+    h = pageHead('總覽', monthLabel(m0) + (UI.month === '全部' ? '（選「全部月份」時，工作進度顯示最新月份）' : ''), '<button class="btn" id="bundleBtn">' + ico('download') + ' 一鍵產出本月報表</button>' + tip('一次產出：完整 Excel、主管月報、全部同仁薪資單（月報與薪資單合在同一個列印視窗）。')) +
+      statsRow() + reminderCard() + blocks.progress();
     return h;
   }
   var HOME_BLOCKS = [
@@ -831,14 +839,27 @@
     return '<button class="tile ' + (tone || '') + '" data-goto="' + goto + '"><span class="t-label">' + label + '</span><span class="t-val">' + val + '</span><span class="t-sub">' + esc(sub) + '</span></button>';
   }
   function viewImport() {
-    var h = card('', '<h1>匯入資料</h1><p class="lead" style="margin:0">把班表、打卡紀錄（或補登後的新檔案）拖進來。可以一次選多個檔案，不分先後，原始檔不需修改。</p>' + dropZone(!DB.imports.length) +
-      '<p class="muted small">補登或修正後，直接再匯入一次更新後的檔案：同檔名會整份取代；不同檔名時，同一人同一天以<b>後匯入</b>的資料為準。系統不提供在畫面上改時間，以確保以原始資料為準。</p>', 'slim');
-    if (DB.imports.length) {
+    var n = DB.imports.length;
+    var h = pageHead('匯入資料', n ? '已匯入 ' + n + ' 個檔案' : '尚未匯入', '<button class="btn" id="pickFiles">' + ico('upload') + ' 選擇檔案</button>' +
+      tip('把班表、打卡紀錄（或補登後的新檔案）拖進來，可以一次選多個檔案，不分先後，原始檔不需修改。補登或修正後，直接再匯入一次：同檔名會整份取代；不同檔名時，同一人同一天以<b>後匯入</b>的資料為準。系統不提供在畫面上改時間，以確保以原始資料為準。'));
+    h += panel(dropZone(!n));
+    if (R && R.days.length) {
+      // 各月份資料是否齊全：一眼看出缺班表或缺打卡
+      var rows = monthsList().map(function (m) {
+        var ds = R.days.filter(function (d) { return d.date.slice(0, 7) === m; });
+        var sch = ds.filter(function (d) { return d.raw; }).length, pun = ds.filter(function (d) { return d.hasPunchRow; }).length;
+        var ok = ds.filter(function (d) { return d.status === 'ok'; }).length, hold = ds.filter(function (d) { return PT.STATUS[d.status].kind === 'hold'; }).length;
+        var st = !sch ? '<span class="tag warn">缺班表</span>' : !pun ? '<span class="tag warn">缺打卡</span>' : hold ? '<span class="tag warn">' + hold + ' 筆待處理</span>' : '<span class="tag good">齊全</span>';
+        return '<tr>' + td('月份', monthLabel(m), 'nowrap') + td('排班（人・天）', sch, 'num') + td('有打卡（人・天）', pun, 'num') + td('已計薪', ok, 'num') + td('待處理', hold ? '<button class="link" data-goto="pending" data-month="' + m + '">' + hold + '</button>' : '0', 'num') + td('狀態', st) + '</tr>';
+      }).join('');
+      h += panel('<h2>各月份資料</h2><div class="tbl-wrap"><table class="rtable"><thead><tr><th>月份</th><th class="num">排班（人・天）</th><th class="num">有打卡（人・天）</th><th class="num">已計薪</th><th class="num">待處理</th><th>狀態</th></tr></thead><tbody>' + rows + '</tbody></table></div>');
+    }
+    if (n) {
       var ms = {}; DB.imports.forEach(function (x) { (x.months || []).forEach(function (m) { ms[m] = 1; }); });
       var tools = '<div class="row filters"><input type="search" id="fq" data-search="fileQ" placeholder="搜尋檔名" value="' + esc(UI.fileQ || '') + '" aria-label="搜尋檔名">' +
         '<select data-filtersel="fileMonth" aria-label="月份"><option value="">全部月份</option>' + Object.keys(ms).sort().reverse().map(function (m) { return '<option value="' + m + '"' + (UI.fileMonth === m ? ' selected' : '') + '>' + monthLabel(m) + '</option>'; }).join('') + '</select>' +
         '<select data-filtersel="fileKind" aria-label="種類"><option value="">全部種類</option>' + ['班表', '打卡紀錄', '其他加扣項'].map(function (k) { return '<option' + (UI.fileKind === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></div>';
-      h += fold('已匯入的檔案', DB.imports.length + ' 個', tools + importsTable() + '<p class="row"><button class="btn ghost" id="clearAll">' + ico('trash') + ' 清除目前資料</button></p>');
+      h += fold('已匯入的檔案', n + ' 個', tools + importsTable() + '<p class="row"><button class="btn ghost" id="clearAll">' + ico('trash') + ' 清除目前資料</button></p>');
     }
     return h + templatesCard();
   }
@@ -879,42 +900,36 @@
     var miss = list.filter(function (d) { return d.status === 'missing'; });
     var un = miss.filter(function (d) { return !UI.notified[d.eid + '|' + d.date]; }).length;
     var pin = miss.length && UI.month !== '全部' ? payInfo(UI.month) : null, other = holdCount('all') - holdCount();
-    // 上方：標題＋筆數一行；工具列一行（搜尋、主要動作、次要動作）
-    var h = '<section class="card"><div class="head-row"><h1>待處理　' + (UI.month === '全部' ? '全部月份' : monthLabel(UI.month)) + ' ' + tip('以下資料系統<b>沒有修改、也沒有補值</b>，只做標記。處理完成後，重新匯入更新後的檔案，系統會自動重算。點任一列可看那位同仁的薪資單。') + '</h1>' +
-      '<span class="muted">' + (list.length ? '共 <b>' + list.length + '</b> 筆' : '') + (other > 0 ? (list.length ? '・' : '') + '其他月份還有 ' + other + ' 筆 <button class="link" data-month="全部">看全部月份</button>' : '') + '</span></div>' +
-      '<div class="toolbar"><input type="search" id="pq" data-search="pendQ" placeholder="搜尋員編、姓名或專案" value="' + esc(UI.pendQ || '') + '" aria-label="搜尋">' +
+    var sum = (list.length ? '共 <b>' + list.length + '</b> 筆' : '沒有需要處理的資料') + (other > 0 ? '・其他月份還有 ' + other + ' 筆 <button class="link" data-month="全部">看全部月份</button>' : '');
+    var tools = '<input type="search" id="pq" data-search="pendQ" placeholder="搜尋員編、姓名或專案" value="' + esc(UI.pendQ || '') + '" aria-label="搜尋">' +
       (miss.length ? '<button class="btn" data-sendnotice="' + esc(UI.month) + '"' + (un ? '' : ' disabled') + '>' + ico('mail') + ' 寄出補登通知' + (un ? '（' + un + ' 筆）' : '') + '</button>' +
         '<button class="btn ghost" id="copyNotice"' + (un ? '' : ' disabled') + '>' + ico('copy') + ' 複製整份名單</button>' : '') +
       '<button class="btn ghost" data-export="1">匯出 Excel</button>' +
-      (miss.length ? (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : '<button class="link small" data-goto="rules">設定發薪日</button>') +
-        tip('「寄出補登通知」：逐位確認收件人與內容（可修改、可取消勾選），再用逐則複製或下載清單寄出，寄出後自動標記已通知。「複製整份名單」：把還沒通知的人整理成一段文字。表格每列的「複製通知」只複製那位同仁的訊息。訊息含完整姓名，請注意傳送對象。系統不會自己寄出訊息。') : '') +
-      '</div></section>';
-    if (!list.length) h += '<section class="card"><p class="good-box" style="margin:0">✓ 這個範圍沒有需要處理的資料。</p></section>';
-    var firstOpen = true;
-    groups.forEach(function (g) {
-      var items = list.filter(function (d) { return g.st.indexOf(d.status) >= 0; });
-      if (!items.length) return;
-      var gk = 'p-' + g.title, gOpen = isOpen(gk, firstOpen && g.st[0] !== 'nosched'); firstOpen = false;
-      var isMiss = g.st[0] === 'missing';
-      // 這一類每筆的「怎麼處理」都一樣時，只在上方寫一次
-      var acts = items.map(function (d) { return d.action; }).filter(function (a, i, arr) { return arr.indexOf(a) === i; });
-      var oneAct = acts.length === 1 && !items.some(function (d) { return d.unknownNotes && d.unknownNotes.length === 1; });
-      var desc = oneAct ? (isMiss ? '' : g.desc + ' ') + '<b>怎麼處理：</b>' + esc(acts[0]) : g.desc;
-      h += '<details class="card fold" data-fold="' + esc(gk) + '"' + (gOpen ? ' open' : '') + '><summary><span class="f-title">' + g.title + '</span><span class="f-sum"><span class="count">' + items.length + ' 筆</span>' +
-        (isMiss ? '<span class="muted small">　已通知 ' + items.filter(function (d) { return UI.notified[d.eid + '|' + d.date]; }).length + '／' + items.length + '</span>' : '') + '</span><span class="f-chev" aria-hidden="true">▾</span></summary><div class="f-body"><p class="muted small">' + desc + '</p>';
-      if (g.st[0] === 'badcell') h += '<p class="row"><button class="btn ghost sm" id="copyPM">' + ico('copy') + ' 複製「班表問題」給專案主管</button>' + tip('依專案整理，方便專案主管確認或修正班表。') + '</p>';
-      h += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr>' + (isMiss ? '<th><label class="chk" title="整類全部標記／取消已通知"><input type="checkbox" data-notifyall="1"' + (items.every(function (d) { return UI.notified[d.eid + "|" + d.date]; }) ? ' checked' : '') + ' aria-label="全部已通知"> 已通知</label></th>' : '') + '<th>日期</th><th>員編</th><th>姓名</th><th>專案</th><th>班表</th><th>上班打卡</th><th>下班打卡</th><th>原因</th>' + (oneAct ? '' : '<th>怎麼處理</th>') + (isMiss ? '<th></th>' : '') + '</tr></thead><tbody>' +
-        items.map(function (d) {
-          var k = d.eid + '|' + d.date;
-          return '<tr class="click' + (UI.notified[k] ? ' done' : '') + '" data-dday="' + esc(d.eid) + '|' + d.date.slice(0, 7) + '|' + d.date + '" tabindex="0" title="點一下看這位同仁的薪資單">' + (isMiss ? td('已通知', '<input type="checkbox" class="big-chk" data-notify="' + esc(k) + '"' + (UI.notified[k] ? ' checked' : '') + ' aria-label="已通知">') : '') +
-            td('日期', shortDate(d.date) + '（' + d.wk + '）', 'nowrap') + td('員編', esc(d.eid), 'mx') + td('姓名', esc(mask(d.name)), 'nowrap') + td('專案', esc(d.home), 'mx') + td('班表', '<span title="班表原文：' + esc(String(d.raw == null ? '' : d.raw).replace(/\n/g, ' ')) + '">' + esc(shiftText(d.raw)) + '</span>', 'raw') +
-            td('上班打卡', d.punchIn != null ? PT.secText(d.punchIn) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap mx') +
-            td('下班打卡', d.punchOut != null ? PT.secText(d.punchOut) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap mx') +
-            td('原因', esc(d.reason)) + (oneAct ? '' : td('怎麼處理', esc(d.action) + (d.unknownNotes && d.unknownNotes.length === 1 ? '<br><button class="btn ghost sm" data-ign="' + esc(d.unknownNotes[0]) + '">＋新增備註規則</button>' : ''))) +
-            (isMiss ? td('', '<button class="btn ghost sm" data-pnotice="' + esc(d.eid) + '" title="複製這位同仁的補登通知">' + ico('copy') + ' 複製通知</button>', 'nowrap') : '') + '</tr>';
-        }).join('') + '</tbody></table></div></div></details>';
-    });
-    return h;
+      (miss.length ? (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : '<button class="link small" data-goto="rules">設定發薪日</button>') : '') +
+      tip('以下資料系統<b>沒有修改、也沒有補值</b>，只做標記；處理完成後重新匯入更新後的檔案即可重算。點任一列可看那位同仁的薪資單。「寄出補登通知」：逐位確認內容後用逐則複製或下載清單寄出，寄出後自動標記已通知；「複製整份名單」：把還沒通知的人整理成一段文字；每列「複製通知」只複製那位同仁的訊息。訊息含完整姓名，請注意傳送對象。系統不會自己寄出訊息。');
+    var h = pageHead('待處理　' + (UI.month === '全部' ? '全部月份' : monthLabel(UI.month)), sum, tools);
+    var gs = groups.map(function (g) { return { g: g, items: list.filter(function (d) { return g.st.indexOf(d.status) >= 0; }) }; }).filter(function (x) { return x.items.length; });
+    if (!gs.length) return h + panel('<p class="good-box" style="margin:0">✓ 這個範圍沒有需要處理的資料。</p>');
+    var cur = gs.filter(function (x) { return x.g.st[0] === UI.pendTab; })[0] || gs[0];
+    // 次分頁：每一類一個，有資料才出現
+    h += '<div class="subtabs">' + gs.map(function (x) { return '<button data-ptab="' + x.g.st[0] + '" class="' + (x === cur ? 'on' : '') + '">' + x.g.title + ' <span class="count">' + x.items.length + '</span></button>'; }).join('') + '</div>';
+    var g = cur.g, items = cur.items, isMiss = g.st[0] === 'missing';
+    var acts = items.map(function (d) { return d.action; }).filter(function (a, i, arr) { return arr.indexOf(a) === i; });
+    var oneAct = acts.length === 1 && !items.some(function (d) { return d.unknownNotes && d.unknownNotes.length === 1; });
+    var desc = oneAct ? (isMiss ? '' : g.desc + ' ') + '<b>怎麼處理：</b>' + esc(acts[0]) : g.desc;
+    var body = '<p class="muted small" style="margin-top:0">' + desc + (isMiss ? '　已通知 ' + items.filter(function (d) { return UI.notified[d.eid + '|' + d.date]; }).length + '／' + items.length : '') + '</p>';
+    if (g.st[0] === 'badcell') body += '<p class="row"><button class="btn ghost sm" id="copyPM">' + ico('copy') + ' 複製「班表問題」給專案主管</button>' + tip('依專案整理，方便專案主管確認或修正班表。') + '</p>';
+    body += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr>' + (isMiss ? '<th><label class="chk" title="整類全部標記／取消已通知"><input type="checkbox" data-notifyall="1"' + (items.every(function (d) { return UI.notified[d.eid + '|' + d.date]; }) ? ' checked' : '') + ' aria-label="全部已通知"> 已通知</label></th>' : '') + '<th>日期</th><th>員編</th><th>姓名</th><th>專案</th><th>班表</th><th>上班打卡</th><th>下班打卡</th><th>原因</th>' + (oneAct ? '' : '<th>怎麼處理</th>') + (isMiss ? '<th></th>' : '') + '</tr></thead><tbody>' +
+      items.map(function (d) {
+        var k = d.eid + '|' + d.date;
+        return '<tr class="click' + (UI.notified[k] ? ' done' : '') + '" data-dday="' + esc(d.eid) + '|' + d.date.slice(0, 7) + '|' + d.date + '" tabindex="0" title="點一下看這位同仁的薪資單">' + (isMiss ? td('已通知', '<input type="checkbox" class="big-chk" data-notify="' + esc(k) + '"' + (UI.notified[k] ? ' checked' : '') + ' aria-label="已通知">') : '') +
+          td('日期', shortDate(d.date) + '（' + d.wk + '）', 'nowrap') + td('員編', esc(d.eid)) + td('姓名', esc(mask(d.name)), 'nowrap') + td('專案', esc(d.home)) + td('班表', '<span title="班表原文：' + esc(String(d.raw == null ? '' : d.raw).replace(/\n/g, ' ')) + '">' + esc(shiftText(d.raw)) + '</span>', 'raw') +
+          td('上班打卡', d.punchIn != null ? PT.secText(d.punchIn) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap') +
+          td('下班打卡', d.punchOut != null ? PT.secText(d.punchOut) : '<span class="bad">' + (d.hasPunchRow ? '空白' : '無紀錄') + '</span>', 'nowrap') +
+          td('原因', esc(d.reason)) + (oneAct ? '' : td('怎麼處理', esc(d.action) + (d.unknownNotes && d.unknownNotes.length === 1 ? '<br><button class="btn ghost sm" data-ign="' + esc(d.unknownNotes[0]) + '">＋新增備註規則</button>' : ''))) +
+          (isMiss ? td('', '<button class="btn ghost sm" data-pnotice="' + esc(d.eid) + '" title="複製這位同仁的補登通知">' + ico('copy') + ' 複製通知</button>', 'nowrap') : '') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+    return h + panel(body, 'flush-top');
   }
   function pmText() {
     var by = {};
@@ -1358,22 +1373,21 @@
     inp.onkeydown = function (e) { if (e.key === 'Enter') { var l = find(); if (l.length) open(l[0].eid); } else if (e.key === 'Escape') { inp.value = ''; res.hidden = true; inp.blur(); } };
     document.addEventListener('click', function (e) { if (!box.contains(e.target)) res.hidden = true; });
   }
+  // 上方工具列：月份、匯出、顯示姓名（資料檔狀態在 renderChip）
   function renderKpi() {
-    var k = $('#kpi'); if (!k) return;
-    if (!(R && R.days.length)) { k.innerHTML = ''; return; }
+    var has = R && R.days.length, k = $('#topMonth');
+    if (k) k.innerHTML = has ? '<span class="tb-lab">月份</span>' + monthButtons(UI.month, true) : '';
+    var eb = $('#exportBtn'); if (eb) eb.hidden = !has;
+    var nt = $('#nameToggle'); if (nt) nt.checked = !!UI.showNames;
+    var ni = $('#navImp'); if (ni) ni.textContent = DB.imports.length ? '✓' : '';
+  }
+  function statsRow() {
     var all = UI.month === '全部', total = 0;
     Object.keys(R.cost).forEach(function (x) { if (all || R.cost[x].month === UI.month) total += R.cost[x].total; });
     var ppl = {}; R.people.forEach(function (p) { if (p.t.paidDays && (all || p.month === UI.month)) ppl[p.eid] = 1; });
     var pd = pending().filter(inMonth), miss = pd.filter(function (d) { return d.status === 'missing'; }).length, abn = pd.filter(function (d) { return ['early', 'badcell', 'rule', 'badpunch', 'dup'].indexOf(d.status) >= 0; }).length;
-    var ms = monthsList(), range = ms.length ? (+ms[0].slice(5)) + (ms.length > 1 ? '–' + (+ms[ms.length - 1].slice(5)) : '') + ' 月' : '';
-    k.innerHTML = '<div class="kpi"><div class="kpi-head"><div class="gmonth"><span>月份</span>' + monthButtons(UI.month, true) + '</div></div><div class="kpi-row' + (abn ? '' : ' n3') + '">' +
-      '<button class="kpi-i" data-kgo="boss"><span>人力成本' + (all ? '（' + range + '合計）' : '') + '</span><b>' + money(total) + ' 元</b></button>' +
-      '<button class="kpi-i" data-kgo="pay"><span>計薪人數</span><b>' + Object.keys(ppl).length + ' 人</b></button>' +
-      '<button class="kpi-i' + (miss ? ' warn' : '') + '" data-kgo="pending" title="缺卡，補登前不計薪"><span>待補登</span><b>' + miss + ' 筆</b></button>' +
-      (abn ? '<button class="kpi-i warn" data-kgo="pending" title="早退、班表看不懂、規則無法套用、打卡異常、重複排班"><span>異常提醒</span><b>' + abn + ' 筆</b></button>' : '') +
-      '<button class="btn kpi-x" data-kact="export">' + ico('download') + ' 下載完整 Excel 報表</button></div></div>';
-    $$('#kpi [data-kgo]').forEach(function (b) { b.onclick = function () { go(b.dataset.kgo); }; });
-    $$('#kpi [data-kact]').forEach(function (b) { b.onclick = exportConfirm; });
+    var st = function (label, val, go, warn) { return '<button class="stat' + (warn ? ' warn' : '') + '" data-goto="' + go + '"><span>' + label + '</span><b>' + val + '</b></button>'; };
+    return '<div class="stats">' + st('人力成本', money(total) + ' 元', 'boss') + st('計薪人數', Object.keys(ppl).length + ' 人', 'pay') + st('待補登', miss + ' 筆', 'pending', miss) + st('其他異常', abn + ' 筆', 'pending', abn) + '</div>';
   }
 
   /* 個人薪資明細：選月份、選員工，直接在頁面上看 */
@@ -1606,7 +1620,7 @@
   }
   function viewBoss() {
     var m = curMonth(), ms = monthsList(), ps = costProjList(), tm = ms.length > 6 ? ms.slice(-6) : ms;
-    var h = '<section class="card"><div class="head-row"><h1>成本報表</h1></div>' +
+    var h = '<section class="card"><div class="head-row"><h1>人力成本</h1></div>' +
       '<div class="row screen-only"><button class="btn" id="printBoss">列印 ' + monthLabel(m) + ' 月報 / 存成 PDF</button>' + tip('一頁摘要，可直接交給主管（不含個人姓名與薪資）。列印的是上方選的月份；選「全部月份」時印最新月份。') + '</div>';
     // 專案 × 月份總表（上方選的月份標藍）
     var colT = {}, all = 0;
@@ -1887,6 +1901,8 @@
       b.onclick = f; b.onkeydown = function (e) { if (e.key === 'Enter') f(); };
     });
     var bb = $('#bundleBtn'); if (bb) bb.onclick = bundleDialog;
+    var pf = $('#pickFiles'); if (pf) pf.onclick = function () { $('#hiddenFile').click(); };
+    document.querySelectorAll('[data-ptab]').forEach(function (b) { b.onclick = function () { UI.pendTab = b.dataset.ptab; render(); }; });
     document.querySelectorAll('[data-notifyall]').forEach(function (c) { c.onclick = function (e) { e.stopPropagation(); c.closest('table').querySelectorAll('[data-notify]').forEach(function (x) { if (c.checked) UI.notified[x.dataset.notify] = 1; else delete UI.notified[x.dataset.notify]; }); markDirty(); render(); }; });
     var sx = $('#showX'); if (sx) sx.onchange = function () { UI.showX = sx.checked; render(); };
     var sxd = $('#showXd'); if (sxd) sxd.onchange = function () { UI.showXd = sxd.checked; render(); };
@@ -2065,7 +2081,16 @@
 
   /* ---------- 啟動 ---------- */
   document.addEventListener('DOMContentLoaded', function () {
-    $$('#nav button[data-tab]').forEach(function (b) { b.onclick = function () { if (!b.disabled) go(b.dataset.tab); }; });
+    $$('#nav button[data-tab]').forEach(function (b) { b.onclick = function () {
+      if (b.disabled) return;
+      if (b.dataset.tab === 'hol') { UI.open = UI.open || {}; UI.open['國定假日'] = true; UI.holNav = true; go('rules'); var hd = document.querySelector('details[data-fold="國定假日"]'); if (hd) hd.scrollIntoView({ block: 'start' }); return; }
+      UI.holNav = false; go(b.dataset.tab);
+    }; });
+    // 側欄可收合（記在這台電腦）
+    try { if (localStorage.getItem('pt-side-mini') === '1') document.body.classList.add('side-mini'); } catch (e) { /* 忽略 */ }
+    $('#sbToggle').onclick = function () { var on = document.body.classList.toggle('side-mini'); try { localStorage.setItem('pt-side-mini', on ? '1' : '0'); } catch (e) { /* 忽略 */ } };
+    $('#exportBtn').onclick = exportConfirm;
+    $('#nameToggle').onchange = function () { UI.showNames = this.checked; render(); };
     $('#hiddenFile').onchange = function () { addFiles(this.files); this.value = ''; };
     $('#importBtn').onclick = function () { $('#hiddenFile').click(); };
     $('#rulesBar').onclick = function (e) { if (e.target.dataset.goto) go(e.target.dataset.goto); };
