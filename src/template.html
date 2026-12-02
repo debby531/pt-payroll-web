@@ -807,7 +807,9 @@ h2.grp{border-left-color:var(--line)}
 .box-sum{color:var(--text-2);font-size:.88rem}
 .box-tools{margin-left:auto;display:flex;gap:8px;align-items:center}
 .box-body{padding:12px 16px}
-.box-body>.tbl-wrap{margin:-12px -16px;border:0;border-radius:0}
+.box-body>.tbl-wrap{margin:0 -16px -12px;border:0;border-radius:0}
+.box-body>.tbl-wrap:first-child{margin-top:-12px}
+.box-desc{margin:0 0 10px}
 .box-body>.tbl-wrap table{margin:0}
 /* ==== 薪資單：實發一行＋應發明細 ==== */
 .paybox2{margin:6px 0 12px}
@@ -838,6 +840,12 @@ table.costsum tbody tr.sup:first-of-type td,table.costsum tr.sup td{border-top:1
 .hbar span{display:block;height:12px;background:var(--accent);border-radius:2px}
 .hbar b{font-variant-numeric:tabular-nums;white-space:nowrap}
 table.costbar td small{color:var(--text-2)}
+/* ==== 呈現優化（2/2） ==== */
+.stat small{color:var(--text-2);font-size:.78rem}
+.tb-more{position:relative}
+.tb-more>summary{min-width:36px;text-align:center;font-weight:700;letter-spacing:.1em}
+.tb-more .fm-panel{right:0;width:220px}
+.progcard .box-body{padding:4px 16px}
 </style>
 </head>
 <body>
@@ -865,10 +873,9 @@ table.costbar td small{color:var(--text-2)}
     <div id="gsearch" class="gsearch" hidden><input type="search" placeholder="搜尋同仁（員編或姓名）  /" aria-label="搜尋同仁"><div class="gs-res fm-panel menu-list" hidden></div></div>
     <span class="tb-gap"></span>
     <button type="button" id="importBtn" class="btn ghost sm"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg> 匯入 Excel</button>
-    <button type="button" id="exportBtn" class="btn ghost sm" hidden><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> 下載完整報表</button>
-    <button type="button" id="themeBtn" class="btn ghost sm" title="切換深色／淺色"></button>
-    <label class="chk tb-names"><input type="checkbox" id="nameToggle"> 顯示完整姓名</label>
+    <button type="button" id="exportBtn" class="btn ghost sm" hidden><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> 下載 Excel</button>
     <span id="fileChip" class="chip off"></span>
+    <details class="filemenu tb-more"><summary class="chip off" aria-label="更多設定" title="更多設定">⋯</summary><div class="fm-panel menu-list"><button type="button" id="themeBtn" class="side-link" title="切換深色／淺色"></button><label class="chk side-chk"><input type="checkbox" id="nameToggle"> 顯示完整姓名</label></div></details>
     <input type="file" id="hiddenFile" multiple accept=".xlsx,.xls,.xlsm,.csv" hidden>
   </header>
   <div id="rulesBar" class="rules-bar" hidden></div>
