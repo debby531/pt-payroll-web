@@ -33,7 +33,8 @@ var PT = (function () {
     ],
     noteRules: [],              // 公司新增的班表備註規則：{ text, type: ignore|rest|support, value }
     backpayNote: '補登完成、重新計算後，依公司規定補發。', // 缺卡日的補發說明（顯示在薪資單）
-    earlyLeave: 'hold'          // 早退：hold=比照缺卡暫不計薪 / deduct=扣早退分鐘（假設）
+    earlyLeave: 'hold',         // 早退：hold=比照缺卡暫不計薪 / deduct=扣早退分鐘（假設）
+    payday: { day: 0, nextMonth: true, remindDays: 3 } // 發薪日（只用來提醒補登通知，不影響計算；day 0＝未設定）
   };
 
   /* ---------- 小工具 ---------- */
