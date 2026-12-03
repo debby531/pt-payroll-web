@@ -922,6 +922,36 @@ table.rtable tr.off td{color:var(--text-2)}
 .ap-box{border-color:var(--warn)}
 .ap-box .box-head{background:var(--warn-bg)}
 @media screen and (min-width:1100px){.topbar{flex-wrap:nowrap}.topbar .gsearch input{width:200px}.topbar .btn,.topbar .chip{white-space:nowrap}}
+/* ==== 字體與排版統一：一種字體、五種字級、兩種粗細（只影響畫面，不影響列印） ==== */
+:root{--fs-xs:.78rem;--fs-sm:.86rem;--fs-md:.93rem;--fs-lg:1.07rem;--fs-xl:1.4rem;--fs-num:1.35rem}
+@media screen{
+  button,input,select,textarea,.btn,.chip,.tag,.notice-msg,td.raw,table.rtable td.raw{font-family:inherit!important;letter-spacing:normal}
+  body{font-size:1rem;line-height:1.55}
+  table,td,th,input,select,textarea,.btn,.menu button,.fm-panel,#toast,.qtip-box{font-variant-numeric:tabular-nums}
+  /* 標題 */
+  h1,.ph-title h1,.head-row h1,.home-start h1,.kpi-title{font-size:var(--fs-xl);font-weight:700;line-height:1.3}
+  h2,.box-head h2,.card-head h2,.logcard .card-head h2,#modal h2{font-size:var(--fs-lg);font-weight:700}
+  h3,.side-sec h3,.pb-col h4{font-size:1rem;font-weight:700}
+  /* 表格：內容、表頭、明細展開，全部同一套 */
+  table,table.daily td,table.daily th,table.pend td,table.rtbl,table.pb-lines,table.days-s,.rate-tbl,table.days tr.exp td,tr.exp ul,tr.exp summary,td.raw,table.rtable td.raw{font-size:var(--fs-md)}
+  thead th,table.rtbl thead th{font-size:var(--fs-sm);font-weight:700}
+  td,th{vertical-align:middle}
+  td.raw{font-weight:400}
+  table.days td.small,table.days-s td.small{font-size:var(--fs-md);line-height:1.45}
+  /* 次要文字 */
+  .small,td.small,.muted.small,.box-sum,.rs-sec .box-sum,.stat span,.t-label,.t-sub,.mtile span,.mtile em,.side-lab,.legend-line,.legend span,.fm-info,.qtip-box,.pwrules,.uc-role,.ro-bar,.pending-page table.pend small,.rs-item .rs-v,.rs-item small,.pb-col li small,.att span,.fm-panel .att span,.tb-names,.cal-w{font-size:var(--fs-sm)}
+  /* 標籤、徽章、分組名稱 */
+  .tag,.badge,.dot,.chip,.ver,.sb-brand .ver,.sb-group,.rs-grp,.rs-nav .rs-grp,.subtabs .count,.stat small,.slip-kind{font-size:var(--fs-xs)}
+  /* 按鈕、輸入欄、選單：同一字級 */
+  .btn,.menu button,#moreBtn,input,select,textarea,table.rtbl input,table.rtbl select,.ms-item,.side-link{font-size:var(--fs-md)}
+  .btn.sm,#modal.drawer .slip-head .btn{font-size:var(--fs-sm)}
+  #sidebar nav#nav button,nav#nav button,nav#nav button.sub{font-size:var(--fs-md)}
+  /* 重點數字 */
+  .stat b,.t-val,.mtile b,.mcard b,.kpi-i b,.hero-side b,.pb-netline b{font-size:var(--fs-num);font-weight:700}
+  .hero-num,.pb-net b{font-weight:700}
+  /* 粗細只用 400、700 */
+  .brand,.t-val,.hero-num,details.fold>summary .f-title{font-weight:700}
+}
 </style>
 </head>
 <body>
