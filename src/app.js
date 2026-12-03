@@ -642,11 +642,11 @@
   /* 從唯讀改成可以修改：重新讀檔（拿最新資料）→ 取得寫入權限 → 接手使用中 */
   /* 開始編輯：沒有人在編輯時才可以（同一個帳號的其他分頁除外） */
   function startEdit() {
-    var h = FILE.handle; if (!h || !hasEditRole(ME)) return;
-    h.getFile().then(function (f) { return f.text(); }).then(function (txt) {
+    var h = FILE.handle; if (!h || !hasEditRole(ME)) return Promise.resolve();
+    return h.getFile().then(function (f) { return f.text(); }).then(function (txt) {
       var lk = lockInfo(JSON.parse(txt));
       if (lk && !(lk.a && lk.a === FILE.meA)) { FILE.roWho = lk.who || '另一位使用者'; FILE.roPrompt = false; renderChip(); toast(FILE.roWho + ' 編輯中，結束編輯後即可編輯'); return; }
-      switchToEdit();
+      return switchToEdit();
     }, function () { toast('無法讀取資料檔'); });
   }
   /* 結束編輯：存檔並讓出編輯權，繼續以唯讀檢視 */
@@ -662,9 +662,9 @@
     });
   }
   function switchToEdit() {
-    var h = FILE.handle; if (!h) return;
+    var h = FILE.handle; if (!h) return Promise.resolve();
     var perm = h.requestPermission ? h.requestPermission({ mode: 'readwrite' }) : Promise.resolve('granted');
-    perm.then(function (pm) {
+    return perm.then(function (pm) {
       if (pm !== 'granted') { toast('未取得存檔權限，維持唯讀'); return; }
       return h.getFile().then(function (f) { return f.text(); }).then(function (t) {
         var o = JSON.parse(t), existingLock = lockInfo(o);
@@ -819,14 +819,46 @@
   }
   function changeMyPw() {
     if (!ME) return;
-    if (FILE.readonly) { toast('唯讀狀態無法變更密碼'); return; }
-    askPassword('先輸入目前的密碼', '為了安全，請先輸入<b>目前</b>的密碼。變更後會一併產生新的復原碼。', false).then(function (cur) {
-      if (!cur) return;
-      verifyPassword(cur).then(function (ok) {
-        if (!ok) { toast('目前的密碼不正確，無法變更'); return; }
-        setOwnPassword('設定新密碼', '請輸入新的密碼。').then(function (d) { if (d) toast('密碼已變更'); });
+    var flow = function () {
+      return askPassword('先輸入目前的密碼', '為了安全，請先輸入<b>目前</b>的密碼。變更後會一併產生新的復原碼。', false).then(function (cur) {
+        if (!cur) return false;
+        return verifyPassword(cur).then(function (ok) {
+          if (!ok) { toast('目前的密碼不正確，無法變更'); return false; }
+          return setOwnPassword('設定新密碼', '請輸入新的密碼。').then(function (d) { if (d) toast('密碼已變更'); return d; });
+        });
       });
-    });
+    };
+    if (FILE.readonly && !hasEditRole(ME)) { accountWrite(flow); return; }
+    if (FILE.readonly) { toast('唯讀狀態無法變更密碼'); return; }
+    flow();
+  }
+  /* 只能檢視的身分（專案主管、檢視者）變更自己的密碼：
+     資料檔沒有人編輯時，讀入最新資料、短暫標記使用中，存檔後立即釋放；有人編輯時請對方結束後再試。 */
+  function accountWrite(fn) {
+    var h = FILE.handle; if (!h || !FILE.key || !ME) return Promise.resolve(false);
+    var perm = h.requestPermission ? h.requestPermission({ mode: 'readwrite' }) : Promise.resolve('granted');
+    var back = function (r) { FILE.readonly = true; FILE.canAuto = false; FILE.lockId = null; FILE.roIv = null; FILE.roWho = ''; startROWatch(); renderChip(); render(); return r; };
+    return perm.then(function (pm) {
+      if (pm !== 'granted') { toast('未取得存檔權限'); return false; }
+      return h.getFile().then(function (f) { return f.text(); }).then(function (t) {
+        var o = JSON.parse(t), lk = lockInfo(o);
+        if (lk) { toast((lk.who || '其他使用者') + ' 編輯中，結束編輯後再設定密碼'); return 'busy'; }
+        return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, FILE.key, b64d(o.data)).then(function (pt) {
+          var d = JSON.parse(new TextDecoder().decode(pt));
+          loadData(d); FILE.keys = o.keys || FILE.keys; FILE.lastSaved = new Date(d.savedAt);
+          ME = userOf(ME.acct) || ME;
+          clearInterval(roTimer);
+          FILE.readonly = false; FILE.canAuto = true; FILE.takeFrom = null; FILE.lockId = b64e(crypto.getRandomValues(new Uint8Array(9)));
+          return acctHash(ME.acct).then(function (a) { FILE.meA = a; return saveNow(); }).then(function (ok) {
+            if (!ok) return false;
+            return Promise.resolve(fn()).then(null, function () { return false; });
+          }).then(function (r) {
+            clearTimeout(markDirty._t);
+            return saveNow({ release: true }).then(function () { return r; });
+          }).then(back, function () { return back(false); });
+        });
+      });
+    }).then(null, function (e) { toast('無法存檔：' + (e && e.message || e)); return false; });
   }
   function myAccountDialog() {
     if (!ME) return;
@@ -936,8 +968,9 @@
             if (!FILE.readonly) {
               logOnly('開始編輯', r.recovered ? '用復原碼登入' : '');
               if (r.recovered || u.mustChange) next = setOwnPassword(r.recovered ? '請設定新密碼' : '首次登入：請設定個人密碼', r.recovered ? '復原碼已使用，系統將產生新的復原碼。' : '目前為臨時密碼。');
-            } else if (u.mustChange || r.recovered) toast('目前為唯讀，無法變更密碼');
-            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast(FILE.readonly && lk ? (lk.who || '另一位使用者') + ' 編輯中，目前為唯讀' : '歡迎，' + meText()); if (FILE.readonly) startROWatch(); });
+            } else if ((u.mustChange || r.recovered) && !hasEditRole(u)) next = accountWrite(function () { return setOwnPassword(r.recovered ? '請設定新密碼' : '首次登入：請設定個人密碼', r.recovered ? '復原碼已使用，系統將產生新的復原碼。' : '目前為臨時密碼。'); });
+            else if (u.mustChange || r.recovered) toast('目前為唯讀，無法變更密碼');
+            next.then(function (res) { renderChip(); go(tabOK('home') ? 'home' : 'boss'); if (res !== 'busy') toast(FILE.readonly && lk ? (lk.who || '另一位使用者') + ' 編輯中，目前為唯讀' : '歡迎，' + meText()); if (FILE.readonly) startROWatch(); });
           };
           if (handle && handle.requestPermission && !ro) return handle.requestPermission({ mode: 'readwrite' }).then(function (p) { FILE.canAuto = p === 'granted'; return takeLock(); }).then(after, after);
           after();
@@ -970,6 +1003,7 @@
   function approvalOn() { return v2() && !!ME; }
   function pendingAp(type, month) { return APPROVALS.filter(function (a) { return a.status === 'pending' && (!type || a.type === type) && (!month || a.month === month); }); }
   function canDecide(a) { return can('admin') && ME && normAcct(a.byAcct) !== normAcct(ME.acct); }
+  function mayDecide(a) { return !!ME && !ME.disabled && ME.role === 'admin' && normAcct(a.byAcct) !== normAcct(ME.acct); } // 審核主管身分（唯讀時需先開始編輯）
   function apTitle(a) { return a.type === 'rules' ? '規則修改：' + a.keys.map(function (k) { return AP_LABEL[k] || k; }).join('、') : (a.type === 'close' ? '關帳 ' : '解除關帳 ') + monthLabel(a.month); }
   function apDesc(k, v) {
     if (v == null) return '（無）';
@@ -1044,12 +1078,13 @@
       var n = Object.keys(monthNets(a.month)).length, hold = pending().filter(function (d) { return d.date.slice(0, 7) === a.month && PT.STATUS[d.status].kind === 'hold'; }).length;
       body += '<p>記錄本月 ' + n + ' 人的實發金額。' + (hold ? '<b class="bad">本月尚有 ' + hold + ' 天待處理。</b>' : '') + '</p>';
     } else body += '<p>刪除關帳時記錄的實發金額。</p>';
-    var mine = !canDecide(a);
+    var mine = !canDecide(a), roAdmin = mine && mayDecide(a) && FILE.readonly;
     openModal('<div class="confirm wide ap-dlg"><h2>' + esc(apTitle(a)) + '</h2>' + body +
-      (mine ? '<p class="alert warn-bg">' + (can('admin') ? '不能核准自己的申請。' : '需由審核主管核准。') + '</p>' : '<textarea id="apNote" class="ap-note" rows="2" maxlength="200" placeholder="備註（選填）" aria-label="備註"></textarea>') +
-      '<div class="row">' + (mine ? '' : '<button class="btn" id="apOk">核准</button><button class="btn ghost" id="apNo">退回</button>') +
+      (roAdmin ? '<p class="alert warn-bg">' + (FILE.roWho ? esc(FILE.roWho) + ' 編輯中，結束編輯後即可審核。' : '目前為唯讀，開始編輯後即可審核。') + '</p>' : mine ? '<p class="alert warn-bg">' + (ME && ME.role === 'admin' ? '不能核准自己的申請。' : '需由審核主管核准。') + '</p>' : '<textarea id="apNote" class="ap-note" rows="2" maxlength="200" placeholder="備註（選填）" aria-label="備註"></textarea>') +
+      '<div class="row">' + (roAdmin && !FILE.roWho ? '<button class="btn" id="apEdit">開始編輯</button>' : '') + (mine ? '' : '<button class="btn" id="apOk">核准</button><button class="btn ghost" id="apNo">退回</button>') +
       (normAcct(a.byAcct) === normAcct(ME.acct) ? '<button class="btn ghost" id="apCancel">撤回申請</button>' : '') + '<button class="btn ghost" id="apClose">關閉</button></div></div>');
     $('#apClose').onclick = closeModal;
+    var ae = $('#apEdit'); if (ae) ae.onclick = function () { closeModal(); startEdit().then(function () { if (!FILE.readonly) apDecideDialog(id); }); };
     var fin = function (st, note) { a.status = st; a.decidedBy = meText(); a.decidedAt = Date.now(); a.note = note || ''; };
     var ac = $('#apCancel'); if (ac) ac.onclick = function () { fin('cancelled'); closeModal(); logOnly('撤回審核申請', apTitle(a)); render(); toast('已撤回'); };
     if (mine) return;
@@ -1080,7 +1115,7 @@
     else if (tab !== 'home') return '';
     if (!list.length) return '';
     return box('待審核', list.length + ' 件等待審核主管核准', '<table class="rtbl"><thead><tr><th>申請</th><th>提出</th><th>時間</th><th></th></tr></thead><tbody>' + list.map(function (a) {
-      return '<tr><td>' + esc(apTitle(a)) + '</td><td>' + esc(a.by) + '</td><td class="nowrap">' + new Date(a.at).toLocaleString('zh-TW') + '</td><td class="nowrap"><button class="btn ' + (canDecide(a) ? '' : 'ghost ') + 'sm" data-apopen="' + a.id + '">' + (canDecide(a) ? '審核' : '查看') + '</button></td></tr>';
+      return '<tr><td>' + esc(apTitle(a)) + '</td><td>' + esc(a.by) + '</td><td class="nowrap">' + new Date(a.at).toLocaleString('zh-TW') + '</td><td class="nowrap"><button class="btn ' + (mayDecide(a) ? '' : 'ghost ') + 'sm" data-apopen="' + a.id + '">' + (mayDecide(a) ? '審核' : '查看') + '</button></td></tr>';
     }).join('') + '</tbody></table>', '', 'ap-box');
   }
   function bindApprovals() { $$('[data-apopen]').forEach(function (b) { b.onclick = function () { apDecideDialog(b.dataset.apopen); }; }); }
