@@ -357,7 +357,7 @@
     if (!FILE.canAuto) { renderChip(); return Promise.resolve(false); }
     FILE.saving = true; renderChip();
     return lockStillMine().then(function (mine) {
-      if (!mine) { FILE.saving = false; goReadonly('另一位使用者已經開啟這個資料檔並開始修改。您這次的修改沒有存進去，請等對方關閉後重新開啟。'); return Promise.reject({ quiet: true }); }
+      if (!mine) { FILE.saving = false; goReadonly(FILE.dirty ? '此資料檔已在其他視窗編輯，最近的修改未儲存。' : '此資料檔已在其他視窗編輯。'); return Promise.reject({ quiet: true }); }
       return encryptText(serialize(), opt);
     }).then(function (txt) {
       return FILE.handle.createWritable().then(function (w) { return w.write(txt).then(function () { return w.close(); }); });
@@ -410,7 +410,7 @@
     }
     // 退出檔案：顯眼的按鈕。存檔、讓出使用權，其他人就可以修改
     var xb = $('#exitBtn'); if (xb) { xb.hidden = !FILE.key; xb.onclick = unlinkDataFile; xb.title = FILE.readonly ? '關閉唯讀檢視' : '存檔並讓出使用權，其他人就可以修改'; }
-    var rb2 = $('#roBar'); if (rb2) { rb2.hidden = !FILE.readonly; if (FILE.readonly) rb2.innerHTML = ico('lock') + ' <b>唯讀開啟</b>：另一位使用者正在修改這個資料檔，您現在只能檢視，不能修改或存檔。對方關閉後，請重新開啟資料檔。'; }
+    var rb2 = $('#roBar'); if (rb2) { rb2.hidden = !FILE.readonly; if (FILE.readonly) rb2.innerHTML = ico('lock') + ' <b>唯讀</b>：資料檔正在其他視窗編輯'; }
     var old = c.querySelector('details'), wasOpen = old && old.open;
     c.className = 'filechip';
     c.innerHTML = '<details class="filemenu"' + (wasOpen ? ' open' : '') + '><summary class="chip ' + cls + '">' + (cls === 'ok' ? ico('save') + ' ' : cls === 'off' ? '' : ico('alert') + ' ') + esc(t) + ' ▾</summary><div class="fm-panel">' + menu + '</div></details>';
@@ -535,10 +535,18 @@
     }, function () { return true; });
   }
   function goReadonly(msg) {
-    FILE.readonly = true; FILE.canAuto = false; stopHB(); renderChip(); startROWatch();
-    openModal('<div class="confirm"><h2>已改為唯讀</h2><p>' + esc(msg) + '</p><p>為避免互相覆蓋，同一時間只能一個人修改。現在可以繼續看資料，但不能修改或存檔。對方關閉後，系統會詢問您是否改成可以修改。</p><div class="row"><button class="btn" id="roOk">知道了</button></div></div>');
+    FILE.readonly = true; FILE.canAuto = false; FILE.lockId = null; stopHB(); renderChip(); startROWatch();
+    openModal('<div class="confirm"><h2>已改為唯讀</h2><p>' + esc(msg) + '</p><div class="row"><button class="btn" id="roOk">確定</button></div></div>');
     $('#roOk').onclick = function () { closeModal(); render(); };
   }
+  /* 同一台電腦的其他分頁開始編輯同一個資料檔時，立即通知這個分頁改為唯讀 */
+  var lockBC = window.BroadcastChannel ? new BroadcastChannel('pt-lock') : null;
+  function fileTag() { return (FILE.name || '') + '|' + ((FILE.keys && FILE.keys[0] && FILE.keys[0].a) || ''); }
+  if (lockBC) lockBC.onmessage = function (e) {
+    var m = e.data || {};
+    if (m.t === 'take' && FILE.key && FILE.lockId && !FILE.readonly && m.f === fileTag() && m.id !== FILE.lockId) goReadonly(FILE.dirty ? '此資料檔已在其他視窗編輯，最近的修改未儲存。' : '此資料檔已在其他視窗編輯。');
+  };
+
   function startHB() { stopHB(); hbTimer = setInterval(function () { if (FILE.lockId && FILE.canAuto && !FILE.readonly && !document.body.classList.contains('locked')) saveNow(); }, HB_MS); }
   function stopHB() { clearInterval(hbTimer); hbTimer = null; }
   var roTimer = null, roAsked = false;
@@ -552,8 +560,8 @@
         var o; try { o = JSON.parse(t); } catch (e) { return; }
         if (lockInfo(o)) return; // 對方還在用
         roAsked = true;
-        openModal('<div class="confirm"><h2>對方已經關閉資料檔</h2><p>現在沒有人在修改這個資料檔。要改成<b>可以修改</b>嗎？系統會先重新讀一次檔案，拿到對方存的最新資料。</p>' +
-          '<div class="row"><button class="btn" id="roEdit">改成可以修改</button><button class="btn ghost" id="roStay">繼續唯讀</button></div></div>');
+        openModal('<div class="confirm"><h2>資料檔已可編輯</h2><p>其他視窗已結束編輯。</p>' +
+          '<div class="row"><button class="btn" id="roEdit">改為可編輯</button><button class="btn ghost" id="roStay">維持唯讀</button></div></div>');
         $('#roStay').onclick = function () { closeModal(); };
         $('#roEdit').onclick = function () { closeModal(); switchToEdit(); };
       }, function () { });
@@ -567,14 +575,14 @@
       if (pm !== 'granted') { toast('沒有取得存檔權限，維持唯讀'); return; }
       return h.getFile().then(function (f) { return f.text(); }).then(function (t) {
         var o = JSON.parse(t);
-        if (lockInfo(o)) { toast('對方又開啟了，維持唯讀'); roAsked = false; return; }
+        if (lockInfo(o)) { toast('資料檔仍在其他視窗編輯，維持唯讀'); roAsked = false; return; }
         return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, FILE.key, b64d(o.data)).then(function (pt) {
           var d = JSON.parse(new TextDecoder().decode(pt)), acct = ME && ME.acct;
           loadData(d); FILE.keys = o.keys || FILE.keys; FILE.lastSaved = new Date(d.savedAt);
           var u = userOf(acct);
           if (!u || u.disabled) { unlinkDataFileNow(); toast('這個帳號已停用，請洽審核主管'); return; }
           ME = u; FILE.readonly = false; FILE.canAuto = true; FILE.lockId = null; clearInterval(roTimer);
-          return takeLock().then(function () { logOnly('登入', meText() + '（由唯讀改為可以修改）'); renderChip(); render(); toast('已改成可以修改，並載入最新資料'); });
+          return takeLock().then(function () { logOnly('登入', meText() + '（由唯讀改為可以修改）'); renderChip(); render(); toast("已改為可編輯，並載入最新資料"); });
         });
       });
     }).then(null, function (e) { toast('無法切換：' + (e && e.message || e)); });
@@ -587,8 +595,9 @@
   function takeLock() {
     if (!v2() || !FILE.handle || !FILE.canAuto || FILE.readonly) return Promise.resolve(false);
     return lockStillMine().then(function (mine) {
-      if (!mine) { goReadonly('另一位使用者在您鎖定畫面時開啟了這個資料檔。'); return false; }
+      if (!mine) { goReadonly('此資料檔已在其他視窗編輯。'); return false; }
       FILE.lockId = FILE.lockId || b64e(crypto.getRandomValues(new Uint8Array(9)));
+      if (lockBC) try { lockBC.postMessage({ t: 'take', f: fileTag(), id: FILE.lockId }); } catch (e) { }
       return (ME ? acctHash(ME.acct).then(function (h) { FILE.meA = h; }) : Promise.resolve()).then(function () { startHB(); return saveNow(); });
     });
   }
@@ -820,7 +829,7 @@
             if (!FILE.readonly) {
               logOnly('登入', meText() + (r.recovered ? '（用復原碼）' : ''));
               if (r.recovered || u.mustChange) next = setOwnPassword(r.recovered ? '用復原碼登入：請設定新密碼' : '第一次登入：請改成您自己的密碼', r.recovered ? '復原碼已經用掉了，請設定新密碼，系統會再給您一組新的復原碼。' : '目前用的是審核主管給的臨時密碼，請改成只有您知道的密碼。');
-            } else if (u.mustChange || r.recovered) toast('目前唯讀，無法變更密碼；請等對方關閉後再開啟');
+            } else if (u.mustChange || r.recovered) toast('目前為唯讀，無法變更密碼');
             next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast(FILE.readonly && lk ? (lk.who || '另一位使用者') + ' 正在編輯，您目前為唯讀' : '歡迎，' + meText()); if (FILE.readonly) startROWatch(); });
           };
           if (handle && handle.requestPermission && !ro) return handle.requestPermission({ mode: 'readwrite' }).then(function (p) { FILE.canAuto = p === 'granted'; return takeLock(); }).then(after, after);
@@ -1011,8 +1020,13 @@
   window.addEventListener('beforeunload', function (e) { if (FILE.key && (FILE.dirty || FILE.saving) && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
   window.addEventListener('pagehide', function () {
     if (!(v2() && FILE.lockId && FILE.canAuto && !FILE.readonly && FILE.handle && FILE.relText && !FILE.dirty)) return;
-    stopHB(); var txt = FILE.relText; FILE.relText = null;
-    try { FILE.handle.createWritable().then(function (w) { return w.write(txt).then(function () { return w.close(); }); }); } catch (e) { /* 來不及寫入時，3 分鐘後自動解除 */ }
+    stopHB(); var txt = FILE.relText, h = FILE.handle, id = FILE.lockId; FILE.relText = null;
+    try {
+      h.getFile().then(function (f) { return f.text(); }).then(function (cur) {
+        var l = lockInfo(JSON.parse(cur)); if (l && l.id !== id) return; // 已經是別的視窗在編輯：不寫入
+        return h.createWritable().then(function (w) { return w.write(txt).then(function () { return w.close(); }); });
+      }).then(null, function () { });
+    } catch (e) { /* 來不及寫入時，3 分鐘後自動解除 */ }
   });
   ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { if (!document.body.classList.contains('locked')) resetLockTimer(); }, { passive: true }); });
   function createDataFile() {
@@ -1472,10 +1486,10 @@
     var pq = (UI.pendQ || '').trim();
     var projects = [...new Set(allPending.map(function (d) { return d.home; }))].sort();
     var groups = [
-      { st: ['missing'], title: '缺卡・待補登', desc: '補登前這天不計薪資、津貼、加班，也不算入當月工時與人力成本。' },
-      { st: ['early'], title: '早退・待確認', desc: '逐字稿沒有早退規則，比照缺卡先不計薪。' },
+      { st: ['missing'], title: '缺卡', desc: '補登前這天不計薪資、津貼、加班，也不算入當月工時與人力成本。' },
+      { st: ['early'], title: '早退', desc: '逐字稿沒有早退規則，比照缺卡先不計薪。' },
       { st: ['badcell', 'rule', 'badpunch', 'dup'], title: '資料需確認', desc: '班表或打卡內容系統無法判斷，這天先不計薪。' },
-      { st: ['nosched'], title: '參考：有打卡但沒排班', desc: '不影響薪資，只提醒您看一下。' }
+      { st: ['nosched'], title: '有打卡無排班', desc: '不影響薪資，只提醒您看一下。' }
     ];
     var projects = [...new Set(pending().map(function (d) { return d.home; }))].sort();
     if (UI.pendProject) list = list.filter(function (d) { return d.home === UI.pendProject; });
@@ -1493,7 +1507,7 @@
       (showNotice ? '<button class="btn" data-sendnotice="' + esc(UI.month) + '"' + (un ? '' : ' disabled') + '>' + ico('mail') + ' 查看補登通知' + (un ? '（' + un + ' 筆）' : '') + '</button>' +
         '<button class="btn ghost" id="copyNotice"' + (un ? '' : ' disabled') + '>' + ico('copy') + ' 複製整份名單</button>' : '') +
       '<button class="btn ghost" data-export="1">匯出 Excel</button>' +
-      (showNotice ? (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : '<button class="btn ghost sm" data-goto="rules" data-rsec="發薪日與補登通知">設定發薪日</button>') : '') +
+      (showNotice ? (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : '<button class="btn ghost" data-goto="rules" data-rsec="發薪日與補登通知">設定發薪日</button>') : '') +
       tip('補登後請重新匯入更新後的檔案。點資料列可核對薪資明細。通知內含完整姓名，請確認收件人。實際傳送後，再回清單標記已通知。');
     var h = pageHead('待處理　' + (UI.month === '全部' ? '全部月份' : monthLabel(UI.month)), sum, tools);
     if (!gs.length) return '<section class="pending-page">' + h + box('待處理', '0 筆', '<p class="good-box" style="margin:0">✓ 這個範圍沒有需要處理的資料。</p>') + '</section>';
