@@ -34,7 +34,7 @@ async function login(p, acct, pw) {
   await p.waitForTimeout(2500); // 等接手存檔完成
 }
 
-test('重新整理後同帳號可編輯；其他帳號唯讀，按「改為編輯」後原分頁改為唯讀', async ({ browser }) => {
+test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結束編輯後才能開始編輯', async ({ browser }) => {
   test.setTimeout(120000);
   const ctx = await browser.newContext(); await ctx.addInitScript(mockPicker);
   const errors = [];
@@ -62,18 +62,31 @@ test('重新整理後同帳號可編輯；其他帳號唯讀，按「改為編�
   await login(p3, 'admin01', 'Pass1234');
   expect(await editable(p3)).toBe(true);
   expect(await editable(p)).toBe(false);
-  await p3.close(); // 不按退出直接關閉
 
-  // 另一個分頁用承辦登入 → 唯讀
+  // 其他帳號登入 → 唯讀；主管編輯中時按「開始編輯」不會拿走編輯權
   const p2 = await ctx.newPage(); p2.on('pageerror', e => errors.push(e.message));
   await login(p2, 'clerk01', 'Temp1234');
   expect(await editable(p2)).toBe(false);
+  await expect(p2.locator('#roBar')).toContainText('編輯中');
+  await p2.click('#editBtn'); await p2.waitForTimeout(1500);
+  expect(await editable(p2)).toBe(false);
+  expect(await editable(p3)).toBe(true);
 
-  // 按「改為編輯」→ 承辦可編輯，主管分頁改為唯讀
-  await p2.click('#roTake'); await p2.locator('#modal .btn').first().click();
-  await p2.waitForTimeout(2500);
+  // 主管按「結束編輯」→ 主管唯讀
+  await p2.click('#nav [data-tab="log"]');
+  await p3.click('#editBtn'); await p3.waitForTimeout(2000);
+  expect(await editable(p3)).toBe(false);
+
+  // 承辦的唯讀畫面自動更新成最新資料（變更紀錄出現主管的「結束編輯」），並詢問是否開始編輯
+  await p2.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(p2.locator('table.log-tbl')).toContainText('結束編輯', { timeout: 10000 });
+  await expect(p2.locator('#modal h2')).toHaveText('可以開始編輯');
+  await p2.click('#roEdit'); await p2.waitForTimeout(2500);
   expect(await editable(p2)).toBe(true);
-  expect(await editable(p)).toBe(false);
+
+  // 變更紀錄可以篩選編輯紀錄
+  await p2.locator('select[data-filtersel="logKind"]').selectOption('編輯');
+  await expect(p2.locator('table.log-tbl')).toContainText('開始編輯');
   expect(errors).toEqual([]);
   await ctx.close();
 });
