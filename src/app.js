@@ -313,7 +313,7 @@
   function encryptText(text, opt) {
     var iv = crypto.getRandomValues(new Uint8Array(12));
     return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, FILE.key, new TextEncoder().encode(text)).then(function (ct) {
-      if (FILE.keys) { FILE._rel = headerV2(iv, ct, { release: true }); return headerV2(iv, ct, opt); }
+      if (FILE.keys) return headerV2(iv, ct, opt);
       return JSON.stringify({ 格式: 'PT兼職薪資資料檔', 版本: 1, 說明: '本檔已加密，只能用 PT 薪資核算系統並輸入密碼開啟。', 加密: 'AES-256-GCM / PBKDF2-SHA256 310000', 提示: FILE.hint || '', salt: b64e(FILE.salt), iv: b64e(iv), data: b64e(new Uint8Array(ct)) });
     });
   }
@@ -360,8 +360,8 @@
       if (!mine) { FILE.saving = false; goReadonly(FILE.dirty ? '此資料檔已在其他視窗編輯，最近的修改未儲存。' : '此資料檔已在其他視窗編輯。'); return Promise.reject({ quiet: true }); }
       return encryptText(serialize(), opt);
     }).then(function (txt) {
-      return FILE.handle.createWritable().then(function (w) { return w.write(txt).then(function () { return w.close(); }); });
-    }).then(function () { FILE.saving = false; FILE.dirty = false; FILE.lastSaved = new Date(); FILE.relText = opt && opt.release ? null : FILE._rel; renderChip(); return true; }, function (e) {
+      return FILE.handle.createWritable().then(function (w) { return w.write(txt).then(function () { return w.close(); }, function (e) { return w.abort().then(function () { throw e; }, function () { throw e; }); }); });
+    }).then(function () { FILE.saving = false; FILE.dirty = false; FILE.takeFrom = null; FILE.lastSaved = new Date(); renderChip(); return true; }, function (e) {
       FILE.saving = false; if (e && e.quiet) return false; FILE.canAuto = false; renderChip(); toast('自動存檔失敗（' + (e && e.message || e) + '），請按「下載資料檔」手動保存'); return false;
     });
   }
@@ -531,7 +531,7 @@
     if (!FILE.lockId || !FILE.handle) return Promise.resolve(true);
     return FILE.handle.getFile().then(function (f) { return f.text(); }).then(function (t) {
       var o; try { o = JSON.parse(t); } catch (e) { return true; }
-      var l = lockInfo(o); return !l || l.id === FILE.lockId;
+      var l = lockInfo(o); return !l || l.id === FILE.lockId || (!!FILE.takeFrom && l.id === FILE.takeFrom);
     }, function () { return true; });
   }
   function goReadonly(msg) {
@@ -590,7 +590,7 @@
           loadData(d); FILE.keys = o.keys || FILE.keys; FILE.lastSaved = new Date(d.savedAt);
           var u = userOf(acct);
           if (!u || u.disabled) { unlinkDataFileNow(); toast('這個帳號已停用，請洽審核主管'); return; }
-          ME = u; FILE.readonly = false; FILE.canAuto = true; FILE.lockId = null; clearInterval(roTimer);
+          ME = u; FILE.readonly = false; FILE.canAuto = true; FILE.lockId = null; FILE.takeFrom = force && lockInfo(o) ? lockInfo(o).id : null; clearInterval(roTimer);
           return takeLock().then(function () { logOnly('登入', meText() + '（由唯讀改為可以修改）'); renderChip(); render(); toast("已改為可編輯，並載入最新資料"); });
         });
       });
@@ -830,7 +830,7 @@
           var u = userOf(r.acct);
           if (!u || u.disabled) { showBusy(false); unlinkDataFileNow(); toast('這個帳號已停用，請洽審核主管'); return; }
           FILE.key = d.key; FILE.dk = r.raw; FILE.keys = o.keys || []; FILE.salt = null; FILE.hint = '';
-          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.canAuto = false; FILE.lockId = null; FILE.meA = r.entry && r.entry.a || '';
+          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.canAuto = false; FILE.lockId = null; FILE.takeFrom = self ? lk.id : null; FILE.meA = r.entry && r.entry.a || '';
           ME = u;
           var after = function () {
             showBusy(false);
@@ -1037,18 +1037,9 @@
       setTimeout(function () { (switchUser ? $('#unlockAcct') : $('#unlockPw')).focus(); }, 30);
     });
   }
-  // 關閉分頁或視窗：有還沒存的修改時，瀏覽器會先問「確定離開？」；離開時立即讓出「使用中」
+  // 關閉分頁或視窗：有還沒存的修改時，瀏覽器會先問「確定離開？」。
+  // 關閉時不另外寫檔（瀏覽器常來不及寫完，會留下 .crswap 暫存檔）；留下的「使用中」由同帳號重開、「改為編輯」或 3 分鐘逾時處理
   window.addEventListener('beforeunload', function (e) { if (FILE.key && (FILE.dirty || FILE.saving) && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
-  window.addEventListener('pagehide', function () {
-    if (!(v2() && FILE.lockId && FILE.canAuto && !FILE.readonly && FILE.handle && FILE.relText && !FILE.dirty)) return;
-    stopHB(); var txt = FILE.relText, h = FILE.handle, id = FILE.lockId; FILE.relText = null;
-    try {
-      h.getFile().then(function (f) { return f.text(); }).then(function (cur) {
-        var l = lockInfo(JSON.parse(cur)); if (l && l.id !== id) return; // 已經是別的視窗在編輯：不寫入
-        return h.createWritable().then(function (w) { return w.write(txt).then(function () { return w.close(); }); });
-      }).then(null, function () { });
-    } catch (e) { /* 來不及寫入時，3 分鐘後自動解除 */ }
-  });
   ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { if (!document.body.classList.contains('locked')) resetLockTimer(); }, { passive: true }); });
   function createDataFile() {
     if (!CRYPTO_OK) { toast('這個瀏覽器無法加密，請改用 Chrome 或 Edge'); return; }
