@@ -158,7 +158,14 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
   expect(await editable(c)).toBe(true);
   await c.click('#nav [data-tab="rules"]'); await c.click('[data-rsec="時薪"]'); await c.click('#rulesEdit');
   await c.fill('#rateNormal', '200'); await c.locator('#rateNormal').dispatchEvent('change');
-  await c.click('#rulesDone');
+  // 沒按「完成編輯」就離開規則頁：仍須先送審核，不會直接生效
+  await c.click('#nav [data-tab="home"]');
+  await expect(c.locator('#modal h2')).toHaveText('需主管核准');
+  await c.click('#apSend');
+  // 津貼金額修改後直接按「結束編輯」：同樣先送審核（併入同一份申請）
+  await c.click('[data-rsec^="晚班津貼"]'); await c.click('#rulesEdit');
+  const amt = c.locator('input[data-bk="A"][data-bf="amt"]').first(); await amt.fill('25'); await amt.dispatchEvent('change');
+  await c.click('#editBtn');
   await expect(c.locator('#modal h2')).toHaveText('需主管核准');
   await c.click('#apSend');
   await c.click('#editBtn');
@@ -170,6 +177,7 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
   if (await p.locator('#roStay').isVisible()) await p.click('#roStay');
   await p.click('#nav [data-tab="home"]');
   await expect(p.locator('[data-apopen]')).toHaveText('審核', { timeout: 20000 });
+  await expect(p.locator('.ap-box')).toContainText('規則修改：晚班津貼、基本時薪');
   await p.click('[data-apopen]');
   await expect(p.locator('#apEdit')).toBeVisible();
   await p.click('#apEdit');
