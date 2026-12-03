@@ -125,3 +125,34 @@ test('同名補登 Excel 只更新檔內的員編與日期，保留其他月份'
   await expect(page.locator('#modalBody')).toContainText('0 筆 → 1 筆');
   await expect(page.locator('#modalBody')).toContainText('缺上班打卡');
 });
+
+test('搜尋框可用注音輸入：選字期間不重畫，選字完成後才篩選', async ({ page }) => {
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  const dir = path.resolve(__dirname, '../testdata');
+  await page.locator('#hiddenFile').setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
+  await expect(page.locator('#view .stat').first()).toBeVisible();
+  await page.click('#nav [data-tab="pay"]');
+  const q = page.locator('#q');
+  await q.click();
+  const before = await q.elementHandle();
+  // 模擬注音：選字中（isComposing）輸入框不能被換掉
+  await page.evaluate(() => {
+    const i = document.querySelector('#q');
+    i.dispatchEvent(new CompositionEvent('compositionstart'));
+    i.value = 'ㄔㄣˊ';
+    i.dispatchEvent(new InputEvent('input', { isComposing: true, data: 'ㄔㄣˊ' }));
+  });
+  expect(await before.evaluate(el => el.isConnected)).toBe(true);
+  await expect(q).toHaveValue('ㄔㄣˊ');
+  // 選字完成：篩選並保留游標
+  await page.evaluate(() => {
+    const i = document.querySelector('#q');
+    i.value = '陳';
+    i.dispatchEvent(new InputEvent('input', { isComposing: false, data: '陳' }));
+    i.dispatchEvent(new CompositionEvent('compositionend', { data: '陳' }));
+  });
+  await expect(page.locator('#q')).toHaveValue('陳');
+  await expect(page.locator('#q')).toBeFocused();
+  await expect(page.locator('.md-list')).toContainText('陳');
+  await expect(page.locator('.md-list')).not.toContainText('P0002'); // 林小晴被篩掉
+});
