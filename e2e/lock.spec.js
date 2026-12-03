@@ -1,0 +1,72 @@
+// 「使用中」流程：用瀏覽器內建的私有檔案系統（OPFS）當作真實資料檔，模擬開檔、存檔、多個分頁
+const { test, expect } = require('@playwright/test');
+const http = require('http');
+const path = require('path');
+const fs = require('fs');
+
+const DIST = path.resolve(__dirname, '../dist/index.html');
+const DATA = path.resolve(__dirname, '../testdata');
+let srv, url;
+
+test.beforeAll(async () => {
+  srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(fs.readFileSync(DIST)); });
+  await new Promise(ok => srv.listen(0, ok));
+  url = 'http://localhost:' + srv.address().port + '/';
+});
+test.afterAll(() => srv.close());
+
+// 檔案選擇視窗改成直接給 OPFS 裡的同一個檔案
+const mockPicker = () => {
+  const get = async () => {
+    const d = await navigator.storage.getDirectory();
+    const h = await d.getFileHandle('PT薪資資料.ptdata', { create: true });
+    h.requestPermission = async () => 'granted'; h.queryPermission = async () => 'granted';
+    return h;
+  };
+  window.showSaveFilePicker = get; window.showOpenFilePicker = async () => [await get()];
+};
+const editable = async p => !(await p.locator('#roBar').isVisible());
+async function login(p, acct, pw) {
+  await p.goto(url);
+  await p.click('#fileChip summary'); await p.click('[data-fm="open"]');
+  await p.fill('#lgAcct', acct); await p.fill('#lgPw', pw); await p.click('#lgOk');
+  await expect(p.locator('#exitBtn')).toBeVisible();
+  await p.waitForTimeout(2500); // 等接手存檔完成
+}
+
+test('重新整理後同帳號可編輯；其他帳號唯讀，按「改為編輯」後原分頁改為唯讀', async ({ browser }) => {
+  test.setTimeout(120000);
+  const ctx = await browser.newContext(); await ctx.addInitScript(mockPicker);
+  const errors = [];
+  const p = await ctx.newPage(); p.on('pageerror', e => errors.push(e.message));
+  await p.goto(url);
+  await p.evaluate(async () => { const d = await navigator.storage.getDirectory(); try { await d.removeEntry('PT薪資資料.ptdata'); } catch (e) { } });
+
+  // 建立資料檔：審核主管＋一位承辦
+  await p.locator('#hiddenFile').setInputFiles(fs.readdirSync(DATA).filter(f => f.endsWith('.xlsx')).map(f => path.join(DATA, f)));
+  await expect(p.locator('#view .stat').first()).toBeVisible();
+  await p.click('#fileChip summary'); await p.click('[data-fm="new"]');
+  await p.fill('#acAcct', 'admin01'); await p.fill('#acName', '王小明'); await p.fill('#acPw1', 'Pass1234'); await p.fill('#acPw2', 'Pass1234'); await p.click('#acOk');
+  await p.check('#rcChk'); await p.click('#rcOk');
+  await p.click('#nav [data-tab="users"]'); await p.click('#uAdd');
+  await p.fill('#acAcct', 'clerk01'); await p.fill('#acName', '李承辦'); await p.selectOption('#acRole', 'clerk'); await p.fill('#acPw1', 'Temp1234'); await p.fill('#acPw2', 'Temp1234'); await p.click('#acOk');
+  await p.waitForTimeout(2500);
+  expect(await editable(p)).toBe(true);
+
+  // 沒有按「退出檔案」就重新整理，同帳號登入 → 可編輯
+  await login(p, 'admin01', 'Pass1234');
+  expect(await editable(p)).toBe(true);
+
+  // 另一個分頁用承辦登入 → 唯讀
+  const p2 = await ctx.newPage(); p2.on('pageerror', e => errors.push(e.message));
+  await login(p2, 'clerk01', 'Temp1234');
+  expect(await editable(p2)).toBe(false);
+
+  // 按「改為編輯」→ 承辦可編輯，主管分頁改為唯讀
+  await p2.click('#roTake'); await p2.locator('#modal .btn').first().click();
+  await p2.waitForTimeout(2500);
+  expect(await editable(p2)).toBe(true);
+  expect(await editable(p)).toBe(false);
+  expect(errors).toEqual([]);
+  await ctx.close();
+});
