@@ -2063,7 +2063,7 @@ if (typeof module !== 'undefined') module.exports = PT;
   function loginDialog(o, ro, name) {
     return new Promise(function (resolve) {
       var lk = lockInfo(o);
-      openModal('<div class="confirm pwbox"><h2>登入</h2><p>開啟「' + esc(name) + '」' + (ro ? '<br>' + esc(lk ? lk.who : '另一位使用者') + ' 正在使用：其他帳號登入是唯讀。' : '') + '</p><div class="form col">' +
+      openModal('<div class="confirm pwbox"><h2>登入</h2><p>開啟「' + esc(name) + '」' + (ro ? '<br>' + esc(lk ? lk.who : '另一位使用者') + ' 正在使用，其他帳號登入為唯讀。' : '') + '</p><div class="form col">' +
         '<label>帳號<input type="text" id="lgAcct" autocomplete="username"></label><label>密碼<input type="password" id="lgPw" autocomplete="current-password"></label></div>' +
         '<p class="bad" id="lgErr"></p><div class="row"><button class="btn" id="lgOk">登入</button><button class="btn ghost" id="lgNo">取消</button><button class="link" id="lgForgot">忘記密碼？</button></div></div>');
       var ok = function () {
@@ -2235,7 +2235,7 @@ if (typeof module !== 'undefined') module.exports = PT;
               logOnly('登入', meText() + (r.recovered ? '（用復原碼）' : ''));
               if (r.recovered || u.mustChange) next = setOwnPassword(r.recovered ? '用復原碼登入：請設定新密碼' : '第一次登入：請改成您自己的密碼', r.recovered ? '復原碼已經用掉了，請設定新密碼，系統會再給您一組新的復原碼。' : '目前用的是審核主管給的臨時密碼，請改成只有您知道的密碼。');
             } else if (u.mustChange || r.recovered) toast('目前唯讀，無法變更密碼；請等對方關閉後再開啟');
-            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast(self && !FILE.readonly ? '上次沒有按「退出檔案」，已由您接手修改' : '歡迎，' + meText() + (FILE.readonly ? '（唯讀）' : '')); if (FILE.readonly) startROWatch(); });
+            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast(self && !FILE.readonly ? '上次未退出檔案，已恢復為可編輯' : '歡迎，' + meText() + (FILE.readonly ? '（唯讀）' : '')); if (FILE.readonly) startROWatch(); });
           };
           if (handle && handle.requestPermission && !ro) return handle.requestPermission({ mode: 'readwrite' }).then(function (p) { FILE.canAuto = p === 'granted'; return takeLock(); }).then(after, after);
           after();
@@ -2243,7 +2243,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       });
     };
     if (lk) {
-      openModal('<div class="confirm"><h2>這個資料檔正在使用中</h2><p><b>' + esc(lk.who || '另一位使用者') + '</b> 正在使用（最後活動 ' + lk.at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) + '）。</p><p>同一時間只能一個人修改。用<b>其他帳號</b>登入會是唯讀（可以看、不能改）；用<b>同一個帳號</b>登入（例如上次沒有按「退出檔案」就關掉視窗），會直接接手修改。</p>' +
+      openModal('<div class="confirm"><h2>這個資料檔正在使用中</h2><p><b>' + esc(lk.who || '另一位使用者') + '</b> 正在使用（最後活動 ' + lk.at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) + '）。</p><p>同一時間只能一位使用者編輯。</p><ul><li>本人帳號登入：可以編輯</li><li>其他帳號登入：唯讀</li></ul>' +
         '<div class="row"><button class="btn" id="lkRo">登入</button><button class="btn ghost" id="lkNo">取消</button></div></div>');
       $('#lkRo').onclick = function () { closeModal(); proceed(true); };
       $('#lkNo').onclick = closeModal;
