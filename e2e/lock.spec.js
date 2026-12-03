@@ -35,7 +35,7 @@ async function login(p, acct, pw) {
 }
 
 test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結束編輯後才能開始編輯', async ({ browser }) => {
-  test.setTimeout(120000);
+  test.setTimeout(180000); // CI 主機的密碼運算較慢
   const ctx = await browser.newContext(); await ctx.addInitScript(mockPicker);
   const errors = [];
   const p = await ctx.newPage(); p.on('pageerror', e => errors.push(e.message));
