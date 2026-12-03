@@ -30,7 +30,7 @@ async function login(p, acct, pw) {
   await p.goto(url);
   await p.click('#fileChip summary'); await p.click('[data-fm="open"]');
   await p.fill('#lgAcct', acct); await p.fill('#lgPw', pw); await p.click('#lgOk');
-  await expect(p.locator('#exitBtn')).toBeVisible();
+  await expect(p.locator('#exitBtn')).toBeVisible({ timeout: 30000 }); // 密碼驗證較慢（CI 主機）
   await p.waitForTimeout(2500); // 等接手存檔完成
 }
 
@@ -56,6 +56,13 @@ test('重新整理後同帳號可編輯；其他帳號唯讀，按「改為編�
   // 沒有按「退出檔案」就重新整理，同帳號登入 → 可編輯
   await login(p, 'admin01', 'Pass1234');
   expect(await editable(p)).toBe(true);
+
+  // 不關閉原分頁，另開分頁用同帳號登入 → 新分頁可編輯，原分頁改為唯讀
+  const p3 = await ctx.newPage(); p3.on('pageerror', e => errors.push(e.message));
+  await login(p3, 'admin01', 'Pass1234');
+  expect(await editable(p3)).toBe(true);
+  expect(await editable(p)).toBe(false);
+  await p3.close(); // 不按退出直接關閉
 
   // 另一個分頁用承辦登入 → 唯讀
   const p2 = await ctx.newPage(); p2.on('pageerror', e => errors.push(e.message));
