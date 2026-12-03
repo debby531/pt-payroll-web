@@ -334,7 +334,7 @@
       savedAt: new Date().toISOString(), appVersion: APP_VERSION,
       sched: Object.keys(DB.sched).map(function (k) { var r = DB.sched[k]; return [r.eid, r.name, r.home, r.date, r.raw, r.src, r.dup || '']; }),
       punch: Object.keys(DB.punch).map(function (k) { var r = DB.punch[k]; return [r.eid, r.name, r.proj, r.date, r.inSec, r.outSec, r.src]; }),
-      imports: DB.imports, extras: DB.extras, settings: S, log: LOG, closed: CLOSED, notified: UI.notified, progress: PROG, users: USERS
+      imports: DB.imports, extras: DB.extras, settings: S, log: LOG, closed: CLOSED, notified: UI.notified, progress: PROG, users: USERS, approvals: APPROVALS
     });
   }
   function loadData(o) {
@@ -344,7 +344,7 @@
     var s = JSON.parse(JSON.stringify(PT.DEFAULTS));
     if (o.settings) { migrateSettings(o.settings); Object.keys(o.settings).forEach(function (k) { if (k in s) s[k] = o.settings[k]; }); }
     S = s; saveSettings();
-    LOG = o.log || []; CLOSED = o.closed || {}; UI.notified = o.notified || {}; PROG = o.progress || {}; USERS = o.users || [];
+    LOG = o.log || []; CLOSED = o.closed || {}; UI.notified = o.notified || {}; PROG = o.progress || {}; USERS = o.users || []; APPROVALS = o.approvals || [];
     extrasSeq = DB.extras.reduce(function (m, x) { var n = parseInt(String(x.id).replace(/\D/g, ''), 10) || 0; return Math.max(m, n); }, 0);
     UI.month = null;
     recalc();
@@ -820,6 +820,117 @@
     });
   }
 
+  /* ---------- 主管審核：影響金額的規則、關帳、解除關帳 ----------
+     只在用個人帳號開啟資料檔時啟用（沒開資料檔時，照原本直接生效）。
+     只有審核主管能核准，而且不能核准自己提出的；同時只能有一份規則修改在等審核。 */
+  var APPROVE_KEYS = ['rateNormal', 'rateBands', 'supportRates', 'allowBands', 'restTiers', 'restBefore19', 'restFrom19', 'restNight', 'otThreshold', 'ot1Minutes', 'ot1', 'ot2', 'holidayMult', 'otHolidayMult', 'earlyLeave', 'minWage'];
+  var AP_LABEL = { rateNormal: '基本時薪', rateBands: '時薪時段', supportRates: '支援專案時薪', allowBands: '晚班津貼', restTiers: '休息時數', restBefore19: '休息位置（19 點前上班）', restFrom19: '休息位置（19 點後上班）', restNight: '大夜休息位置', otThreshold: '加班起算時數', ot1Minutes: '加班第一段長度', ot1: '加班倍率（前 2 小時）', ot2: '加班倍率（第 3 小時起）', holidayMult: '國定假日薪資倍數', otHolidayMult: '國定假日加班倍數', earlyLeave: '早退處理', minWage: '最低工資表' };
+  var APPROVALS = [];
+  function approvalOn() { return v2() && !!ME; }
+  function pendingAp(type, month) { return APPROVALS.filter(function (a) { return a.status === 'pending' && (!type || a.type === type) && (!month || a.month === month); }); }
+  function canDecide(a) { return can('admin') && ME && normAcct(a.byAcct) !== normAcct(ME.acct); }
+  function apTitle(a) { return a.type === 'rules' ? '規則修改：' + a.keys.map(function (k) { return AP_LABEL[k] || k; }).join('、') : (a.type === 'close' ? '關帳 ' : '解除關帳 ') + monthLabel(a.month); }
+  function apDesc(k, v) {
+    if (v == null) return '（無）';
+    var band = function (b) { return PT.bandLabel(b) + ' ' + (b.rate != null ? b.rate : b.amt) + ' 元'; };
+    if (k === 'rateBands' || k === 'allowBands') return (v || []).map(band).join('；') || '（無）';
+    if (k === 'supportRates') return Object.keys(v).sort().map(function (L) { return L + ' 專案：基本 ' + v[L].base + ' 元' + ((v[L].bands || []).length ? '，' + v[L].bands.map(band).join('、') : ''); }).join('；');
+    if (k === 'restTiers') return (v || []).slice().sort(function (a, b) { return a.over - b.over; }).map(function (t) { return '超過 ' + (t.over / 60) + ' 小時休 ' + t.rest + ' 分'; }).join('；');
+    if (k === 'minWage') return (v || []).slice().sort(function (a, b) { return a.from < b.from ? -1 : 1; }).map(function (m) { return m.from + ' 起每小時 ' + m.hourly + ' 元'; }).join('；');
+    if (k === 'ot1' || k === 'ot2' || k === 'holidayMult' || k === 'otHolidayMult') return '×' + v;
+    if (k === 'rateNormal') return v + ' 元';
+    if (k === 'otThreshold' || k === 'ot1Minutes') return (v / 60) + ' 小時';
+    if (k === 'earlyLeave') return v === 'hold' ? '比照缺卡，當天先不計薪' : '扣早退分鐘數';
+    if (k === 'restBefore19') return v === 'before19' ? '緊貼 19:00 之前' : '一上班就扣';
+    if (k === 'restFrom19') return v === 'afterStart' ? '一上班就扣' : '緊貼 21:00 之前';
+    return typeof v === 'object' ? JSON.stringify(v) : String(v);
+  }
+  /* 試算：套用這份規則後，各月人力成本變多少 */
+  function apImpact(after) {
+    var S2 = JSON.parse(JSON.stringify(S)); Object.keys(after).forEach(function (k) { S2[k] = after[k]; });
+    var R2 = PT.computeAll(DB.sched, DB.punch, S2), by = {};
+    var add = function (RR, i) { Object.keys(RR.cost).forEach(function (k) { var c = RR.cost[k]; by[c.month] = by[c.month] || [0, 0]; by[c.month][i] += c.total; }); };
+    add(R, 0); add(R2, 1);
+    return Object.keys(by).sort().map(function (m) { return { month: m, before: by[m][0], after: by[m][1] }; });
+  }
+  function apRequest(a) {
+    a.id = 'ap' + Date.now(); a.status = 'pending'; a.at = Date.now(); a.by = meText(); a.byAcct = ME.acct;
+    APPROVALS.unshift(a); logOnly('送出審核', apTitle(a)); render();
+  }
+  /* 規則：完成編輯時，影響金額的部分改成「待審核」，其他部分照常生效 */
+  function rulesDoneApproval(old, labels) {
+    var keys = APPROVE_KEYS.filter(function (k) { return JSON.stringify(S[k]) !== JSON.stringify(old[k]); });
+    if (!keys.length) return false;
+    var other = labels.filter(function (l) { return !keys.some(function (k) { return AP_LABEL[k] === l; }); });
+    openModal('<div class="confirm"><h2>這次修改需要主管核准</h2><p>以下修改會影響薪資金額，要<b>審核主管核准後才生效</b>；送出後先恢復成原本的規則計算：</p><ul class="exlist">' + keys.map(function (k) { return '<li><b>' + esc(AP_LABEL[k] || k) + '</b>：' + esc(apDesc(k, old[k])) + ' → ' + esc(apDesc(k, S[k])) + '</li>'; }).join('') + '</ul>' +
+      (other.length ? '<p class="muted small">其他修改（' + esc(other.join('、')) + '）不影響金額，已經生效。</p>' : '') +
+      '<div class="row"><button class="btn" id="apSend">送出給主管審核</button><button class="btn ghost" id="apUndo">全部復原</button></div></div>');
+    $('#apSend').onclick = function () {
+      var before = {}, after = {};
+      keys.forEach(function (k) { before[k] = old[k]; after[k] = S[k]; S[k] = JSON.parse(JSON.stringify(old[k])); });
+      saveSettings(); UI.rulesEdit = false; closeModal();
+      commit('規則修改待審核（先恢復原規則計算）', keys.map(function (k) { return AP_LABEL[k] || k; }).join('、'));
+      apRequest({ type: 'rules', keys: keys, before: before, after: after });
+      toast('已送出審核，主管核准後才會生效');
+    };
+    $('#apUndo').onclick = function () { S = JSON.parse(JSON.stringify(old)); saveSettings(); UI.rulesEdit = false; closeModal(); commit('復原規則設定', labels.join('、')); render(); toast('已復原成編輯前的規則'); };
+    return true;
+  }
+  function apDecideDialog(id) {
+    var a = APPROVALS.find(function (x) { return x.id === id; }); if (!a || a.status !== 'pending') return;
+    var body = '<p class="muted">' + esc(a.by) + ' 於 ' + new Date(a.at).toLocaleString('zh-TW') + ' 提出</p>';
+    if (a.type === 'rules') {
+      body += '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>項目</th><th>目前</th><th>修改後</th></tr></thead><tbody>' + a.keys.map(function (k) { return '<tr>' + td('項目', esc(AP_LABEL[k] || k)) + td('目前', esc(apDesc(k, a.before[k]))) + td('修改後', '<b>' + esc(apDesc(k, a.after[k])) + '</b>') + '</tr>'; }).join('') + '</tbody></table></div>';
+      var im = apImpact(a.after), tb = 0, ta = 0; im.forEach(function (x) { tb += x.before; ta += x.after; });
+      body += '<h3>試算：核准後各月人力成本</h3><div class="tbl-wrap"><table class="rtable"><thead><tr><th>月份</th><th class="num">目前</th><th class="num">核准後</th><th class="num">差額</th></tr></thead><tbody>' +
+        im.map(function (x) { return '<tr>' + td('月份', monthLabel(x.month)) + td('目前', money(x.before), 'num') + td('核准後', money(x.after), 'num') + td('差額', signed(x.after - x.before), 'num strong') + '</tr>'; }).join('') +
+        '<tr>' + td('月份', '<b>合計</b>') + td('目前', money(tb), 'num') + td('核准後', money(ta), 'num') + td('差額', '<b>' + signed(ta - tb) + '</b>', 'num strong') + '</tr></tbody></table></div>' +
+        (Object.keys(CLOSED).length ? '<p class="alert warn-bg">已關帳的月份（' + Object.keys(CLOSED).sort().map(monthLabel).join('、') + '）核准後會重算，差額會列為補發或扣回。</p>' : '');
+    } else if (a.type === 'close') {
+      var n = Object.keys(monthNets(a.month)).length, hold = pending().filter(function (d) { return d.date.slice(0, 7) === a.month && PT.STATUS[d.status].kind === 'hold'; }).length;
+      body += '<p>核准後會記下這個月每個人<b>當下</b>的實發金額（共 ' + n + ' 人），之後再補登或修正會另外列出補發／扣回差額。' + (hold ? '<br><b>這個月還有 ' + hold + ' 天待處理（缺卡等）。</b>' : '') + '</p>';
+    } else body += '<p>核准後會刪除關帳時記下的已發金額，之後不再顯示補發差額。</p>';
+    var mine = !canDecide(a);
+    openModal('<div class="confirm wide"><h2>審核：' + esc(apTitle(a)) + '</h2>' + body +
+      (mine ? '<p class="alert warn-bg">' + (can('admin') ? '不能核准自己提出的申請，需要由另一位審核主管核准。' : '需要由審核主管核准。') + '</p>' : '<label>意見（退回時請寫原因）<textarea id="apNote" rows="2" maxlength="200"></textarea></label>') +
+      '<div class="row">' + (mine ? '' : '<button class="btn" id="apOk">核准</button><button class="btn ghost" id="apNo">退回</button>') +
+      (normAcct(a.byAcct) === normAcct(ME.acct) ? '<button class="btn ghost" id="apCancel">撤回申請</button>' : '') + '<button class="btn ghost" id="apClose">關閉</button></div></div>');
+    $('#apClose').onclick = closeModal;
+    var fin = function (st, note) { a.status = st; a.decidedBy = meText(); a.decidedAt = Date.now(); a.note = note || ''; };
+    var ac = $('#apCancel'); if (ac) ac.onclick = function () { fin('cancelled'); closeModal(); logOnly('撤回審核申請', apTitle(a)); render(); toast('已撤回'); };
+    if (mine) return;
+    $('#apNo').onclick = function () {
+      var note = $('#apNote').value.trim(); if (!note) { toast('退回時請寫原因'); $('#apNote').focus(); return; }
+      fin('rejected', note); closeModal(); logOnly('退回審核', apTitle(a) + '（申請：' + a.by + '）：' + note); render(); toast('已退回');
+    };
+    $('#apOk').onclick = function () {
+      var note = $('#apNote').value.trim(); closeModal();
+      if (a.type === 'rules') {
+        var changed = a.keys.filter(function (k) { return JSON.stringify(S[k]) !== JSON.stringify(a.before[k]); });
+        if (changed.length) { toast('目前的規則和申請時不同（' + changed.map(function (k) { return AP_LABEL[k] || k; }).join('、') + '），請退回後重新申請'); return; }
+        a.keys.forEach(function (k) { S[k] = JSON.parse(JSON.stringify(a.after[k])); }); saveSettings(); fin('approved', note);
+        commit('核准規則修改', apTitle(a) + '（申請：' + a.by + '）' + (note ? '：' + note : ''));
+      } else if (a.type === 'close') {
+        fin('approved', note); CLOSED[a.month] = { at: Date.now(), snap: monthNets(a.month), by: a.by, approvedBy: meText() };
+        logOnly('核准關帳 ' + monthLabel(a.month), '記錄 ' + Object.keys(CLOSED[a.month].snap).length + ' 人的實發金額（申請：' + a.by + '）' + (note ? '：' + note : ''));
+      } else { fin('approved', note); delete CLOSED[a.month]; logOnly('核准解除關帳 ' + monthLabel(a.month), '（申請：' + a.by + '）' + (note ? '：' + note : '')); }
+      render(); toast('已核准，' + (a.type === 'rules' ? '新規則已生效並重新計算' : '已更新關帳狀態'));
+    };
+  }
+  /* 各頁上方：有待審核時顯示 */
+  function approvalBanner(tab) {
+    if (!approvalOn()) return '';
+    var list = pendingAp();
+    if (tab === 'rules') list = list.filter(function (a) { return a.type === 'rules'; });
+    else if (tab === 'pay') list = list.filter(function (a) { return a.type !== 'rules'; });
+    else if (tab !== 'home') return '';
+    if (!list.length) return '';
+    return '<section class="card ap-banner"><b>' + ico('alert') + ' 有 ' + list.length + ' 件等待審核主管核准</b><ul class="exlist">' + list.map(function (a) {
+      return '<li>' + esc(apTitle(a)) + '<span class="muted small">　' + esc(a.by) + '・' + new Date(a.at).toLocaleString('zh-TW') + '</span> <button class="btn ' + (canDecide(a) ? '' : 'ghost ') + 'sm" data-apopen="' + a.id + '">' + (canDecide(a) ? '審核' : '查看') + '</button></li>';
+    }).join('') + '</ul></section>';
+  }
+  function bindApprovals() { $$('[data-apopen]').forEach(function (b) { b.onclick = function () { apDecideDialog(b.dataset.apopen); }; }); }
+
   /* 閒置自動鎖定 */
   var LOCK_MIN = 15, lockTimer = null;
   function resetLockTimer() { clearTimeout(lockTimer); if (FILE.key && !document.body.classList.contains('locked')) lockTimer = setTimeout(lockApp, LOCK_MIN * 60000); }
@@ -1040,7 +1151,7 @@
   function viewLog() {
     var h = pageHead('變更紀錄', LOG.length + ' 筆', tip('每次匯入、新增或刪除加扣項、修改規則、關帳，都會記下時間、內容，以及哪幾天的資料或金額有變動。紀錄存在薪資資料檔裡。'));
     if (!LOG.length) return h + card('', '<p class="muted">目前沒有紀錄。</p>');
-    var kinds = [['', '全部類別'], ['匯入', '匯入檔案'], ['加扣項', '加扣項'], ['規則', '規則'], ['關帳', '關帳'], ['資料檔', '資料檔與密碼'], ['帳號', '帳號與登入']];
+    var kinds = [['', '全部類別'], ['匯入', '匯入檔案'], ['加扣項', '加扣項'], ['規則', '規則'], ['關帳', '關帳'], ['資料檔', '資料檔與密碼'], ['帳號', '帳號與登入'], ['審核', '審核']];
     var lq = (UI.logQ || '').trim(), lk = UI.logKind || '';
     var list = LOG.filter(function (e) {
       if (lk === '帳號') return /帳號|登入|身分|密碼/.test(e.label);
@@ -1083,6 +1194,11 @@
   }
   function closeMonth(m) {
     if (!need('edit', '關帳')) return;
+    if (approvalOn()) {
+      if (pendingAp(null, m).length) { toast(monthLabel(m) + ' 已經有申請在等主管審核'); return; }
+      confirmBox('申請關帳 ' + monthLabel(m) + '？', '送出後由<b>審核主管核准</b>，核准時才會記下這個月每個人的實發金額。核准前，這個月的資料照常可以修改。', '送出申請', function () { apRequest({ type: 'close', month: m }); toast('已送出關帳申請，等主管核准'); });
+      return;
+    }
     var hold = pending().filter(function (d) { return d.date.slice(0, 7) === m && PT.STATUS[d.status].kind === 'hold'; }).length;
     confirmBox('關帳 ' + monthLabel(m) + '？', '系統會記下這個月每個人的<b>實發金額</b>（共 ' + Object.keys(monthNets(m)).length + ' 人）。關帳後如果再匯入補登或修正，不會改掉已發金額的紀錄，而是另外列出「補發／扣回差額」。' + (hold ? '<br><b class="bad">這個月還有 ' + hold + ' 天待處理（缺卡等），關帳後補登會變成補發差額。</b>' : ''), '確定關帳', function () {
       CLOSED[m] = { at: Date.now(), snap: monthNets(m) }; logOnly('關帳 ' + monthLabel(m), '記錄 ' + Object.keys(CLOSED[m].snap).length + ' 人的實發金額'); render(); toast(monthLabel(m) + ' 已關帳');
@@ -1090,6 +1206,11 @@
   }
   function reopenMonth(m) {
     if (!need('edit', '解除關帳')) return;
+    if (approvalOn()) {
+      if (pendingAp(null, m).length) { toast(monthLabel(m) + ' 已經有申請在等主管審核'); return; }
+      confirmBox('申請解除 ' + monthLabel(m) + ' 關帳？', '送出後由<b>審核主管核准</b>才會解除。解除後會刪除關帳時記下的已發金額。', '送出申請', function () { apRequest({ type: 'reopen', month: m }); toast('已送出解除關帳申請，等主管核准'); });
+      return;
+    }
     confirmBox('解除 ' + monthLabel(m) + ' 關帳？', '會刪除關帳時記錄的已發金額，之後不再顯示補發差額。這個動作會寫入變更紀錄。', '解除關帳', function () { delete CLOSED[m]; logOnly('解除關帳 ' + monthLabel(m)); render(); });
   }
   function closedCard(m) {
@@ -1153,7 +1274,7 @@
     var mbt = $('#moreBtn'); if (mbt) mbt.classList.toggle('on', ['log', 'rules', 'help'].indexOf(UI.tab) >= 0);
     if (UI.tab === 'cost') UI.tab = 'boss';
     var f = { home: viewHome, import: viewImport, pending: viewPending, pay: viewPay, boss: viewBoss, daily: viewDaily, log: viewLog, rules: viewRules, help: viewHelp, users: viewUsers }[UI.tab] || viewHome;
-    v.innerHTML = f();
+    v.innerHTML = approvalBanner(UI.tab) + f();
     bindView();
   }
 
@@ -2446,6 +2567,7 @@
 
   /* ---------- 互動 ---------- */
   function bindView() {
+    bindApprovals();
     if (!can('edit')) { // 只能看的身分或唯讀開啟：會修改資料的按鈕一律停用
       $$('#view #bundleBtn, #view [data-export], #view [data-ign], #view [data-notify], #view [data-pnotice], #view [data-sendnotice], #view #copyNotice, #view input[type=file], #view #closeMonth, #view #reopenMonth, #view #clearAll, #view [data-clear], #view [data-exdel], #view #rulesEdit, #view #dfNew').forEach(function (b) { b.disabled = true; b.title = '您目前只能檢視'; });
       var dz0 = $('#drop'); if (dz0) dz0.classList.add('disabled');
@@ -2544,10 +2666,11 @@
   }
   function bindRules() {
     document.querySelectorAll('[data-rsec]').forEach(function (b) { b.onclick = function () { UI.rulesSec = b.dataset.rsec; document.querySelectorAll('[data-rsec]').forEach(function (x) { x.classList.toggle('on', x === b); }); document.querySelectorAll('[data-rsec-body]').forEach(function (x) { x.classList.toggle('on', x.dataset.rsecBody === b.dataset.rsec); }); }; });
-    var re = $('#rulesEdit'); if (re) re.onclick = function () { if (!need('rules', '修改規則')) return; UI.rulesEdit = true; UI.rulesSnap = JSON.stringify(S); render(); };
+    var re = $('#rulesEdit'); if (re) re.onclick = function () { if (!need('rules', '修改規則')) return; if (approvalOn() && pendingAp('rules').length) { toast('有一份規則修改正在等主管審核，審核完才能再修改'); return; } UI.rulesEdit = true; UI.rulesSnap = JSON.stringify(S); render(); };
     var rd = $('#rulesDone'); if (rd) rd.onclick = function () {
       var ch = rulesChangedSince(UI.rulesSnap || JSON.stringify(S));
       if (!ch.length) { UI.rulesEdit = false; render(); toast('沒有修改'); return; }
+      if (approvalOn() && rulesDoneApproval(JSON.parse(UI.rulesSnap), ch)) return;
       openModal('<div class="confirm"><h2>確認規則的修改</h2><p>這次編輯改了：</p><ul class="exlist">' + ch.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul><p class="muted small">已套用並重新計算。要保留，或全部復原成編輯前的規則？</p><div class="row"><button class="btn" id="rkKeep">保留修改</button><button class="btn ghost" id="rkUndo">全部復原</button></div></div>');
       $('#rkKeep').onclick = function () { UI.rulesEdit = false; closeModal(); render(); toast('已保留修改'); };
       $('#rkUndo').onclick = function () { S = JSON.parse(UI.rulesSnap); saveSettings(); UI.rulesEdit = false; closeModal(); commit('復原規則設定', ch.join('、')); render(); toast('已復原成編輯前的規則'); };
