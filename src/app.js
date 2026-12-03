@@ -313,7 +313,7 @@
   function encryptText(text, opt) {
     var iv = crypto.getRandomValues(new Uint8Array(12));
     return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, FILE.key, new TextEncoder().encode(text)).then(function (ct) {
-      if (FILE.keys) return headerV2(iv, ct, opt);
+      if (FILE.keys) { FILE._rel = headerV2(iv, ct, { release: true }); return headerV2(iv, ct, opt); }
       return JSON.stringify({ 格式: 'PT兼職薪資資料檔', 版本: 1, 說明: '本檔已加密，只能用 PT 薪資核算系統並輸入密碼開啟。', 加密: 'AES-256-GCM / PBKDF2-SHA256 310000', 提示: FILE.hint || '', salt: b64e(FILE.salt), iv: b64e(iv), data: b64e(new Uint8Array(ct)) });
     });
   }
@@ -361,7 +361,7 @@
       return encryptText(serialize(), opt);
     }).then(function (txt) {
       return FILE.handle.createWritable().then(function (w) { return w.write(txt).then(function () { return w.close(); }); });
-    }).then(function () { FILE.saving = false; FILE.dirty = false; FILE.lastSaved = new Date(); renderChip(); return true; }, function (e) {
+    }).then(function () { FILE.saving = false; FILE.dirty = false; FILE.lastSaved = new Date(); FILE.relText = opt && opt.release ? null : FILE._rel; renderChip(); return true; }, function (e) {
       FILE.saving = false; if (e && e.quiet) return false; FILE.canAuto = false; renderChip(); toast('自動存檔失敗（' + (e && e.message || e) + '），請按「下載資料檔」手動保存'); return false;
     });
   }
@@ -459,7 +459,7 @@
   /* ---------- 帳號與身分（資料檔第 2 版：每人一組帳號密碼） ----------
      資料用一把隨機產生的「資料金鑰」加密；每位使用者的密碼、復原碼，各自把資料金鑰再加密一份放在檔頭。
      檔頭只存帳號的雜湊值，看不出是誰；姓名與身分放在加密的內容裡。
-     同一時間只能一個人修改：開著的人每分鐘在檔頭留下「使用中」，超過 5 分鐘沒更新就視為已離開。 */
+     同一時間只能一個人修改：開著的人每分鐘在檔頭留下「使用中」，超過 3 分鐘沒更新就視為已離開。 */
   var ROLES = {
     admin: { name: '審核主管', note: '由公司指定，通常是人資或薪資主管。可以做所有事，並管理帳號（新增人員、重設密碼）', tabs: null, perms: ['edit', 'rules', 'export', 'pay', 'admin'] },
     clerk: { name: '薪資承辦', note: '每月作業：匯入、待處理、寄出補登通知、薪資單、加扣項、關帳、修改規則', tabs: null, perms: ['edit', 'rules', 'export', 'pay'] },
@@ -467,7 +467,7 @@
     viewer: { name: '檢視者', note: '只能看：總覽、人力成本與主管月報；不看個人薪資與姓名', tabs: ['home', 'boss', 'help'], perms: [] }
   };
   var ROLE_ORDER = ['clerk', 'admin', 'pm', 'viewer'];
-  var USERS = [], ME = null, LOCK_STALE = 5 * 60000, HB_MS = 60000, hbTimer = null;
+  var USERS = [], ME = null, LOCK_STALE = 3 * 60000, HB_MS = 60000, hbTimer = null;
   function roleName(r) { return (ROLES[r] || {}).name || r; }
   function maskName(n) { n = String(n || ''); return n.length <= 1 ? n : n.length === 2 ? n[0] + '○' : n[0] + '○'.repeat(n.length - 2) + n[n.length - 1]; }
   function meText() { return ME ? ME.name + '（' + roleName(ME.role) + '）' : ''; }
@@ -518,12 +518,50 @@
     }, function () { return true; });
   }
   function goReadonly(msg) {
-    FILE.readonly = true; FILE.canAuto = false; stopHB(); renderChip();
-    openModal('<div class="confirm"><h2>已改為唯讀</h2><p>' + esc(msg) + '</p><p>為避免互相覆蓋，同一時間只能一個人修改。現在可以繼續看資料，但不能修改或存檔。對方關閉後，請重新開啟資料檔。</p><div class="row"><button class="btn" id="roOk">知道了</button></div></div>');
+    FILE.readonly = true; FILE.canAuto = false; stopHB(); renderChip(); startROWatch();
+    openModal('<div class="confirm"><h2>已改為唯讀</h2><p>' + esc(msg) + '</p><p>為避免互相覆蓋，同一時間只能一個人修改。現在可以繼續看資料，但不能修改或存檔。對方關閉後，系統會詢問您是否改成可以修改。</p><div class="row"><button class="btn" id="roOk">知道了</button></div></div>');
     $('#roOk').onclick = function () { closeModal(); render(); };
   }
   function startHB() { stopHB(); hbTimer = setInterval(function () { if (FILE.lockId && FILE.canAuto && !FILE.readonly && !document.body.classList.contains('locked')) saveNow(); }, HB_MS); }
   function stopHB() { clearInterval(hbTimer); hbTimer = null; }
+  var roTimer = null, roAsked = false;
+  function startROWatch() {
+    clearInterval(roTimer); roAsked = false;
+    if (!FILE.handle || !FILE.readonly) return;
+    roTimer = setInterval(function () {
+      if (!FILE.readonly || !FILE.handle || !FILE.key) { clearInterval(roTimer); return; }
+      if (roAsked || document.body.classList.contains('locked') || !$('#modal').hidden) return;
+      FILE.handle.getFile().then(function (f) { return f.text(); }).then(function (t) {
+        var o; try { o = JSON.parse(t); } catch (e) { return; }
+        if (lockInfo(o)) return; // 對方還在用
+        roAsked = true;
+        openModal('<div class="confirm"><h2>對方已經關閉資料檔</h2><p>現在沒有人在修改這個資料檔。要改成<b>可以修改</b>嗎？系統會先重新讀一次檔案，拿到對方存的最新資料。</p>' +
+          '<div class="row"><button class="btn" id="roEdit">改成可以修改</button><button class="btn ghost" id="roStay">繼續唯讀</button></div></div>');
+        $('#roStay').onclick = function () { closeModal(); };
+        $('#roEdit').onclick = function () { closeModal(); switchToEdit(); };
+      }, function () { });
+    }, 30000);
+  }
+  /* 從唯讀改成可以修改：重新讀檔（拿最新資料）→ 取得寫入權限 → 接手使用中 */
+  function switchToEdit() {
+    var h = FILE.handle; if (!h) return;
+    var perm = h.requestPermission ? h.requestPermission({ mode: 'readwrite' }) : Promise.resolve('granted');
+    perm.then(function (pm) {
+      if (pm !== 'granted') { toast('沒有取得存檔權限，維持唯讀'); return; }
+      return h.getFile().then(function (f) { return f.text(); }).then(function (t) {
+        var o = JSON.parse(t);
+        if (lockInfo(o)) { toast('對方又開啟了，維持唯讀'); roAsked = false; return; }
+        return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, FILE.key, b64d(o.data)).then(function (pt) {
+          var d = JSON.parse(new TextDecoder().decode(pt)), acct = ME && ME.acct;
+          loadData(d); FILE.keys = o.keys || FILE.keys; FILE.lastSaved = new Date(d.savedAt);
+          var u = userOf(acct);
+          if (!u || u.disabled) { unlinkDataFileNow(); toast('這個帳號已停用，請洽審核主管'); return; }
+          ME = u; FILE.readonly = false; FILE.canAuto = true; FILE.lockId = null; clearInterval(roTimer);
+          return takeLock().then(function () { logOnly('登入', meText() + '（由唯讀改為可以修改）'); renderChip(); render(); toast('已改成可以修改，並載入最新資料'); });
+        });
+      });
+    }).then(null, function (e) { toast('無法切換：' + (e && e.message || e)); });
+  }
   function releaseLock() {
     stopHB();
     if (!FILE.lockId || !FILE.canAuto || FILE.readonly) return Promise.resolve();
@@ -753,7 +791,7 @@
               logOnly('登入', meText() + (r.recovered ? '（用復原碼）' : ''));
               if (r.recovered || u.mustChange) next = setOwnPassword(r.recovered ? '用復原碼登入：請設定新密碼' : '第一次登入：請改成您自己的密碼', r.recovered ? '復原碼已經用掉了，請設定新密碼，系統會再給您一組新的復原碼。' : '目前用的是審核主管給的臨時密碼，請改成只有您知道的密碼。');
             } else if (u.mustChange || r.recovered) toast('目前唯讀，無法變更密碼；請等對方關閉後再開啟');
-            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast('歡迎，' + meText() + (FILE.readonly ? '（唯讀）' : '')); });
+            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast('歡迎，' + meText() + (FILE.readonly ? '（唯讀）' : '')); if (FILE.readonly) startROWatch(); });
           };
           if (handle && handle.requestPermission && !ro) return handle.requestPermission({ mode: 'readwrite' }).then(function (p) { FILE.canAuto = p === 'granted'; return takeLock(); }).then(after, after);
           after();
@@ -761,7 +799,7 @@
       });
     };
     if (lk) {
-      openModal('<div class="confirm"><h2>這個資料檔正在使用中</h2><p><b>' + esc(lk.who || '另一位使用者') + '</b> 正在使用（最後活動 ' + lk.at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) + '）。</p><p>為避免互相覆蓋，同一時間只能一個人修改。您可以先<b>唯讀開啟</b>（可以看、不能改），或等對方關閉後再開。對方超過 5 分鐘沒有動作，就會自動解除。</p>' +
+      openModal('<div class="confirm"><h2>這個資料檔正在使用中</h2><p><b>' + esc(lk.who || '另一位使用者') + '</b> 正在使用（最後活動 ' + lk.at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) + '）。</p><p>為避免互相覆蓋，同一時間只能一個人修改。您可以先<b>唯讀開啟</b>（可以看、不能改），或等對方關閉後再開。對方超過 3 分鐘沒有動作，就會自動解除。</p>' +
         '<div class="row"><button class="btn" id="lkRo">唯讀開啟</button><button class="btn ghost" id="lkNo">取消</button></div></div>');
       $('#lkRo').onclick = function () { closeModal(); proceed(true); };
       $('#lkNo').onclick = closeModal;
@@ -832,6 +870,13 @@
       setTimeout(function () { (switchUser ? $('#unlockAcct') : $('#unlockPw')).focus(); }, 30);
     });
   }
+  // 關閉分頁或視窗：有還沒存的修改時，瀏覽器會先問「確定離開？」；離開時立即讓出「使用中」
+  window.addEventListener('beforeunload', function (e) { if (FILE.key && (FILE.dirty || FILE.saving) && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('pagehide', function () {
+    if (!(v2() && FILE.lockId && FILE.canAuto && !FILE.readonly && FILE.handle && FILE.relText && !FILE.dirty)) return;
+    stopHB(); var txt = FILE.relText; FILE.relText = null;
+    try { FILE.handle.createWritable().then(function (w) { return w.write(txt).then(function () { return w.close(); }); }); } catch (e) { /* 來不及寫入時，3 分鐘後自動解除 */ }
+  });
   ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { if (!document.body.classList.contains('locked')) resetLockTimer(); }, { passive: true }); });
   function createDataFile() {
     if (!CRYPTO_OK) { toast('這個瀏覽器無法加密，請改用 Chrome 或 Edge'); return; }
@@ -2394,7 +2439,7 @@
       '<h2>主管摘要</h2><p>本月總額、和上月比較、各專案排名，以及「為什麼變多或變少」（工時、國定假日加給、津貼、加班費各影響多少）。月報不含個人姓名與薪資。</p>' +
       '<h2>手動輸入資料</h2><p>「匯入資料」分頁可下載空白範本。班表每格填「1800」換行「2400」（Alt+Enter 換行），或「18:00-24:00」；休假填「休」；例外在下一行寫「支援E專案」或「用餐0.5小時」。</p>' +
       '<h2>個資與安全</h2><ul><li>這個網頁不會連線到網路，所有計算都在您的電腦上完成。</li><li>關閉或重新整理頁面後，匯入的資料就會清除；只會記住「規則設定」（不含個資）。</li><li>清單預設只顯示部分姓名（如 陳○安），需要時勾選右上角「顯示完整姓名」。</li></ul>' +
-      '<h2>帳號與身分</h2><ul><li>建立薪資資料檔時，第一位帳號是「審核主管」；之後在「設定 → 帳號管理」新增人員，設定身分與臨時密碼。</li><li>四種身分：<b>審核主管</b>（全部功能＋帳號管理）、<b>薪資承辦</b>（每月作業與規則）、<b>專案主管</b>（只看總覽、待處理、人力成本、變更紀錄，不看個人薪資）、<b>檢視者</b>（只看總覽與人力成本）。</li><li>忘記密碼：請審核主管重設，或在登入畫面按「忘記密碼？」用自己的復原碼重設（復原碼用過一次就換新）。</li><li>同一時間只能一個人修改：別人使用中時，打開會是<b>唯讀</b>；對方關閉或 5 分鐘沒有動作後才能修改。</li><li><b>注意</b>：身分是用來避免看錯、改錯，<b>不是保密機制</b>。系統只在瀏覽器運作，能登入的人技術上都拿得到整份資料；真正的保密要靠把資料檔放在有權限控管的資料夾。</li><li><b>注意</b>：「一次只能一個人修改」需要 Chrome 或 Edge 的自動存檔；放在 OneDrive、Google Drive 等同步資料夾時，請先實際測試，避免產生衝突副本。</li></ul>' +
+      '<h2>帳號與身分</h2><ul><li>建立薪資資料檔時，第一位帳號是「審核主管」；之後在「設定 → 帳號管理」新增人員，設定身分與臨時密碼。</li><li>四種身分：<b>審核主管</b>（全部功能＋帳號管理）、<b>薪資承辦</b>（每月作業與規則）、<b>專案主管</b>（只看總覽、待處理、人力成本、變更紀錄，不看個人薪資）、<b>檢視者</b>（只看總覽與人力成本）。</li><li>忘記密碼：請審核主管重設，或在登入畫面按「忘記密碼？」用自己的復原碼重設（復原碼用過一次就換新）。</li><li>同一時間只能一個人修改：別人使用中時，打開會是<b>唯讀</b>；對方關閉或 3 分鐘沒有動作後才能修改。</li><li><b>注意</b>：身分是用來避免看錯、改錯，<b>不是保密機制</b>。系統只在瀏覽器運作，能登入的人技術上都拿得到整份資料；真正的保密要靠把資料檔放在有權限控管的資料夾。</li><li><b>注意</b>：「一次只能一個人修改」需要 Chrome 或 Edge 的自動存檔；放在 OneDrive、Google Drive 等同步資料夾時，請先實際測試，避免產生衝突副本。</li></ul>' +
       '<h2>快捷鍵與搜尋</h2><ul><li>上方搜尋框輸入員編或姓名，按 Enter 直接打開那位同仁的薪資單；按 <b>/</b> 可以直接跳到搜尋框。上方的搜尋是找人並開啟薪資單；各頁表格上方的搜尋只篩選那一頁的清單。</li><li><b>←</b> <b>→</b>：換上一個／下一個月份；薪資單開著時，換上一位／下一位同仁。</li><li><b>↑</b> <b>↓</b>：在「薪資明細 → 個人明細」換上一位／下一位。</li><li><b>Esc</b>：關閉視窗。</li></ul>' +
       '<h2>常見問題</h2><dl><dt>為什麼某人某天沒算錢？</dt><dd>請看待處理清單或個人薪資單，那天會寫原因（例如缺下班卡）。</dd><dt>遲到幾秒會扣嗎？</dt><dd>不會，秒數不算，滿 1 分鐘才扣。</dd><dt>畫面上方出現黃色提醒？</dt><dd>代表有人改過規則設定，請確認是否正確，或按「恢復預設值」。</dd></dl></section>';
   }
