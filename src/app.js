@@ -549,7 +549,7 @@
     }, function () { return true; });
   }
   function goReadonly(msg) {
-    FILE.roWho = ''; FILE.roAvailable = false; FILE.roIv = null; FILE.readonly = true; FILE.canAuto = false; FILE.lockId = null; stopHB(); renderChip(); startROWatch();
+    FILE.roWho = ''; FILE.roPrompt = false; FILE.roIv = null; FILE.readonly = true; FILE.canAuto = false; FILE.lockId = null; stopHB(); renderChip(); startROWatch();
     openModal('<div class="confirm"><h2>已改為唯讀</h2><p>' + esc(msg) + '</p><div class="row"><button class="btn" id="roOk">確定</button></div></div>');
     $('#roOk').onclick = function () { closeModal(); render(); };
   }
@@ -578,12 +578,9 @@
     if (!bar) return;
     bar.hidden = !FILE.readonly;
     if (bar.hidden) return;
-    var available = FILE.roAvailable && hasEditRole(ME);
-    bar.classList.toggle('available', !!available);
     var message = ico('lock') + ' <b>唯讀</b>' +
-      (available ? '・<strong>可以開始編輯</strong>，請按上方「開始編輯」。' :
-        (FILE.roWho ? '・' + esc(FILE.roWho) + ' 編輯中' : '') +
-        (FILE.handle ? '<span class="muted">・自動更新</span>' : ''));
+      (FILE.roWho ? '・' + esc(FILE.roWho) + ' 編輯中' : '') +
+      (FILE.handle ? '<span class="muted">・自動更新</span>' : '');
     if (bar.dataset.message !== message) {
       bar.dataset.message = message;
       bar.innerHTML = message;
@@ -603,13 +600,28 @@
     return file.handle.getFile().then(function (f) { return f.text(); }).then(function (text) {
       if (file !== FILE || !file.readonly || read !== roRead) return;
       var o = JSON.parse(text), lk = lockInfo(o);
-      var wasAvailable = file.roAvailable;
+      var previousEditor = file.roWho;
       file.roWho = lk ? lk.who || '另一位使用者' : '';
-      file.roAvailable = !lk;
+      if (lk) {
+        file.roPrompt = false;
+        if (!$('#modal').hidden && $('#editAvailableDialog')) closeModal();
+      } else if (previousEditor) {
+        file.roPrompt = true;
+      }
       renderReadonlyStatus();
-      if (!wasAvailable && file.roAvailable && hasEditRole(ME) && !$('#modal').hidden) toast('此資料檔已可開始編輯');
-      if ($('#modal').hidden && o.iv !== file.roIv) return roRefresh(o, file, read);
+      var refresh = $('#modal').hidden && o.iv !== file.roIv ? roRefresh(o, file, read) : Promise.resolve();
+      return refresh.then(function () {
+        if (file === FILE && read === roRead) offerEditing();
+      });
     }).catch(function () { /* 檔案同步中暫時無法讀取，下次再確認。 */ });
+  }
+  function offerEditing() {
+    if (!FILE.readonly || !FILE.roPrompt || !hasEditRole(ME) || !$('#modal').hidden || document.body.classList.contains('locked')) return;
+    FILE.roPrompt = false;
+    openModal('<div class="confirm" id="editAvailableDialog"><h2>可以開始編輯</h2><p>編輯權已釋放。</p>' +
+      '<div class="row"><button class="btn ghost" id="roStay">繼續唯讀</button><button class="btn" id="roEdit">開始編輯</button></div></div>');
+    $('#roStay').onclick = closeModal;
+    $('#roEdit').onclick = function () { closeModal(); startEdit(); };
   }
   function roRefresh(o, file, read) {
     return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, FILE.key, b64d(o.data)).then(function (pt) {
@@ -629,7 +641,7 @@
     var h = FILE.handle; if (!h || !hasEditRole(ME)) return;
     h.getFile().then(function (f) { return f.text(); }).then(function (txt) {
       var lk = lockInfo(JSON.parse(txt));
-      if (lk && !(lk.a && lk.a === FILE.meA)) { FILE.roWho = lk.who || '另一位使用者'; FILE.roAvailable = false; renderChip(); toast(FILE.roWho + ' 編輯中，結束編輯後即可編輯'); return; }
+      if (lk && !(lk.a && lk.a === FILE.meA)) { FILE.roWho = lk.who || '另一位使用者'; FILE.roPrompt = false; renderChip(); toast(FILE.roWho + ' 編輯中，結束編輯後即可編輯'); return; }
       switchToEdit();
     }, function () { toast('無法讀取資料檔'); });
   }
@@ -659,7 +671,7 @@
           var u = userOf(acct);
           if (!u || u.disabled) { unlinkDataFileNow(); toast('帳號已停用，請洽審核主管'); return; }
           if (!hasEditRole(u)) { ME = u; renderChip(); render(); toast('此身分只能檢視資料'); return; }
-          ME = u; FILE.readonly = false; FILE.roAvailable = false; FILE.canAuto = true; FILE.lockId = null; FILE.takeFrom = existingLock ? existingLock.id : null; clearInterval(roTimer);
+          ME = u; FILE.readonly = false; FILE.roPrompt = false; FILE.canAuto = true; FILE.lockId = null; FILE.takeFrom = existingLock ? existingLock.id : null; clearInterval(roTimer);
           FILE.roWho = '';
           return takeLock().then(function () { if (!FILE.readonly) logOnly('開始編輯', ''); renderChip(); render(); toast(FILE.readonly ? '無法開始編輯' : '已開始編輯'); });
         });
@@ -912,7 +924,7 @@
           if (!u || u.disabled) { showBusy(false); unlinkDataFileNow(); toast('帳號已停用，請洽審核主管'); return; }
           FILE.key = d.key; FILE.dk = r.raw; FILE.keys = o.keys || []; FILE.salt = null; FILE.hint = '';
           ro = ro || !hasEditRole(u);
-          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.roAvailable = !!ro && !lk; FILE.canAuto = false; FILE.lockId = null; FILE.roIv = o.iv; FILE.roWho = ro && lk ? lk.who || '另一位使用者' : ''; FILE.takeFrom = self ? lk.id : null; FILE.meA = r.entry && r.entry.a || '';
+          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.roPrompt = false; FILE.canAuto = false; FILE.lockId = null; FILE.roIv = o.iv; FILE.roWho = ro && lk ? lk.who || '另一位使用者' : ''; FILE.takeFrom = self ? lk.id : null; FILE.meA = r.entry && r.entry.a || '';
           ME = u;
           var after = function () {
             showBusy(false);
@@ -2959,6 +2971,10 @@
     document.body.classList.remove('modal-open');
     if (modalTrigger?.isConnected) modalTrigger.focus({ preventScroll: true });
     modalTrigger = null;
+    // 等目前對話框的操作完成，再重新確認編輯權。
+    if (FILE.readonly && FILE.roPrompt) setTimeout(function () {
+      if (FILE.readonly && FILE.roPrompt && $('#modal').hidden) roTick();
+    }, 0);
   }
   function confirmBox(title, msg, okText, fn) {
     openModal('<div class="confirm"><h2>' + esc(title) + '</h2><p>' + msg + '</p><div class="row"><button class="btn" id="cOk">' + esc(okText) + '</button><button class="btn ghost" id="cNo">取消</button></div></div>');

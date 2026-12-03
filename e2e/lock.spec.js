@@ -79,14 +79,21 @@ test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結�
   await p3.click('#editBtn');
   await expect(p3.locator('#roBar')).toBeVisible();
 
-  // 同一份檔案的每個唯讀分頁都會收到提示，無需切換分頁或等定時讀檔。
-  for (const reader of [p, p2]) {
-    await expect(reader.locator('#roBar')).toContainText('可以開始編輯', { timeout: 5000 });
-  }
+  // 等待編輯權時，不以通知覆蓋已開啟的對話框。
+  await expect(p2.locator('#editAvailableDialog')).toBeVisible({ timeout: 5000 });
+  await expect(p.locator('#roOk')).toBeVisible();
+  await p.click('#roOk');
+  await expect(p.locator('#editAvailableDialog')).toBeVisible({ timeout: 5000 });
+  await p.click('#roStay');
+  await expect(p.locator('#modal')).toBeHidden();
+  await expect(p.locator('#roBar')).toBeVisible();
+  await expect(p.locator('#roBar')).not.toContainText('可以開始編輯');
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(p2.locator('table.log-tbl')).toContainText('結束編輯');
-  await p2.click('#editBtn');
+  await p2.click('#roEdit');
   await expect(p2.locator('#roBar')).toBeHidden();
   await expect(p3.locator('#roBar')).toContainText('李承辦（薪資承辦） 編輯中');
+  await expect(p.locator('#modal')).toBeHidden();
 
   // 變更紀錄可以篩選編輯紀錄
   await p2.locator('select[data-filtersel="logKind"]').selectOption('編輯');
@@ -98,7 +105,7 @@ test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結�
   await p2.click('#cOk');
   await expect(p2.locator('#exitBtn')).toBeHidden();
   for (const reader of [p, p3]) {
-    await expect(reader.locator('#roBar')).toContainText('可以開始編輯', { timeout: 5000 });
+    await expect(reader.locator('#editAvailableDialog')).toBeVisible({ timeout: 5000 });
   }
   expect(errors).toEqual([]);
   await ctx.close();
