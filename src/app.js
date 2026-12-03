@@ -203,12 +203,15 @@
     })).then(function (reps) {
       reps.forEach(function (rep) {
         if (rep.error) { DB.imports.push(rep); return; }
-        // 同檔名重新匯入：先移除舊檔資料
         var old = DB.imports.findIndex(function (x) { return x.name === rep.name; });
         if (old >= 0) {
           DB.imports.splice(old, 1);
-          ['sched', 'punch'].forEach(function (t) { Object.keys(DB[t]).forEach(function (k) { if (DB[t][k].src.indexOf(rep.name + '／') === 0) delete DB[t][k]; }); });
-          DB.extras = DB.extras.filter(function (x) { return x.src !== rep.name; });
+          if (rep.kinds['班表']) {
+            Object.keys(DB.sched).forEach(function (k) {
+              if (DB.sched[k].src.indexOf(rep.name + '／') === 0) delete DB.sched[k];
+            });
+          }
+          if (rep.extras) DB.extras = DB.extras.filter(function (x) { return x.src !== rep.name; });
           rep.replaced = true;
         }
         Object.keys(rep.sched).forEach(function (k) {
@@ -216,6 +219,7 @@
           if (prev && rec.parsed.off && !prev.parsed.off) { /* 較新的檔案寫休，仍以較新的為準 */ }
           DB.sched[k] = rec;
         });
+        // 補登檔可只包含少數員工與日期。同檔名也只更新檔內的打卡紀錄。
         Object.keys(rep.punch).forEach(function (k) { DB.punch[k] = rep.punch[k]; });
         (rep.extras || []).forEach(function (x) {
           if (!DB.extras.some(function (y) { return y.month === x.month && y.eid === x.eid && y.type === x.type && y.name2 === x.name2 && y.amount === x.amount && y.note === x.note; })) DB.extras.push(x);
@@ -1560,7 +1564,7 @@
   function viewImport() {
     var n = DB.imports.length;
     var h = pageHead('匯入資料', n ? '已匯入 ' + n + ' 個檔案' : '尚未匯入', '<button class="btn" id="pickFiles">' + ico('upload') + ' 選擇檔案</button>' +
-      tip('可一次選多個檔案。補登後重新匯入：同檔名整份取代，不同檔名以後匯入為準。'));
+      tip('可一次選多個檔案。打卡依員編與日期逐筆更新，未列出的紀錄會保留。重新匯入同名班表仍會取代原班表。'));
     h += dropZone(!n);
     if (R && R.days.length) {
       // 各月份資料是否齊全：一眼看出缺班表或缺打卡
@@ -1589,7 +1593,7 @@
     if (!list.length) return '<p class="muted">無符合條件的檔案。</p>';
     return '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>檔案（新的在上）</th><th>內容</th><th>月份</th><th>資料量</th><th>提醒</th></tr></thead><tbody>' +
       list.map(function (x) {
-        return '<tr>' + td('檔案', esc(x.name) + (x.replaced ? ' <span class="tag">已取代舊檔</span>' : '')) + td('內容', esc(x.kinds || ''), 'nowrap') + td('月份', esc((x.months || []).map(function (m) { return +m.slice(5) + '月'; }).join('、')), 'nowrap') + td('資料量', esc(x.summary || ''), 'nowrap') +
+        return '<tr>' + td('檔案', esc(x.name) + (x.replaced ? ' <span class="tag">重新匯入</span>' : '')) + td('內容', esc(x.kinds || ''), 'nowrap') + td('月份', esc((x.months || []).map(function (m) { return +m.slice(5) + '月'; }).join('、')), 'nowrap') + td('資料量', esc(x.summary || ''), 'nowrap') +
           td('提醒', x.error ? '<span class="bad">' + esc(x.error) + '</span>' : x.warns && x.warns.length ? '<details><summary>' + x.warns.length + ' 則提醒</summary><ul>' + x.warns.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></details>' : '—') + '</tr>';
       }).join('') + '</tbody></table></div>';
   }
@@ -2763,7 +2767,7 @@
     return pageHead('使用說明', '', '') + '<section class="card help">' +
       '<div class="quick"><h2>每月作業</h2><ol>' +
       '<li><b>匯入</b>：於「匯入資料」上傳班表與打卡紀錄（.xlsx、.xls、.csv）。</li>' +
-      '<li><b>待處理</b>：發送補登通知並標記已通知；同仁補登後重新匯入打卡檔。</li>' +
+      '<li><b>待處理</b>：發送補登通知並標記已通知。補登後可只匯入有更正的紀錄，系統依員編與日期更新。</li>' +
       '<li><b>薪資明細</b>：核對並列印薪資單，需要核對每日算式時選含明細薪資單；發薪後關帳。</li>' +
       '<li><b>人力成本</b>：查看各專案成本並列印主管月報。</li></ol></div>' +
       '<h2>資料檔</h2><ul>' +
