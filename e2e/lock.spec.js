@@ -184,6 +184,14 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
   await expect(p.locator('#apOk')).toBeVisible({ timeout: 10000 });
   await p.click('#apOk');
   await expect(p.locator('[data-apopen]')).toHaveCount(0);
+  // 變更紀錄寫出改了什麼；試算過程不逐筆記錄
+  await p.click('#nav [data-tab="log"]');
+  const lg = p.locator('table.log-tbl');
+  await expect(lg).toContainText('核准規則修改');
+  await expect(lg).toContainText('晚班津貼：19:00–22:00 20 → 25 元');
+  await expect(lg).toContainText('基本時薪：196 元 → 200 元');
+  await expect(lg).not.toContainText('修改規則：');
+  await expect(lg).not.toContainText('先恢復原規則計算');
   expect(errors).toEqual([]);
   await ctx.close();
 });

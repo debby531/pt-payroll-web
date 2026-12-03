@@ -411,8 +411,8 @@
         var uold = uc.querySelector('details'), uopen = uold && uold.open;
         uc.innerHTML = '<details class="filemenu"' + (uopen ? ' open' : '') + '><summary class="chip user-chip">' + ico('user') + ' ' + esc(ME.name) + '<span class="uc-role">' + esc(roleName(ME.role)) + (FILE.readonly ? '・唯讀' : '') + '</span> ▾</summary><div class="fm-panel">' +
           '<div class="fm-info"><b>' + esc(ME.name) + '</b><span>帳號 ' + esc(ME.acct) + '・' + esc(roleName(ME.role)) + '</span><span>' + esc(ROLES[ME.role].note) + '</span></div><div class="fm-btns col">' +
-          '<button class="btn ghost sm" data-um="pw">變更密碼</button>' + (can('admin') ? '<button class="btn ghost sm" data-um="users">' + ico('users') + ' 帳號管理</button>' : '') + '</div></div></details>';
-        var uacts = { pw: changeMyPw, users: function () { go('users'); } };
+          '<button class="btn ghost sm" data-um="pw">變更密碼</button><button class="btn ghost sm" data-um="lock">' + ico('lock') + ' 鎖定畫面</button>' + (can('admin') ? '<button class="btn ghost sm" data-um="users">' + ico('users') + ' 帳號管理</button>' : '') + '</div></div></details>';
+        var uacts = { pw: changeMyPw, users: function () { go('users'); }, lock: function () { lockApp(); } };
         uc.querySelectorAll('[data-um]').forEach(function (b) { b.onclick = function () { uc.querySelector('details').open = false; uacts[b.dataset.um](); }; });
       }
     }
@@ -1005,6 +1005,25 @@
   function pendingAp(type, month) { return APPROVALS.filter(function (a) { return a.status === 'pending' && (!type || a.type === type) && (!month || a.month === month); }); }
   function canDecide(a) { return can('admin') && ME && normAcct(a.byAcct) !== normAcct(ME.acct); }
   function mayDecide(a) { return !!ME && !ME.disabled && ME.role === 'admin' && normAcct(a.byAcct) !== normAcct(ME.acct); } // 審核主管身分（唯讀時需先開始編輯）
+  /* 變更紀錄用：規則改了什麼（時段逐筆比對，只列有變的） */
+  function apChangeText(keys, before, after) {
+    return keys.map(function (k) {
+      var b = before[k], a = after[k], lab = AP_LABEL[k] || k;
+      if (k === 'rateBands' || k === 'allowBands') {
+        var f = k === 'allowBands' ? 'amt' : 'rate', bb = b || [], aa = a || [], out = [];
+        var one = function (x) { return PT.bandLabel(x) + ' ' + x[f] + ' 元'; };
+        for (var i = 0; i < Math.max(bb.length, aa.length); i++) {
+          var x = bb[i], y = aa[i];
+          if (!x) out.push('新增 ' + one(y));
+          else if (!y) out.push('刪除 ' + one(x));
+          else if (JSON.stringify(x) !== JSON.stringify(y)) out.push(x.from === y.from && x.to === y.to ? PT.bandLabel(y) + ' ' + x[f] + ' → ' + y[f] + ' 元' : one(x) + ' → ' + one(y));
+        }
+        return lab + '：' + (out.join('、') || '調整');
+      }
+      return lab + '：' + apDesc(k, b) + ' → ' + apDesc(k, a);
+    }).join('；');
+  }
+  function apLogText(a) { return a.type === 'rules' && a.before ? apChangeText(a.keys, a.before, a.after) : apTitle(a); }
   function apTitle(a) { return a.type === 'rules' ? '規則修改：' + a.keys.map(function (k) { return AP_LABEL[k] || k; }).join('、') : (a.type === 'close' ? '關帳 ' : '解除關帳 ') + monthLabel(a.month); }
   function apDesc(k, v) {
     if (v == null) return '（無）';
@@ -1048,9 +1067,9 @@
     rulesDoneApproval(JSON.parse(UI.rulesSnap), rulesChangedSince(UI.rulesSnap));
     return true;
   }
-  function apRequest(a) {
+  function apRequest(a, more) {
     a.id = 'ap' + Date.now(); a.status = 'pending'; a.at = Date.now(); a.by = meText(); a.byAcct = ME.acct;
-    APPROVALS.unshift(a); logOnly('送出審核', apTitle(a)); render();
+    APPROVALS.unshift(a); logOnly(a.type === 'rules' ? '送出審核：規則修改' : '送出審核', apLogText(a) + (more || '')); render();
   }
   /* 規則：完成編輯時，影響金額的部分改成「待審核」，其他部分照常生效 */
   function rulesDoneApproval(old, labels) {
@@ -1070,11 +1089,11 @@
         a.status = 'cancelled'; a.decidedBy = meText(); a.decidedAt = Date.now(); a.note = '併入新申請';
       });
       saveSettings(); UI.rulesEdit = false; closeModal();
-      commit('規則修改待審核（先恢復原規則計算）', ks.map(function (k) { return AP_LABEL[k] || k; }).join('、'));
-      apRequest({ type: 'rules', keys: ks, before: before, after: after });
+      recalc(); markDirty();
+      apRequest({ type: 'rules', keys: ks, before: before, after: after }, other.length ? '（另已生效：' + other.join('、') + '）' : '');
       toast('已送出審核');
     };
-    $('#apUndo').onclick = function () { S = JSON.parse(JSON.stringify(old)); saveSettings(); UI.rulesEdit = false; closeModal(); commit('復原規則設定', labels.join('、')); render(); toast('已取消修改'); };
+    $('#apUndo').onclick = function () { S = JSON.parse(JSON.stringify(old)); saveSettings(); UI.rulesEdit = false; closeModal(); recalc(); markDirty(); render(); toast('已取消修改'); }; // 試算中的修改未存檔，不需記錄
     return true;
   }
   function apChgTable(keys, before, after) {
@@ -1106,11 +1125,11 @@
     $('#apClose').onclick = closeModal;
     var ae = $('#apEdit'); if (ae) ae.onclick = function () { closeModal(); startEdit().then(function () { if (!FILE.readonly) apDecideDialog(id); }); };
     var fin = function (st, note) { a.status = st; a.decidedBy = meText(); a.decidedAt = Date.now(); a.note = note || ''; };
-    var ac = $('#apCancel'); if (ac) ac.onclick = function () { fin('cancelled'); closeModal(); logOnly('撤回審核申請', apTitle(a)); render(); toast('已撤回'); };
+    var ac = $('#apCancel'); if (ac) ac.onclick = function () { fin('cancelled'); closeModal(); logOnly('撤回審核申請', apLogText(a)); render(); toast('已撤回'); };
     if (mine) return;
     $('#apNo').onclick = function () {
       var note = $('#apNote').value.trim();
-      fin('rejected', note); closeModal(); logOnly('退回審核', apTitle(a) + '（申請：' + a.by + '）' + (note ? '：' + note : '')); render(); toast('已退回');
+      fin('rejected', note); closeModal(); logOnly(a.type === 'rules' ? '退回規則修改' : '退回審核', apLogText(a) + '（申請：' + a.by + '）' + (note ? '：' + note : '')); render(); toast('已退回');
     };
     $('#apOk').onclick = function () {
       var note = $('#apNote').value.trim(); closeModal();
@@ -1118,7 +1137,7 @@
         var changed = a.keys.filter(function (k) { return JSON.stringify(S[k]) !== JSON.stringify(a.before[k]); });
         if (changed.length) { toast('規則已在申請後變更（' + changed.map(function (k) { return AP_LABEL[k] || k; }).join('、') + '），請退回'); return; }
         a.keys.forEach(function (k) { S[k] = JSON.parse(JSON.stringify(a.after[k])); }); saveSettings(); fin('approved', note);
-        commit('核准規則修改', apTitle(a) + '（申請：' + a.by + '）' + (note ? '：' + note : ''));
+        commit('核准規則修改', apLogText(a) + '（申請：' + a.by + '）' + (note ? '：' + note : ''));
       } else if (a.type === 'close') {
         fin('approved', note); CLOSED[a.month] = { at: Date.now(), snap: monthNets(a.month), by: a.by, approvedBy: meText() };
         logOnly('核准關帳 ' + monthLabel(a.month), '記錄 ' + Object.keys(CLOSED[a.month].snap).length + ' 人的實發金額（申請：' + a.by + '）' + (note ? '：' + note : ''));
@@ -1148,7 +1167,7 @@
     if (FILE.keys && ME) return lockAppV2(switchUser);
     closeModal(); document.body.classList.add('locked');
     var L = $('#lockScreen');
-    L.innerHTML = '<div class="lockbox"><h2>' + ico('lock') + ' 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定」後會鎖住畫面。資料仍在，' + (FILE.dirty ? '<b>有變更尚未存檔</b>，' : '') + '請輸入資料檔密碼繼續。</p>' + (FILE.hint ? '<p class="muted">密碼提示：' + esc(FILE.hint) + '</p>' : '') +
+    L.innerHTML = '<div class="lockbox"><h2>' + ico('lock') + ' 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定畫面」後會鎖住畫面。資料仍在，' + (FILE.dirty ? '<b>有變更尚未存檔</b>，' : '') + '請輸入資料檔密碼繼續。</p>' + (FILE.hint ? '<p class="muted">密碼提示：' + esc(FILE.hint) + '</p>' : '') +
       '<div class="pwrow"><input type="password" id="unlockPw" autocomplete="current-password" aria-label="密碼"><button type="button" class="eye" id="unlockEye" aria-label="顯示密碼">' + ico('eye') + '</button></div><p class="bad" id="unlockErr"></p><button class="btn" id="unlockBtn">解除鎖定</button></div>';
     L.hidden = false;
     var go3 = function () { var pw = $('#unlockPw').value; if (!pw) return; verifyPassword(pw).then(function (ok) { if (ok) { L.hidden = true; L.innerHTML = ''; document.body.classList.remove('locked'); resetLockTimer(); } else $('#unlockErr').textContent = '密碼不正確'; }); };
@@ -1161,7 +1180,7 @@
     var wasRO = FILE.readonly, dirty = FILE.dirty;
     (FILE.readonly ? Promise.resolve() : saveNow().then(releaseLock)).then(function () {
       var L = $('#lockScreen');
-      L.innerHTML = '<div class="lockbox"><h2>' + ico('lock') + ' 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定」後會鎖住畫面。' + (FILE.canAuto && !wasRO ? '資料已存檔。' : dirty ? '<b>有變更尚未存檔</b>。' : '') + '</p>' +
+      L.innerHTML = '<div class="lockbox"><h2>' + ico('lock') + ' 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定畫面」後會鎖住畫面。' + (FILE.canAuto && !wasRO ? '資料已存檔。' : dirty ? '<b>有變更尚未存檔</b>。' : '') + '</p>' +
         '<label class="lk-acct"' + (switchUser ? '' : ' hidden') + '>帳號 <input type="text" id="unlockAcct" autocomplete="username"></label>' +
         '<p id="unlockWho"' + (switchUser ? ' hidden' : '') + '>' + esc(meText()) + ' 請輸入密碼繼續。</p>' +
         '<div class="pwrow"><input type="password" id="unlockPw" autocomplete="current-password" aria-label="密碼"><button type="button" class="eye" id="unlockEye" aria-label="顯示密碼">' + ico('eye') + '</button></div><p class="bad" id="unlockErr"></p>' +
@@ -1318,7 +1337,8 @@
         '<div class="row"><button class="btn" id="dfOpen">開啟資料檔</button><button class="btn ghost" id="dfNew">建立新資料檔' + (DB.imports.length ? '（保存目前資料）' : '') + '</button></div>' +
         '<p class="muted small">第一次：匯入後按「建立新資料檔」。之後：開啟資料檔，再匯入新月份。</p>';
     } else {
-      return '<section class="card datafile slimfile"><div class="row"><b>' + ico('save') + ' ' + esc(FILE.name) + '</b><span class="muted small">' + (FILE.canAuto ? '自動存檔' : '手動下載存檔') + '・最後存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleString('zh-TW') : '—') + '</span>' + (FILE.canAuto ? '' : '<button class="btn sm" id="dfDown">下載資料檔</button>') + '<button class="btn ghost sm" id="lockNow" title="離開座位時先鎖定畫面">' + ico('lock') + ' 鎖定</button><button class="btn ghost sm" data-clear="1">' + ico('trash') + ' 清除目前資料</button></div><details><summary>資料檔管理（備份、變更密碼、關閉）</summary>' + dfDetail() + '</details></section>';
+      // 已開啟資料檔：只顯示檔名與存檔狀態；備份、密碼、退出等操作在右上角選單
+      return '<p class="muted small home-file">' + ico('save') + ' ' + esc(FILE.name) + '・' + (FILE.readonly ? '唯讀' : FILE.canAuto ? '自動存檔' : '手動下載存檔') + '・最後存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleString('zh-TW', { hour12: false }) : '—') + '</p>';
     }
     return card('薪資資料檔', h, 'datafile');
   }
@@ -1338,6 +1358,7 @@
     return m;
   }
   function commit(label, extra) {
+    if (rulesPendingApproval()) { recalc(); markDirty(); return; } // 承辦試算中：送出審核時一次記錄
     var before = snapshot(); recalc(); var after = snapshot();
     var ch = [], added = 0, removed = 0, delta = 0, keys = {};
     Object.keys(before).forEach(function (k) { keys[k] = 1; }); Object.keys(after).forEach(function (k) { keys[k] = 1; });
@@ -1539,7 +1560,7 @@
       h = '<section class="home-start"><h1>總覽</h1><p class="lead">匯入班表與打卡紀錄（原始 Excel 不需修改）。</p>' +
         dropZone(true) + '<p class="muted small">範本請至<button class="link" data-goto="import">匯入資料</button>下載。</p></section>';
       h += dataFileCard();
-      h += '<p class="home-privacy muted small">' + ico('lock') + ' 資料只在本機計算，未建立資料檔時關閉頁面會清除。</p>';
+      if (!FILE.key) h += '<p class="home-privacy muted small">' + ico('lock') + ' 資料只在本機計算，未建立資料檔時關閉頁面會清除。</p>';
       return h;
     }
     if (!tabOK('pay')) {
