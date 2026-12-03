@@ -110,3 +110,88 @@ test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結�
   expect(errors).toEqual([]);
   await ctx.close();
 });
+
+async function firstLogin(p, acct, temp, pw) { // 首次登入：臨時密碼 → 設定個人密碼 → 保存復原碼
+  await p.goto(url);
+  await p.click('#fileChip summary'); await p.click('[data-fm="open"]');
+  await p.fill('#lgAcct', acct); await p.fill('#lgPw', temp); await p.click('#lgOk');
+  await expect(p.locator('#pw1')).toBeVisible({ timeout: 30000 });
+  await p.fill('#pw1', pw); await p.fill('#pw2', pw); await p.click('#pwOk');
+  await p.check('#rcChk', { timeout: 30000 }); await p.click('#rcOk');
+  await expect(p.locator('#exitBtn')).toBeVisible();
+  await p.waitForTimeout(2500);
+}
+
+test('審核：唯讀的審核主管可開始編輯後核准；專案主管首次登入可設定密碼', async ({ browser }) => {
+  test.setTimeout(240000); // CI 主機的密碼運算較慢
+  const ctx = await browser.newContext(); await ctx.addInitScript(mockPicker);
+  const errors = [];
+  const p = await ctx.newPage(); p.on('pageerror', e => errors.push(e.message));
+  await p.goto(url);
+  await p.evaluate(async () => { const d = await navigator.storage.getDirectory(); try { await d.removeEntry('PT薪資資料.ptdata'); } catch (e) { } });
+  await p.locator('#hiddenFile').setInputFiles(fs.readdirSync(DATA).filter(f => f.endsWith('.xlsx')).map(f => path.join(DATA, f)));
+  await expect(p.locator('#view .stat').first()).toBeVisible();
+  await p.click('#fileChip summary'); await p.click('[data-fm="new"]');
+  await p.fill('#acAcct', 'admin01'); await p.fill('#acName', '王小明'); await p.fill('#acPw1', 'Pass1234'); await p.fill('#acPw2', 'Pass1234'); await p.click('#acOk');
+  await p.check('#rcChk'); await p.click('#rcOk');
+  for (const [a, n, r] of [['clerk01', '李承辦', 'clerk'], ['pm01', '陳專案', 'pm']]) {
+    await p.click('#nav [data-tab="users"]'); await p.click('#uAdd');
+    await p.fill('#acAcct', a); await p.fill('#acName', n); await p.selectOption('#acRole', r); await p.fill('#acPw1', 'Temp1234'); await p.fill('#acPw2', 'Temp1234'); await p.click('#acOk');
+    await p.waitForTimeout(800);
+  }
+  await p.click('#editBtn'); // 審核主管結束編輯
+  await expect(p.locator('#roBar')).toBeVisible();
+
+  // 專案主管首次登入：設定個人密碼後仍為檢視，不占用編輯權；新密碼可以登入
+  const q = await ctx.newPage(); q.on('pageerror', e => errors.push(e.message));
+  await firstLogin(q, 'pm01', 'Temp1234', 'Mine5678');
+  await expect(q.locator('#editBtn')).toBeHidden();
+  await q.close();
+  const q2 = await ctx.newPage(); q2.on('pageerror', e => errors.push(e.message));
+  await login(q2, 'pm01', 'Mine5678');
+  await expect(q2.locator('#pw1')).toBeHidden();
+  await q2.close();
+
+  // 承辦修改基本時薪 → 送出審核 → 結束編輯
+  const c = await ctx.newPage(); c.on('pageerror', e => errors.push(e.message));
+  await firstLogin(c, 'clerk01', 'Temp1234', 'Mine5678');
+  expect(await editable(c)).toBe(true);
+  await c.click('#nav [data-tab="rules"]'); await c.click('[data-rsec="時薪"]'); await c.click('#rulesEdit');
+  await c.fill('#rateNormal', '200'); await c.locator('#rateNormal').dispatchEvent('change');
+  // 沒按「完成編輯」就離開規則頁：仍須先送審核，不會直接生效
+  await c.click('#nav [data-tab="home"]');
+  await expect(c.locator('#modal h2')).toHaveText('需主管核准');
+  await c.click('#apSend');
+  // 津貼金額修改後直接按「結束編輯」：同樣先送審核（併入同一份申請）
+  await c.click('[data-rsec^="晚班津貼"]'); await c.click('#rulesEdit');
+  const amt = c.locator('input[data-bk="A"][data-bf="amt"]').first(); await amt.fill('25'); await amt.dispatchEvent('change');
+  await c.click('#editBtn');
+  await expect(c.locator('#modal h2')).toHaveText('需主管核准');
+  await c.click('#apSend');
+  await c.click('#editBtn');
+  await expect(c.locator('#roBar')).toBeVisible();
+
+  // 唯讀的審核主管：總覽顯示「審核」，開始編輯後可以核准
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await p.waitForTimeout(1500);
+  if (await p.locator('#roStay').isVisible()) await p.click('#roStay');
+  await p.click('#nav [data-tab="home"]');
+  await expect(p.locator('[data-apopen]')).toHaveText('審核', { timeout: 20000 });
+  await expect(p.locator('.ap-box')).toContainText('規則修改：晚班津貼、基本時薪');
+  await p.click('[data-apopen]');
+  await expect(p.locator('#apEdit')).toBeVisible();
+  await p.click('#apEdit');
+  await expect(p.locator('#apOk')).toBeVisible({ timeout: 10000 });
+  await p.click('#apOk');
+  await expect(p.locator('[data-apopen]')).toHaveCount(0);
+  // 變更紀錄寫出改了什麼；試算過程不逐筆記錄
+  await p.click('#nav [data-tab="log"]');
+  const lg = p.locator('table.log-tbl');
+  await expect(lg).toContainText('核准規則修改');
+  await expect(lg).toContainText('晚班津貼：19:00–22:00 20 → 25 元');
+  await expect(lg).toContainText('基本時薪：196 元 → 200 元');
+  await expect(lg).not.toContainText('修改規則：');
+  await expect(lg).not.toContainText('先恢復原規則計算');
+  expect(errors).toEqual([]);
+  await ctx.close();
+});
