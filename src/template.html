@@ -894,6 +894,20 @@ table.rtbl .rest-tbl input,table.rest-tbl input[type=number]{width:4.5em}
 fieldset.rules-fs[disabled] table.rtbl input,fieldset.rules-fs[disabled] table.rtbl select{height:auto;padding:0;width:auto;min-width:0;field-sizing:content}
 fieldset.rules-fs[disabled] table.rtbl input[type=text]:not(.tm){width:100%}
 fieldset.rules-fs[disabled] table.rtbl td.num input{text-align:right;width:4em}
+/* ==== 帳號與身分 ==== */
+.user-chip{display:inline-flex;align-items:center;gap:6px;cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--text);font-weight:700}
+.user-chip:hover{border-color:var(--accent)}
+.uc-role{font-weight:400;color:var(--text-2);font-size:.82rem;border-left:1px solid var(--line);padding-left:6px}
+.ro-bar{background:var(--warn-bg);color:var(--warn);border-bottom:1px solid var(--line);padding:8px 20px;font-size:.9rem}
+table.rtable tr.off td{color:var(--text-2)}
+.pwbox .form.col label{display:flex;flex-direction:column;gap:4px;font-weight:700}
+.pwbox .form.col label input{font-weight:400}
+.pwbox .row{justify-content:flex-start}
+.pwbox .row .link{margin-left:auto}
+.rcode{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:1.3rem;letter-spacing:.08em;padding:10px 14px;border:1px dashed var(--line);background:var(--surface-2);display:inline-block}
+.user-chip[hidden]{display:none!important}
+.pwbox input[type=password],.pwbox input[type=text]{width:100%;min-height:38px;padding:6px 10px;border:1px solid var(--line);border-radius:3px;background:var(--surface);color:var(--text);font:inherit}
+.pwbox input:focus{outline:2px solid var(--accent);outline-offset:0}
 </style>
 </head>
 <body>
@@ -910,6 +924,7 @@ fieldset.rules-fs[disabled] table.rtbl td.num input{text-align:right;width:4em}
       <button data-tab="boss" title="人力成本"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span class="lbl">人力成本</span></button>
     <div class="sb-group lbl">設定</div>
       <button data-tab="rules" title="規則設定"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg><span class="lbl">規則設定</span></button>
+      <button data-tab="users" title="帳號管理" hidden><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><span class="lbl">帳號管理</span></button>
       <button data-tab="log" title="變更紀錄"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg><span class="lbl">變更紀錄</span></button>
       <button data-tab="help" title="使用說明"><svg class="ico" aria-hidden="true"><use href="#i-help"/></svg><span class="lbl">使用說明</span></button>
   </nav>
@@ -922,10 +937,12 @@ fieldset.rules-fs[disabled] table.rtbl td.num input{text-align:right;width:4em}
     <span class="tb-gap"></span>
     <button type="button" id="importBtn" class="btn ghost sm"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg> 匯入 Excel</button>
     <button type="button" id="exportBtn" class="btn ghost sm" hidden><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> 下載 Excel</button>
+    <button type="button" id="userChip" class="chip off user-chip" hidden></button>
     <span id="fileChip" class="chip off"></span>
     <details class="filemenu tb-more"><summary class="chip off" aria-label="更多設定" title="更多設定">⋯</summary><div class="fm-panel menu-list"><button type="button" id="themeBtn" class="side-link" title="切換深色／淺色"></button><label class="chk side-chk"><input type="checkbox" id="nameToggle"> 顯示完整姓名</label></div></details>
     <input type="file" id="hiddenFile" multiple accept=".xlsx,.xls,.xlsm,.csv" hidden>
   </header>
+  <div id="roBar" class="ro-bar" hidden></div>
   <div id="rulesBar" class="rules-bar" hidden></div>
   <main id="view"></main>
 </div>
