@@ -184,13 +184,13 @@ var PT = (function () {
   /* ---------- 單日計算 ---------- */
   var STATUS = {
     ok: { label: '已計薪', kind: 'ok' },
-    missing: { label: '缺卡・待補登', kind: 'hold' },
-    early: { label: '早退・待確認', kind: 'hold' },
-    badcell: { label: '班表看不懂・待確認', kind: 'hold' },
-    rule: { label: '規則無法套用・待確認', kind: 'hold' },
-    badpunch: { label: '打卡時間異常・待確認', kind: 'hold' },
-    dup: { label: '重複排班・待確認', kind: 'hold' },
-    nosched: { label: '有打卡但沒排班', kind: 'info' }
+    missing: { label: '缺卡', kind: 'hold' },
+    early: { label: '早退', kind: 'hold' },
+    badcell: { label: '班表無法判讀', kind: 'hold' },
+    rule: { label: '規則無法套用', kind: 'hold' },
+    badpunch: { label: '打卡異常', kind: 'hold' },
+    dup: { label: '重複排班', kind: 'hold' },
+    nosched: { label: '有打卡無排班', kind: 'info' }
   };
 
   function computeDay(sc, pu, S, holMap) {
