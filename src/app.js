@@ -522,10 +522,10 @@
 
   /* 檔頭（第 2 版） */
   function headerV2(iv, ct, opt) {
-    var busy = FILE.lockId && !FILE.readonly && !(opt && opt.release) ? { 誰: ME ? maskName(ME.name) + '（' + roleName(ME.role) + '）' : '', 時間: new Date().toISOString(), id: FILE.lockId } : null;
+    var busy = FILE.lockId && !FILE.readonly && !(opt && opt.release) ? { 誰: ME ? maskName(ME.name) + '（' + roleName(ME.role) + '）' : '', 時間: new Date().toISOString(), id: FILE.lockId, a: FILE.meA || '' } : null;
     return JSON.stringify({ 格式: 'PT兼職薪資資料檔', 版本: 2, 說明: '本檔已加密，只能用 PT 薪資核算系統，以個人帳號密碼開啟。', 加密: 'AES-256-GCM；每人密碼與復原碼以 PBKDF2-SHA256 310000 保護資料金鑰', 使用中: busy, keys: FILE.keys, iv: b64e(iv), data: b64e(new Uint8Array(ct)) });
   }
-  function lockInfo(o) { var l = o && o['使用中']; if (!l || !l.id) return null; var age = Date.now() - Date.parse(l['時間']); return age < LOCK_STALE ? { who: l['誰'], at: new Date(l['時間']), id: l.id } : null; }
+  function lockInfo(o) { var l = o && o['使用中']; if (!l || !l.id) return null; var age = Date.now() - Date.parse(l['時間']); return age < LOCK_STALE ? { who: l['誰'], at: new Date(l['時間']), id: l.id, a: l.a || '' } : null; }
   /* 存檔前確認：檔案沒有被別人接手 */
   function lockStillMine() {
     if (!FILE.lockId || !FILE.handle) return Promise.resolve(true);
@@ -589,7 +589,7 @@
     return lockStillMine().then(function (mine) {
       if (!mine) { goReadonly('另一位使用者在您鎖定畫面時開啟了這個資料檔。'); return false; }
       FILE.lockId = FILE.lockId || b64e(crypto.getRandomValues(new Uint8Array(9)));
-      startHB(); return saveNow();
+      return (ME ? acctHash(ME.acct).then(function (h) { FILE.meA = h; }) : Promise.resolve()).then(function () { startHB(); return saveNow(); });
     });
   }
 
@@ -649,7 +649,7 @@
   function loginDialog(o, ro, name) {
     return new Promise(function (resolve) {
       var lk = lockInfo(o);
-      openModal('<div class="confirm pwbox"><h2>登入</h2><p>開啟「' + esc(name) + '」' + (ro ? '<br><b>唯讀開啟</b>：' + esc(lk ? lk.who : '另一位使用者') + ' 正在使用，您可以看，但不能修改。' : '') + '</p><div class="form col">' +
+      openModal('<div class="confirm pwbox"><h2>登入</h2><p>開啟「' + esc(name) + '」' + (ro ? '<br>' + esc(lk ? lk.who : '另一位使用者') + ' 正在使用：其他帳號登入是唯讀。' : '') + '</p><div class="form col">' +
         '<label>帳號<input type="text" id="lgAcct" autocomplete="username"></label><label>密碼<input type="password" id="lgPw" autocomplete="current-password"></label></div>' +
         '<p class="bad" id="lgErr"></p><div class="row"><button class="btn" id="lgOk">登入</button><button class="btn ghost" id="lgNo">取消</button><button class="link" id="lgForgot">忘記密碼？</button></div></div>');
       var ok = function () {
@@ -802,6 +802,8 @@
     var proceed = function (ro) {
       loginDialog(o, ro, name).then(function (r) {
         if (!r) return;
+        var self = ro && lk && lk.a && r.entry && r.entry.a === lk.a;
+        if (self) ro = false;
         showBusy(true);
         importDK(r.raw).then(function (key) {
           return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, key, b64d(o.data)).then(function (pt) { return { key: key, data: JSON.parse(new TextDecoder().decode(pt)) }; });
@@ -810,7 +812,7 @@
           var u = userOf(r.acct);
           if (!u || u.disabled) { showBusy(false); unlinkDataFileNow(); toast('這個帳號已停用，請洽審核主管'); return; }
           FILE.key = d.key; FILE.dk = r.raw; FILE.keys = o.keys || []; FILE.salt = null; FILE.hint = '';
-          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.canAuto = false; FILE.lockId = null;
+          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.canAuto = false; FILE.lockId = null; FILE.meA = r.entry && r.entry.a || '';
           ME = u;
           var after = function () {
             showBusy(false);
@@ -819,7 +821,7 @@
               logOnly('登入', meText() + (r.recovered ? '（用復原碼）' : ''));
               if (r.recovered || u.mustChange) next = setOwnPassword(r.recovered ? '用復原碼登入：請設定新密碼' : '第一次登入：請改成您自己的密碼', r.recovered ? '復原碼已經用掉了，請設定新密碼，系統會再給您一組新的復原碼。' : '目前用的是審核主管給的臨時密碼，請改成只有您知道的密碼。');
             } else if (u.mustChange || r.recovered) toast('目前唯讀，無法變更密碼；請等對方關閉後再開啟');
-            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast('歡迎，' + meText() + (FILE.readonly ? '（唯讀）' : '')); if (FILE.readonly) startROWatch(); });
+            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast(self && !FILE.readonly ? '上次沒有按「退出檔案」，已由您接手修改' : '歡迎，' + meText() + (FILE.readonly ? '（唯讀）' : '')); if (FILE.readonly) startROWatch(); });
           };
           if (handle && handle.requestPermission && !ro) return handle.requestPermission({ mode: 'readwrite' }).then(function (p) { FILE.canAuto = p === 'granted'; return takeLock(); }).then(after, after);
           after();
@@ -827,8 +829,8 @@
       });
     };
     if (lk) {
-      openModal('<div class="confirm"><h2>這個資料檔正在使用中</h2><p><b>' + esc(lk.who || '另一位使用者') + '</b> 正在使用（最後活動 ' + lk.at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) + '）。</p><p>為避免互相覆蓋，同一時間只能一個人修改。您可以先<b>唯讀開啟</b>（可以看、不能改），或等對方關閉後再開。對方超過 3 分鐘沒有動作，就會自動解除。</p>' +
-        '<div class="row"><button class="btn" id="lkRo">唯讀開啟</button><button class="btn ghost" id="lkNo">取消</button></div></div>');
+      openModal('<div class="confirm"><h2>這個資料檔正在使用中</h2><p><b>' + esc(lk.who || '另一位使用者') + '</b> 正在使用（最後活動 ' + lk.at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) + '）。</p><p>同一時間只能一個人修改。用<b>其他帳號</b>登入會是唯讀（可以看、不能改）；用<b>同一個帳號</b>登入（例如上次沒有按「退出檔案」就關掉視窗），會直接接手修改。</p>' +
+        '<div class="row"><button class="btn" id="lkRo">登入</button><button class="btn ghost" id="lkNo">取消</button></div></div>');
       $('#lkRo').onclick = function () { closeModal(); proceed(true); };
       $('#lkNo').onclick = closeModal;
     } else proceed(false);
@@ -1011,7 +1013,7 @@
     });
   }
   // 關閉分頁或視窗：有還沒存的修改時，瀏覽器會先問「確定離開？」；離開時立即讓出「使用中」
-  window.addEventListener('beforeunload', function (e) { if (FILE.key && (FILE.dirty || FILE.saving) && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function (e) { if (FILE.key && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
   window.addEventListener('pagehide', function () {
     if (!(v2() && FILE.lockId && FILE.canAuto && !FILE.readonly && FILE.handle && FILE.relText && !FILE.dirty)) return;
     stopHB(); var txt = FILE.relText; FILE.relText = null;
