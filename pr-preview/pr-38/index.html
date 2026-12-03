@@ -1818,7 +1818,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       return encryptText(serialize(), opt);
     }).then(function (txt) {
       return FILE.handle.createWritable().then(function (w) { return w.write(txt).then(function () { return w.close(); }, function (e) { return w.abort().then(function () { throw e; }, function () { throw e; }); }); });
-    }).then(function () { FILE.saving = false; FILE.dirty = false; FILE.lastSaved = new Date(); renderChip(); return true; }, function (e) {
+    }).then(function () { FILE.saving = false; FILE.dirty = false; FILE.takeFrom = null; FILE.lastSaved = new Date(); renderChip(); return true; }, function (e) {
       FILE.saving = false; if (e && e.quiet) return false; FILE.canAuto = false; renderChip(); toast('自動存檔失敗（' + (e && e.message || e) + '），請按「下載資料檔」手動保存'); return false;
     });
   }
@@ -1988,7 +1988,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     if (!FILE.lockId || !FILE.handle) return Promise.resolve(true);
     return FILE.handle.getFile().then(function (f) { return f.text(); }).then(function (t) {
       var o; try { o = JSON.parse(t); } catch (e) { return true; }
-      var l = lockInfo(o); return !l || l.id === FILE.lockId;
+      var l = lockInfo(o); return !l || l.id === FILE.lockId || (!!FILE.takeFrom && l.id === FILE.takeFrom);
     }, function () { return true; });
   }
   function goReadonly(msg) {
@@ -2047,7 +2047,7 @@ if (typeof module !== 'undefined') module.exports = PT;
           loadData(d); FILE.keys = o.keys || FILE.keys; FILE.lastSaved = new Date(d.savedAt);
           var u = userOf(acct);
           if (!u || u.disabled) { unlinkDataFileNow(); toast('這個帳號已停用，請洽審核主管'); return; }
-          ME = u; FILE.readonly = false; FILE.canAuto = true; FILE.lockId = null; clearInterval(roTimer);
+          ME = u; FILE.readonly = false; FILE.canAuto = true; FILE.lockId = null; FILE.takeFrom = force && lockInfo(o) ? lockInfo(o).id : null; clearInterval(roTimer);
           return takeLock().then(function () { logOnly('登入', meText() + '（由唯讀改為可以修改）'); renderChip(); render(); toast("已改為可編輯，並載入最新資料"); });
         });
       });
@@ -2287,7 +2287,7 @@ if (typeof module !== 'undefined') module.exports = PT;
           var u = userOf(r.acct);
           if (!u || u.disabled) { showBusy(false); unlinkDataFileNow(); toast('這個帳號已停用，請洽審核主管'); return; }
           FILE.key = d.key; FILE.dk = r.raw; FILE.keys = o.keys || []; FILE.salt = null; FILE.hint = '';
-          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.canAuto = false; FILE.lockId = null; FILE.meA = r.entry && r.entry.a || '';
+          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.canAuto = false; FILE.lockId = null; FILE.takeFrom = self ? lk.id : null; FILE.meA = r.entry && r.entry.a || '';
           ME = u;
           var after = function () {
             showBusy(false);
