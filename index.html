@@ -1521,7 +1521,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     try { var t = localStorage.getItem('pt-rule-settings'); if (t) { var o = migrateSettings(JSON.parse(t)); Object.keys(o).forEach(function (k) { if (k in s) s[k] = o[k]; }); } } catch (e) { /* 無法讀取就用預設 */ }
     return s;
   }
-  function saveSettings() { try { localStorage.setItem('pt-rule-settings', JSON.stringify(S)); } catch (e) { /* 忽略 */ } }
+  function saveSettings() { try { localStorage.setItem('pt-rule-settings', JSON.stringify(settingsForSave())); } catch (e) { /* 忽略 */ } }
 
   function mask(name) {
     if (UI.showNames || !name) return name || '';
@@ -1827,7 +1827,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       savedAt: new Date().toISOString(), appVersion: APP_VERSION,
       sched: Object.keys(DB.sched).map(function (k) { var r = DB.sched[k]; return [r.eid, r.name, r.home, r.date, r.raw, r.src, r.dup || '']; }),
       punch: Object.keys(DB.punch).map(function (k) { var r = DB.punch[k]; return [r.eid, r.name, r.proj, r.date, r.inSec, r.outSec, r.src]; }),
-      imports: DB.imports, extras: DB.extras, settings: S, log: LOG, closed: CLOSED, notified: UI.notified, progress: PROG, users: USERS, approvals: APPROVALS
+      imports: DB.imports, extras: DB.extras, settings: settingsForSave(), log: LOG, closed: CLOSED, notified: UI.notified, progress: PROG, users: USERS, approvals: APPROVALS
     });
   }
   function loadData(o) {
@@ -1900,8 +1900,8 @@ if (typeof module !== 'undefined') module.exports = PT;
         var uold = uc.querySelector('details'), uopen = uold && uold.open;
         uc.innerHTML = '<details class="filemenu"' + (uopen ? ' open' : '') + '><summary class="chip user-chip">' + ico('user') + ' ' + esc(ME.name) + '<span class="uc-role">' + esc(roleName(ME.role)) + (FILE.readonly ? '・唯讀' : '') + '</span> ▾</summary><div class="fm-panel">' +
           '<div class="fm-info"><b>' + esc(ME.name) + '</b><span>帳號 ' + esc(ME.acct) + '・' + esc(roleName(ME.role)) + '</span><span>' + esc(ROLES[ME.role].note) + '</span></div><div class="fm-btns col">' +
-          '<button class="btn ghost sm" data-um="pw">變更密碼</button>' + (can('admin') ? '<button class="btn ghost sm" data-um="users">' + ico('users') + ' 帳號管理</button>' : '') + '</div></div></details>';
-        var uacts = { pw: changeMyPw, users: function () { go('users'); } };
+          '<button class="btn ghost sm" data-um="pw">變更密碼</button><button class="btn ghost sm" data-um="lock">' + ico('lock') + ' 鎖定畫面</button>' + (can('admin') ? '<button class="btn ghost sm" data-um="users">' + ico('users') + ' 帳號管理</button>' : '') + '</div></div></details>';
+        var uacts = { pw: changeMyPw, users: function () { go('users'); }, lock: function () { lockApp(); } };
         uc.querySelectorAll('[data-um]').forEach(function (b) { b.onclick = function () { uc.querySelector('details').open = false; uacts[b.dataset.um](); }; });
       }
     }
@@ -2131,16 +2131,17 @@ if (typeof module !== 'undefined') module.exports = PT;
   /* 從唯讀改成可以修改：重新讀檔（拿最新資料）→ 取得寫入權限 → 接手使用中 */
   /* 開始編輯：沒有人在編輯時才可以（同一個帳號的其他分頁除外） */
   function startEdit() {
-    var h = FILE.handle; if (!h || !hasEditRole(ME)) return;
-    h.getFile().then(function (f) { return f.text(); }).then(function (txt) {
+    var h = FILE.handle; if (!h || !hasEditRole(ME)) return Promise.resolve();
+    return h.getFile().then(function (f) { return f.text(); }).then(function (txt) {
       var lk = lockInfo(JSON.parse(txt));
       if (lk && !(lk.a && lk.a === FILE.meA)) { FILE.roWho = lk.who || '另一位使用者'; FILE.roPrompt = false; renderChip(); toast(FILE.roWho + ' 編輯中，結束編輯後即可編輯'); return; }
-      switchToEdit();
+      return switchToEdit();
     }, function () { toast('無法讀取資料檔'); });
   }
   /* 結束編輯：存檔並讓出編輯權，繼續以唯讀檢視 */
   function endEdit() {
     if (FILE.readonly || !FILE.key) return;
+    if (holdForApproval()) return;
     releaseLock().then(function (released) {
       if (!released) {
         if (!FILE.readonly) toast('尚未釋放編輯權，請先確認資料已存檔。');
@@ -2151,9 +2152,9 @@ if (typeof module !== 'undefined') module.exports = PT;
     });
   }
   function switchToEdit() {
-    var h = FILE.handle; if (!h) return;
+    var h = FILE.handle; if (!h) return Promise.resolve();
     var perm = h.requestPermission ? h.requestPermission({ mode: 'readwrite' }) : Promise.resolve('granted');
-    perm.then(function (pm) {
+    return perm.then(function (pm) {
       if (pm !== 'granted') { toast('未取得存檔權限，維持唯讀'); return; }
       return h.getFile().then(function (f) { return f.text(); }).then(function (t) {
         var o = JSON.parse(t), existingLock = lockInfo(o);
@@ -2308,14 +2309,46 @@ if (typeof module !== 'undefined') module.exports = PT;
   }
   function changeMyPw() {
     if (!ME) return;
-    if (FILE.readonly) { toast('唯讀狀態無法變更密碼'); return; }
-    askPassword('先輸入目前的密碼', '為了安全，請先輸入<b>目前</b>的密碼。變更後會一併產生新的復原碼。', false).then(function (cur) {
-      if (!cur) return;
-      verifyPassword(cur).then(function (ok) {
-        if (!ok) { toast('目前的密碼不正確，無法變更'); return; }
-        setOwnPassword('設定新密碼', '請輸入新的密碼。').then(function (d) { if (d) toast('密碼已變更'); });
+    var flow = function () {
+      return askPassword('先輸入目前的密碼', '為了安全，請先輸入<b>目前</b>的密碼。變更後會一併產生新的復原碼。', false).then(function (cur) {
+        if (!cur) return false;
+        return verifyPassword(cur).then(function (ok) {
+          if (!ok) { toast('目前的密碼不正確，無法變更'); return false; }
+          return setOwnPassword('設定新密碼', '請輸入新的密碼。').then(function (d) { if (d) toast('密碼已變更'); return d; });
+        });
       });
-    });
+    };
+    if (FILE.readonly && !hasEditRole(ME)) { accountWrite(flow); return; }
+    if (FILE.readonly) { toast('唯讀狀態無法變更密碼'); return; }
+    flow();
+  }
+  /* 只能檢視的身分（專案主管、檢視者）變更自己的密碼：
+     資料檔沒有人編輯時，讀入最新資料、短暫標記使用中，存檔後立即釋放；有人編輯時請對方結束後再試。 */
+  function accountWrite(fn) {
+    var h = FILE.handle; if (!h || !FILE.key || !ME) return Promise.resolve(false);
+    var perm = h.requestPermission ? h.requestPermission({ mode: 'readwrite' }) : Promise.resolve('granted');
+    var back = function (r) { FILE.readonly = true; FILE.canAuto = false; FILE.lockId = null; FILE.roIv = null; FILE.roWho = ''; startROWatch(); renderChip(); render(); return r; };
+    return perm.then(function (pm) {
+      if (pm !== 'granted') { toast('未取得存檔權限'); return false; }
+      return h.getFile().then(function (f) { return f.text(); }).then(function (t) {
+        var o = JSON.parse(t), lk = lockInfo(o);
+        if (lk) { toast((lk.who || '其他使用者') + ' 編輯中，結束編輯後再設定密碼'); return 'busy'; }
+        return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, FILE.key, b64d(o.data)).then(function (pt) {
+          var d = JSON.parse(new TextDecoder().decode(pt));
+          loadData(d); FILE.keys = o.keys || FILE.keys; FILE.lastSaved = new Date(d.savedAt);
+          ME = userOf(ME.acct) || ME;
+          clearInterval(roTimer);
+          FILE.readonly = false; FILE.canAuto = true; FILE.takeFrom = null; FILE.lockId = b64e(crypto.getRandomValues(new Uint8Array(9)));
+          return acctHash(ME.acct).then(function (a) { FILE.meA = a; return saveNow(); }).then(function (ok) {
+            if (!ok) return false;
+            return Promise.resolve(fn()).then(null, function () { return false; });
+          }).then(function (r) {
+            clearTimeout(markDirty._t);
+            return saveNow({ release: true }).then(function () { return r; });
+          }).then(back, function () { return back(false); });
+        });
+      });
+    }).then(null, function (e) { toast('無法存檔：' + (e && e.message || e)); return false; });
   }
   function myAccountDialog() {
     if (!ME) return;
@@ -2425,8 +2458,9 @@ if (typeof module !== 'undefined') module.exports = PT;
             if (!FILE.readonly) {
               logOnly('開始編輯', r.recovered ? '用復原碼登入' : '');
               if (r.recovered || u.mustChange) next = setOwnPassword(r.recovered ? '請設定新密碼' : '首次登入：請設定個人密碼', r.recovered ? '復原碼已使用，系統將產生新的復原碼。' : '目前為臨時密碼。');
-            } else if (u.mustChange || r.recovered) toast('目前為唯讀，無法變更密碼');
-            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast(FILE.readonly && lk ? (lk.who || '另一位使用者') + ' 編輯中，目前為唯讀' : '歡迎，' + meText()); if (FILE.readonly) startROWatch(); });
+            } else if ((u.mustChange || r.recovered) && !hasEditRole(u)) next = accountWrite(function () { return setOwnPassword(r.recovered ? '請設定新密碼' : '首次登入：請設定個人密碼', r.recovered ? '復原碼已使用，系統將產生新的復原碼。' : '目前為臨時密碼。'); });
+            else if (u.mustChange || r.recovered) toast('目前為唯讀，無法變更密碼');
+            next.then(function (res) { renderChip(); go(tabOK('home') ? 'home' : 'boss'); if (res !== 'busy') toast(FILE.readonly && lk ? (lk.who || '另一位使用者') + ' 編輯中，目前為唯讀' : '歡迎，' + meText()); if (FILE.readonly) startROWatch(); });
           };
           if (handle && handle.requestPermission && !ro) return handle.requestPermission({ mode: 'readwrite' }).then(function (p) { FILE.canAuto = p === 'granted'; return takeLock(); }).then(after, after);
           after();
@@ -2459,6 +2493,26 @@ if (typeof module !== 'undefined') module.exports = PT;
   function approvalOn() { return v2() && !!ME; }
   function pendingAp(type, month) { return APPROVALS.filter(function (a) { return a.status === 'pending' && (!type || a.type === type) && (!month || a.month === month); }); }
   function canDecide(a) { return can('admin') && ME && normAcct(a.byAcct) !== normAcct(ME.acct); }
+  function mayDecide(a) { return !!ME && !ME.disabled && ME.role === 'admin' && normAcct(a.byAcct) !== normAcct(ME.acct); } // 審核主管身分（唯讀時需先開始編輯）
+  /* 變更紀錄用：規則改了什麼（時段逐筆比對，只列有變的） */
+  function apChangeText(keys, before, after) {
+    return keys.map(function (k) {
+      var b = before[k], a = after[k], lab = AP_LABEL[k] || k;
+      if (k === 'rateBands' || k === 'allowBands') {
+        var f = k === 'allowBands' ? 'amt' : 'rate', bb = b || [], aa = a || [], out = [];
+        var one = function (x) { return PT.bandLabel(x) + ' ' + x[f] + ' 元'; };
+        for (var i = 0; i < Math.max(bb.length, aa.length); i++) {
+          var x = bb[i], y = aa[i];
+          if (!x) out.push('新增 ' + one(y));
+          else if (!y) out.push('刪除 ' + one(x));
+          else if (JSON.stringify(x) !== JSON.stringify(y)) out.push(x.from === y.from && x.to === y.to ? PT.bandLabel(y) + ' ' + x[f] + ' → ' + y[f] + ' 元' : one(x) + ' → ' + one(y));
+        }
+        return lab + '：' + (out.join('、') || '調整');
+      }
+      return lab + '：' + apDesc(k, b) + ' → ' + apDesc(k, a);
+    }).join('；');
+  }
+  function apLogText(a) { return a.type === 'rules' && a.before ? apChangeText(a.keys, a.before, a.after) : apTitle(a); }
   function apTitle(a) { return a.type === 'rules' ? '規則修改：' + a.keys.map(function (k) { return AP_LABEL[k] || k; }).join('、') : (a.type === 'close' ? '關帳 ' : '解除關帳 ') + monthLabel(a.month); }
   function apDesc(k, v) {
     if (v == null) return '（無）';
@@ -2483,9 +2537,28 @@ if (typeof module !== 'undefined') module.exports = PT;
     add(R, 0); add(R2, 1);
     return Object.keys(by).sort().map(function (m) { return { month: m, before: by[m][0], after: by[m][1] }; });
   }
-  function apRequest(a) {
+  /* 需審核的人（承辦）編輯規則時：影響金額的修改只在畫面試算，未送審核前不存入資料檔 */
+  function rulesPendingApproval() {
+    if (!UI.rulesEdit || !UI.rulesSnap || !approvalOn() || can('admin')) return false;
+    var old = JSON.parse(UI.rulesSnap);
+    return APPROVE_KEYS.some(function (k) { return JSON.stringify(S[k]) !== JSON.stringify(old[k]); });
+  }
+  function settingsForSave() {
+    if (!rulesPendingApproval()) return S;
+    var old = JSON.parse(UI.rulesSnap), o = JSON.parse(JSON.stringify(S));
+    APPROVE_KEYS.forEach(function (k) { if (k in old) o[k] = old[k]; else delete o[k]; });
+    return o;
+  }
+  /* 離開規則頁、結束編輯或退出檔案前：有待送審核的修改就先處理 */
+  function holdForApproval() {
+    if (!rulesPendingApproval()) return false;
+    if (UI.tab !== 'rules') { UI.tab = 'rules'; render(); }
+    rulesDoneApproval(JSON.parse(UI.rulesSnap), rulesChangedSince(UI.rulesSnap));
+    return true;
+  }
+  function apRequest(a, more) {
     a.id = 'ap' + Date.now(); a.status = 'pending'; a.at = Date.now(); a.by = meText(); a.byAcct = ME.acct;
-    APPROVALS.unshift(a); logOnly('送出審核', apTitle(a)); render();
+    APPROVALS.unshift(a); logOnly(a.type === 'rules' ? '送出審核：規則修改' : '送出審核', apLogText(a) + (more || '')); render();
   }
   /* 規則：完成編輯時，影響金額的部分改成「待審核」，其他部分照常生效 */
   function rulesDoneApproval(old, labels) {
@@ -2505,11 +2578,11 @@ if (typeof module !== 'undefined') module.exports = PT;
         a.status = 'cancelled'; a.decidedBy = meText(); a.decidedAt = Date.now(); a.note = '併入新申請';
       });
       saveSettings(); UI.rulesEdit = false; closeModal();
-      commit('規則修改待審核（先恢復原規則計算）', ks.map(function (k) { return AP_LABEL[k] || k; }).join('、'));
-      apRequest({ type: 'rules', keys: ks, before: before, after: after });
+      recalc(); markDirty();
+      apRequest({ type: 'rules', keys: ks, before: before, after: after }, other.length ? '（另已生效：' + other.join('、') + '）' : '');
       toast('已送出審核');
     };
-    $('#apUndo').onclick = function () { S = JSON.parse(JSON.stringify(old)); saveSettings(); UI.rulesEdit = false; closeModal(); commit('復原規則設定', labels.join('、')); render(); toast('已取消修改'); };
+    $('#apUndo').onclick = function () { S = JSON.parse(JSON.stringify(old)); saveSettings(); UI.rulesEdit = false; closeModal(); recalc(); markDirty(); render(); toast('已取消修改'); }; // 試算中的修改未存檔，不需記錄
     return true;
   }
   function apChgTable(keys, before, after) {
@@ -2533,18 +2606,19 @@ if (typeof module !== 'undefined') module.exports = PT;
       var n = Object.keys(monthNets(a.month)).length, hold = pending().filter(function (d) { return d.date.slice(0, 7) === a.month && PT.STATUS[d.status].kind === 'hold'; }).length;
       body += '<p>記錄本月 ' + n + ' 人的實發金額。' + (hold ? '<b class="bad">本月尚有 ' + hold + ' 天待處理。</b>' : '') + '</p>';
     } else body += '<p>刪除關帳時記錄的實發金額。</p>';
-    var mine = !canDecide(a);
+    var mine = !canDecide(a), roAdmin = mine && mayDecide(a) && FILE.readonly;
     openModal('<div class="confirm wide ap-dlg"><h2>' + esc(apTitle(a)) + '</h2>' + body +
-      (mine ? '<p class="alert warn-bg">' + (can('admin') ? '不能核准自己的申請。' : '需由審核主管核准。') + '</p>' : '<textarea id="apNote" class="ap-note" rows="2" maxlength="200" placeholder="備註（選填）" aria-label="備註"></textarea>') +
-      '<div class="row">' + (mine ? '' : '<button class="btn" id="apOk">核准</button><button class="btn ghost" id="apNo">退回</button>') +
+      (roAdmin ? '<p class="alert warn-bg">' + (FILE.roWho ? esc(FILE.roWho) + ' 編輯中，結束編輯後即可審核。' : '目前為唯讀，開始編輯後即可審核。') + '</p>' : mine ? '<p class="alert warn-bg">' + (ME && ME.role === 'admin' ? '不能核准自己的申請。' : '需由審核主管核准。') + '</p>' : '<textarea id="apNote" class="ap-note" rows="2" maxlength="200" placeholder="備註（選填）" aria-label="備註"></textarea>') +
+      '<div class="row">' + (roAdmin && !FILE.roWho ? '<button class="btn" id="apEdit">開始編輯</button>' : '') + (mine ? '' : '<button class="btn" id="apOk">核准</button><button class="btn ghost" id="apNo">退回</button>') +
       (normAcct(a.byAcct) === normAcct(ME.acct) ? '<button class="btn ghost" id="apCancel">撤回申請</button>' : '') + '<button class="btn ghost" id="apClose">關閉</button></div></div>');
     $('#apClose').onclick = closeModal;
+    var ae = $('#apEdit'); if (ae) ae.onclick = function () { closeModal(); startEdit().then(function () { if (!FILE.readonly) apDecideDialog(id); }); };
     var fin = function (st, note) { a.status = st; a.decidedBy = meText(); a.decidedAt = Date.now(); a.note = note || ''; };
-    var ac = $('#apCancel'); if (ac) ac.onclick = function () { fin('cancelled'); closeModal(); logOnly('撤回審核申請', apTitle(a)); render(); toast('已撤回'); };
+    var ac = $('#apCancel'); if (ac) ac.onclick = function () { fin('cancelled'); closeModal(); logOnly('撤回審核申請', apLogText(a)); render(); toast('已撤回'); };
     if (mine) return;
     $('#apNo').onclick = function () {
       var note = $('#apNote').value.trim();
-      fin('rejected', note); closeModal(); logOnly('退回審核', apTitle(a) + '（申請：' + a.by + '）' + (note ? '：' + note : '')); render(); toast('已退回');
+      fin('rejected', note); closeModal(); logOnly(a.type === 'rules' ? '退回規則修改' : '退回審核', apLogText(a) + '（申請：' + a.by + '）' + (note ? '：' + note : '')); render(); toast('已退回');
     };
     $('#apOk').onclick = function () {
       var note = $('#apNote').value.trim(); closeModal();
@@ -2552,7 +2626,7 @@ if (typeof module !== 'undefined') module.exports = PT;
         var changed = a.keys.filter(function (k) { return JSON.stringify(S[k]) !== JSON.stringify(a.before[k]); });
         if (changed.length) { toast('規則已在申請後變更（' + changed.map(function (k) { return AP_LABEL[k] || k; }).join('、') + '），請退回'); return; }
         a.keys.forEach(function (k) { S[k] = JSON.parse(JSON.stringify(a.after[k])); }); saveSettings(); fin('approved', note);
-        commit('核准規則修改', apTitle(a) + '（申請：' + a.by + '）' + (note ? '：' + note : ''));
+        commit('核准規則修改', apLogText(a) + '（申請：' + a.by + '）' + (note ? '：' + note : ''));
       } else if (a.type === 'close') {
         fin('approved', note); CLOSED[a.month] = { at: Date.now(), snap: monthNets(a.month), by: a.by, approvedBy: meText() };
         logOnly('核准關帳 ' + monthLabel(a.month), '記錄 ' + Object.keys(CLOSED[a.month].snap).length + ' 人的實發金額（申請：' + a.by + '）' + (note ? '：' + note : ''));
@@ -2569,7 +2643,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     else if (tab !== 'home') return '';
     if (!list.length) return '';
     return box('待審核', list.length + ' 件等待審核主管核准', '<table class="rtbl"><thead><tr><th>申請</th><th>提出</th><th>時間</th><th></th></tr></thead><tbody>' + list.map(function (a) {
-      return '<tr><td>' + esc(apTitle(a)) + '</td><td>' + esc(a.by) + '</td><td class="nowrap">' + new Date(a.at).toLocaleString('zh-TW') + '</td><td class="nowrap"><button class="btn ' + (canDecide(a) ? '' : 'ghost ') + 'sm" data-apopen="' + a.id + '">' + (canDecide(a) ? '審核' : '查看') + '</button></td></tr>';
+      return '<tr><td>' + esc(apTitle(a)) + '</td><td>' + esc(a.by) + '</td><td class="nowrap">' + new Date(a.at).toLocaleString('zh-TW') + '</td><td class="nowrap"><button class="btn ' + (mayDecide(a) ? '' : 'ghost ') + 'sm" data-apopen="' + a.id + '">' + (mayDecide(a) ? '審核' : '查看') + '</button></td></tr>';
     }).join('') + '</tbody></table>', '', 'ap-box');
   }
   function bindApprovals() { $$('[data-apopen]').forEach(function (b) { b.onclick = function () { apDecideDialog(b.dataset.apopen); }; }); }
@@ -2582,7 +2656,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     if (FILE.keys && ME) return lockAppV2(switchUser);
     closeModal(); document.body.classList.add('locked');
     var L = $('#lockScreen');
-    L.innerHTML = '<div class="lockbox"><h2>' + ico('lock') + ' 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定」後會鎖住畫面。資料仍在，' + (FILE.dirty ? '<b>有變更尚未存檔</b>，' : '') + '請輸入資料檔密碼繼續。</p>' + (FILE.hint ? '<p class="muted">密碼提示：' + esc(FILE.hint) + '</p>' : '') +
+    L.innerHTML = '<div class="lockbox"><h2>' + ico('lock') + ' 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定畫面」後會鎖住畫面。資料仍在，' + (FILE.dirty ? '<b>有變更尚未存檔</b>，' : '') + '請輸入資料檔密碼繼續。</p>' + (FILE.hint ? '<p class="muted">密碼提示：' + esc(FILE.hint) + '</p>' : '') +
       '<div class="pwrow"><input type="password" id="unlockPw" autocomplete="current-password" aria-label="密碼"><button type="button" class="eye" id="unlockEye" aria-label="顯示密碼">' + ico('eye') + '</button></div><p class="bad" id="unlockErr"></p><button class="btn" id="unlockBtn">解除鎖定</button></div>';
     L.hidden = false;
     var go3 = function () { var pw = $('#unlockPw').value; if (!pw) return; verifyPassword(pw).then(function (ok) { if (ok) { L.hidden = true; L.innerHTML = ''; document.body.classList.remove('locked'); resetLockTimer(); } else $('#unlockErr').textContent = '密碼不正確'; }); };
@@ -2595,7 +2669,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     var wasRO = FILE.readonly, dirty = FILE.dirty;
     (FILE.readonly ? Promise.resolve() : saveNow().then(releaseLock)).then(function () {
       var L = $('#lockScreen');
-      L.innerHTML = '<div class="lockbox"><h2>' + ico('lock') + ' 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定」後會鎖住畫面。' + (FILE.canAuto && !wasRO ? '資料已存檔。' : dirty ? '<b>有變更尚未存檔</b>。' : '') + '</p>' +
+      L.innerHTML = '<div class="lockbox"><h2>' + ico('lock') + ' 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定畫面」後會鎖住畫面。' + (FILE.canAuto && !wasRO ? '資料已存檔。' : dirty ? '<b>有變更尚未存檔</b>。' : '') + '</p>' +
         '<label class="lk-acct"' + (switchUser ? '' : ' hidden') + '>帳號 <input type="text" id="unlockAcct" autocomplete="username"></label>' +
         '<p id="unlockWho"' + (switchUser ? ' hidden' : '') + '>' + esc(meText()) + ' 請輸入密碼繼續。</p>' +
         '<div class="pwrow"><input type="password" id="unlockPw" autocomplete="current-password" aria-label="密碼"><button type="button" class="eye" id="unlockEye" aria-label="顯示密碼">' + ico('eye') + '</button></div><p class="bad" id="unlockErr"></p>' +
@@ -2628,7 +2702,7 @@ if (typeof module !== 'undefined') module.exports = PT;
   }
   // 關閉分頁或視窗：有還沒存的修改時，瀏覽器會先問「確定離開？」。
   // 關閉時不另外寫檔（瀏覽器常來不及寫完，會留下 .crswap 暫存檔）；留下的「使用中」由同帳號重開或 3 分鐘逾時處理
-  window.addEventListener('beforeunload', function (e) { if (FILE.key && (FILE.dirty || FILE.saving) && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function (e) { if (FILE.key && (FILE.dirty || FILE.saving || rulesPendingApproval()) && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
   ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { if (!document.body.classList.contains('locked')) resetLockTimer(); }, { passive: true }); });
   function createDataFile() {
     if (!CRYPTO_OK) { toast('此瀏覽器不支援加密，請改用 Chrome 或 Edge'); return; }
@@ -2694,6 +2768,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     });
   }
   function unlinkDataFile() {
+    if (!FILE.readonly && holdForApproval()) return;
     var doit = function () { releaseLock().then(function () { ME = null; USERS = []; clearTimeout(lockTimer); FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; DB = { sched: {}, punch: {}, imports: [], extras: [] }; LOG = []; CLOSED = {}; PROG = {}; UI.notified = {}; R = null; UI.month = null; renderChip(); go('home'); }); };
     confirmBox('退出檔案？', (FILE.readonly ? '關閉檢視，資料檔不受影響。' : '存檔後退出，其他人即可編輯。') + (FILE.dirty && !FILE.canAuto ? '<br><b class="bad">有變更未存檔，請先下載資料檔。</b>' : ''), '退出檔案', doit);
   }
@@ -2751,7 +2826,8 @@ if (typeof module !== 'undefined') module.exports = PT;
         '<div class="row"><button class="btn" id="dfOpen">開啟資料檔</button><button class="btn ghost" id="dfNew">建立新資料檔' + (DB.imports.length ? '（保存目前資料）' : '') + '</button></div>' +
         '<p class="muted small">第一次：匯入後按「建立新資料檔」。之後：開啟資料檔，再匯入新月份。</p>';
     } else {
-      return '<section class="card datafile slimfile"><div class="row"><b>' + ico('save') + ' ' + esc(FILE.name) + '</b><span class="muted small">' + (FILE.canAuto ? '自動存檔' : '手動下載存檔') + '・最後存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleString('zh-TW') : '—') + '</span>' + (FILE.canAuto ? '' : '<button class="btn sm" id="dfDown">下載資料檔</button>') + '<button class="btn ghost sm" id="lockNow" title="離開座位時先鎖定畫面">' + ico('lock') + ' 鎖定</button><button class="btn ghost sm" data-clear="1">' + ico('trash') + ' 清除目前資料</button></div><details><summary>資料檔管理（備份、變更密碼、關閉）</summary>' + dfDetail() + '</details></section>';
+      // 已開啟資料檔：只顯示檔名與存檔狀態；備份、密碼、退出等操作在右上角選單
+      return '<p class="muted small home-file">' + ico('save') + ' ' + esc(FILE.name) + '・' + (FILE.readonly ? '唯讀' : FILE.canAuto ? '自動存檔' : '手動下載存檔') + '・最後存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleString('zh-TW', { hour12: false }) : '—') + '</p>';
     }
     return card('薪資資料檔', h, 'datafile');
   }
@@ -2771,6 +2847,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     return m;
   }
   function commit(label, extra) {
+    if (rulesPendingApproval()) { recalc(); markDirty(); return; } // 承辦試算中：送出審核時一次記錄
     var before = snapshot(); recalc(); var after = snapshot();
     var ch = [], added = 0, removed = 0, delta = 0, keys = {};
     Object.keys(before).forEach(function (k) { keys[k] = 1; }); Object.keys(after).forEach(function (k) { keys[k] = 1; });
@@ -2882,7 +2959,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('show'); }, 5000);
   }
   function showBusy(b) { $('#busy').hidden = !b; }
-  function go(tab) { if (!tabOK(tab)) { need('__', '開啟這一頁'); return; } UI.tab = tab; render(); window.scrollTo(0, 0); }
+  function go(tab) { if (!tabOK(tab)) { need('__', '開啟這一頁'); return; } if (tab !== 'rules' && holdForApproval()) return; UI.tab = tab; render(); window.scrollTo(0, 0); }
   function hm(min) { return PT.hm(min); }
   function pct(a, b) { return b ? (a / b * 100) : 0; }
   function chg(cur, prev) {
@@ -2972,7 +3049,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       h = '<section class="home-start"><h1>總覽</h1><p class="lead">匯入班表與打卡紀錄（原始 Excel 不需修改）。</p>' +
         dropZone(true) + '<p class="muted small">範本請至<button class="link" data-goto="import">匯入資料</button>下載。</p></section>';
       h += dataFileCard();
-      h += '<p class="home-privacy muted small">' + ico('lock') + ' 資料只在本機計算，未建立資料檔時關閉頁面會清除。</p>';
+      if (!FILE.key) h += '<p class="home-privacy muted small">' + ico('lock') + ' 資料只在本機計算，未建立資料檔時關閉頁面會清除。</p>';
       return h;
     }
     if (!tabOK('pay')) {
@@ -4396,7 +4473,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       $('#rkKeep').onclick = function () { UI.rulesEdit = false; closeModal(); render(); toast('已保留修改'); };
       $('#rkUndo').onclick = function () { S = JSON.parse(UI.rulesSnap); saveSettings(); UI.rulesEdit = false; closeModal(); commit('復原規則設定', ch.join('、')); render(); toast('已取消修改'); };
     };
-    function upd(label, extra) { commit(label || '修改規則設定', extra); saveSettings(); render(); toast('已套用新設定並重新計算'); }
+    function upd(label, extra) { commit(label || '修改規則設定', extra); saveSettings(); render(); toast(rulesPendingApproval() ? '已試算；按「完成編輯」送出審核' : '已套用新設定並重新計算'); }
     [['rateNormal', '基本時薪'], ['ot1', '加班前2小時倍率'], ['ot2', '加班第3小時起倍率'], ['holidayMult', '國定假日薪資倍數'], ['otHolidayMult', '國定假日加班倍數']].forEach(function (a) {
       var el = $('#' + a[0]); el.onchange = function () { var v = parseFloat(el.value); if (!(v > 0)) { toast('請輸入正確數字'); return; } S[a[0]] = v; upd('修改規則：' + a[1], '改為 ' + v); };
     });
