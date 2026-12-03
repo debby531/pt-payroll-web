@@ -355,15 +355,19 @@
   function saveNow(opt) {
     if (!FILE.key || FILE.readonly) return Promise.resolve(false);
     if (!FILE.canAuto) { renderChip(); return Promise.resolve(false); }
+    var file = FILE;
+    if (file.releaseTask && !opt?.release) return file.releaseTask;
+    if (file.saveTask) return file.saveTask.then(function () { return file === FILE && saveNow(opt); });
     FILE.saving = true; renderChip();
-    return lockStillMine().then(function (mine) {
+    FILE.saveTask = lockStillMine().then(function (mine) {
       if (!mine) { FILE.saving = false; goReadonly(FILE.dirty ? '此資料檔已在其他視窗編輯，最近的修改未儲存。' : '此資料檔已在其他視窗編輯。'); return Promise.reject({ quiet: true }); }
       return encryptText(serialize(), opt);
     }).then(function (txt) {
       return FILE.handle.createWritable().then(function (w) { return w.write(txt).then(function () { return w.close(); }, function (e) { return w.abort().then(function () { throw e; }, function () { throw e; }); }); });
-    }).then(function () { FILE.saving = false; FILE.dirty = false; FILE.takeFrom = null; FILE.lastSaved = new Date(); renderChip(); return true; }, function (e) {
-      FILE.saving = false; if (e && e.quiet) return false; FILE.canAuto = false; renderChip(); toast('自動存檔失敗（' + (e && e.message || e) + '），請按「下載資料檔」手動保存'); return false;
+    }).then(function () { FILE.saveTask = null; FILE.saving = false; FILE.dirty = false; FILE.takeFrom = null; FILE.lastSaved = new Date(); renderChip(); return true; }, function (e) {
+      FILE.saveTask = null; FILE.saving = false; if (e && e.quiet) return false; FILE.canAuto = false; renderChip(); toast('自動存檔失敗（' + (e && e.message || e) + '），請按「下載資料檔」手動保存'); return false;
     });
+    return FILE.saveTask;
   }
   function downloadDataFile() {
     if (!FILE.key) return;
@@ -410,8 +414,14 @@
     }
     // 退出檔案：顯眼的按鈕。存檔、讓出使用權，其他人就可以修改
     var xb = $('#exitBtn'); if (xb) { xb.hidden = !FILE.key; xb.onclick = unlinkDataFile; xb.title = '關閉資料檔'; }
-    var eb = $('#editBtn'); if (eb) { eb.hidden = !(FILE.key && FILE.keys && FILE.handle); eb.textContent = FILE.readonly ? '開始編輯' : '結束編輯'; eb.className = 'btn sm ' + (FILE.readonly ? '' : 'ghost'); eb.onclick = FILE.readonly ? startEdit : endEdit; }
-    var rb2 = $('#roBar'); if (rb2) { rb2.hidden = !FILE.readonly; if (FILE.readonly) rb2.innerHTML = ico('lock') + ' <b>唯讀</b>' + (FILE.roWho ? '・' + esc(FILE.roWho) + ' 編輯中' : '') + (FILE.handle ? '<span class="muted">・自動更新</span>' : ''); }
+    var eb = $('#editBtn');
+    if (eb) {
+      eb.hidden = !(FILE.key && FILE.keys && FILE.handle && hasEditRole(ME));
+      eb.textContent = FILE.readonly ? '開始編輯' : '結束編輯';
+      eb.className = 'btn sm ' + (FILE.readonly ? '' : 'ghost');
+      eb.onclick = FILE.readonly ? startEdit : endEdit;
+    }
+    renderReadonlyStatus();
     var old = c.querySelector('details'), wasOpen = old && old.open;
     c.className = 'filechip';
     c.innerHTML = '<details class="filemenu"' + (wasOpen ? ' open' : '') + '><summary class="chip ' + cls + '">' + (cls === 'ok' ? ico('save') + ' ' : cls === 'off' ? '' : ico('alert') + ' ') + esc(t) + ' ▾</summary><div class="fm-panel">' + menu + '</div></details>';
@@ -490,6 +500,9 @@
   function maskName(n) { n = String(n || ''); return n.length <= 1 ? n : n.length === 2 ? n[0] + '○' : n[0] + '○'.repeat(n.length - 2) + n[n.length - 1]; }
   function meText() { return ME ? ME.name + '（' + roleName(ME.role) + '）' : ''; }
   function v2() { return !!(FILE.key && FILE.keys); }
+  function hasEditRole(user) {
+    return Boolean(user && !user.disabled && (ROLES[user.role] || ROLES.viewer).perms.includes('edit'));
+  }
   function can(p) {
     if (!v2() || !ME) return true; // 沒有開個人帳號的資料檔時，不分身分（資料只在這次畫面）
     if (FILE.readonly && ['edit', 'rules', 'admin'].indexOf(p) >= 0) return false;
@@ -536,46 +549,71 @@
     }, function () { return true; });
   }
   function goReadonly(msg) {
-    FILE.roWho = ''; FILE.roIv = null; FILE.readonly = true; FILE.canAuto = false; FILE.lockId = null; stopHB(); renderChip(); startROWatch();
+    FILE.roWho = ''; FILE.roAvailable = false; FILE.roIv = null; FILE.readonly = true; FILE.canAuto = false; FILE.lockId = null; stopHB(); renderChip(); startROWatch();
     openModal('<div class="confirm"><h2>已改為唯讀</h2><p>' + esc(msg) + '</p><div class="row"><button class="btn" id="roOk">確定</button></div></div>');
     $('#roOk').onclick = function () { closeModal(); render(); };
   }
   /* 同一台電腦的其他分頁開始編輯同一個資料檔時，立即通知這個分頁改為唯讀 */
   var lockBC = window.BroadcastChannel ? new BroadcastChannel('pt-lock') : null;
   function fileTag() { return (FILE.name || '') + '|' + ((FILE.keys && FILE.keys[0] && FILE.keys[0].a) || ''); }
+  function notifyLockChanged(tag, saved) {
+    if (saved && lockBC) try { lockBC.postMessage({ t: 'changed', f: tag }); } catch (e) { }
+    return saved;
+  }
   if (lockBC) lockBC.onmessage = function (e) {
     var m = e.data || {};
-    if (m.t === 'take' && FILE.key && FILE.lockId && !FILE.readonly && m.f === fileTag() && m.id !== FILE.lockId) goReadonly(FILE.dirty ? '此資料檔已在其他視窗編輯，最近的修改未儲存。' : '此資料檔已在其他視窗編輯。');
+    if (!FILE.key || m.f !== fileTag()) return;
+    if (m.t === 'take' && FILE.lockId && !FILE.readonly && m.id !== FILE.lockId) {
+      goReadonly(FILE.dirty ? '此資料檔已在其他視窗編輯，最近的修改未儲存。' : '此資料檔已在其他視窗編輯。');
+    } else if (m.t === 'changed' && FILE.readonly) {
+      roTick();
+    }
   };
 
   function startHB() { stopHB(); hbTimer = setInterval(function () { if (FILE.lockId && FILE.canAuto && !FILE.readonly && !document.body.classList.contains('locked')) saveNow(); }, HB_MS); }
   function stopHB() { clearInterval(hbTimer); hbTimer = null; }
-  var roTimer = null, roAsked = false;
-  /* 唯讀時：每 15 秒（或切回這個分頁時）讀一次資料檔，有新存檔就自動更新畫面；對方結束編輯時詢問是否開始編輯 */
+  var roTimer = null, roRead = 0;
+  function renderReadonlyStatus() {
+    var bar = $('#roBar');
+    if (!bar) return;
+    bar.hidden = !FILE.readonly;
+    if (bar.hidden) return;
+    var available = FILE.roAvailable && hasEditRole(ME);
+    bar.classList.toggle('available', !!available);
+    var message = ico('lock') + ' <b>唯讀</b>' +
+      (available ? '・<strong>可以開始編輯</strong>，請按上方「開始編輯」。' :
+        (FILE.roWho ? '・' + esc(FILE.roWho) + ' 編輯中' : '') +
+        (FILE.handle ? '<span class="muted">・自動更新</span>' : ''));
+    if (bar.dataset.message !== message) {
+      bar.dataset.message = message;
+      bar.innerHTML = message;
+    }
+  }
+  /* 跨裝置仍由唯讀分頁讀取共享資料檔來確認目前的編輯權。 */
   function startROWatch() {
-    clearInterval(roTimer); roAsked = false;
+    clearInterval(roTimer);
     if (!FILE.handle || !FILE.readonly) return;
     roTimer = setInterval(roTick, 15000);
+    roTick();
   }
   function roTick() {
     if (!FILE.readonly || !FILE.handle || !FILE.key) { clearInterval(roTimer); return; }
-    if (document.body.classList.contains('locked') || !$('#modal').hidden) return;
-    FILE.handle.getFile().then(function (f) { return f.text(); }).then(function (t) {
-      var o; try { o = JSON.parse(t); } catch (e) { return; }
-      var lk = lockInfo(o);
-      return (o.iv !== FILE.roIv ? roRefresh(o) : Promise.resolve()).then(function () {
-        if (lk) { if ((lk.who || '') !== (FILE.roWho || '')) { FILE.roWho = lk.who || ''; renderChip(); } return; }
-        if (roAsked || !FILE.readonly) return;
-        roAsked = true;
-        openModal('<div class="confirm"><h2>可以開始編輯</h2><p>' + esc(FILE.roWho || '對方') + ' 已結束編輯。</p>' +
-          '<div class="row"><button class="btn" id="roEdit">開始編輯</button><button class="btn ghost" id="roStay">維持唯讀</button></div></div>');
-        $('#roStay').onclick = function () { closeModal(); };
-        $('#roEdit').onclick = function () { closeModal(); startEdit(); };
-      });
-    }, function () { });
+    if (document.body.classList.contains('locked')) return;
+    var file = FILE, read = ++roRead;
+    return file.handle.getFile().then(function (f) { return f.text(); }).then(function (text) {
+      if (file !== FILE || !file.readonly || read !== roRead) return;
+      var o = JSON.parse(text), lk = lockInfo(o);
+      var wasAvailable = file.roAvailable;
+      file.roWho = lk ? lk.who || '另一位使用者' : '';
+      file.roAvailable = !lk;
+      renderReadonlyStatus();
+      if (!wasAvailable && file.roAvailable && hasEditRole(ME) && !$('#modal').hidden) toast('此資料檔已可開始編輯');
+      if ($('#modal').hidden && o.iv !== file.roIv) return roRefresh(o, file, read);
+    }).catch(function () { /* 檔案同步中暫時無法讀取，下次再確認。 */ });
   }
-  function roRefresh(o) {
+  function roRefresh(o, file, read) {
     return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, FILE.key, b64d(o.data)).then(function (pt) {
+      if (file !== FILE || !file.readonly || read !== roRead || !$('#modal').hidden) return;
       var d = JSON.parse(new TextDecoder().decode(pt)), m = UI.month, prev = FILE.lastSaved ? FILE.lastSaved.getTime() : 0;
       loadData(d); FILE.keys = o.keys || FILE.keys; FILE.roIv = o.iv; FILE.lastSaved = new Date(d.savedAt);
       if (m && monthsList().indexOf(m) >= 0) UI.month = m;
@@ -588,35 +626,40 @@
   /* 從唯讀改成可以修改：重新讀檔（拿最新資料）→ 取得寫入權限 → 接手使用中 */
   /* 開始編輯：沒有人在編輯時才可以（同一個帳號的其他分頁除外） */
   function startEdit() {
-    var h = FILE.handle; if (!h) return;
+    var h = FILE.handle; if (!h || !hasEditRole(ME)) return;
     h.getFile().then(function (f) { return f.text(); }).then(function (txt) {
       var lk = lockInfo(JSON.parse(txt));
-      if (lk && !(lk.a && lk.a === FILE.meA)) { FILE.roWho = lk.who || '另一位使用者'; renderChip(); toast(FILE.roWho + ' 編輯中，結束編輯後即可編輯'); return; }
-      switchToEdit(!!lk);
+      if (lk && !(lk.a && lk.a === FILE.meA)) { FILE.roWho = lk.who || '另一位使用者'; FILE.roAvailable = false; renderChip(); toast(FILE.roWho + ' 編輯中，結束編輯後即可編輯'); return; }
+      switchToEdit();
     }, function () { toast('無法讀取資料檔'); });
   }
   /* 結束編輯：存檔並讓出編輯權，繼續以唯讀檢視 */
   function endEdit() {
     if (FILE.readonly || !FILE.key) return;
-    releaseLock().then(function () {
+    releaseLock().then(function (released) {
+      if (!released) {
+        if (!FILE.readonly) toast('尚未釋放編輯權，請先確認資料已存檔。');
+        return;
+      }
       FILE.readonly = true; FILE.canAuto = false; FILE.lockId = null; FILE.roWho = ''; FILE.roIv = null;
-      startROWatch(); roAsked = true; renderChip(); render(); toast('已結束編輯');
+      startROWatch(); renderChip(); render(); toast('已結束編輯');
     });
   }
-  function switchToEdit(force) {
+  function switchToEdit() {
     var h = FILE.handle; if (!h) return;
     var perm = h.requestPermission ? h.requestPermission({ mode: 'readwrite' }) : Promise.resolve('granted');
     perm.then(function (pm) {
       if (pm !== 'granted') { toast('未取得存檔權限，維持唯讀'); return; }
       return h.getFile().then(function (f) { return f.text(); }).then(function (t) {
-        var o = JSON.parse(t);
-        if (!force && lockInfo(o)) { toast('對方仍在編輯，維持唯讀'); roAsked = false; return; }
+        var o = JSON.parse(t), existingLock = lockInfo(o);
+        if (existingLock && !(existingLock.a && existingLock.a === FILE.meA)) { toast('對方仍在編輯，維持唯讀'); roTick(); return; }
         return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, FILE.key, b64d(o.data)).then(function (pt) {
           var d = JSON.parse(new TextDecoder().decode(pt)), acct = ME && ME.acct;
           loadData(d); FILE.keys = o.keys || FILE.keys; FILE.lastSaved = new Date(d.savedAt);
           var u = userOf(acct);
           if (!u || u.disabled) { unlinkDataFileNow(); toast('帳號已停用，請洽審核主管'); return; }
-          ME = u; FILE.readonly = false; FILE.canAuto = true; FILE.lockId = null; FILE.takeFrom = force && lockInfo(o) ? lockInfo(o).id : null; clearInterval(roTimer);
+          if (!hasEditRole(u)) { ME = u; renderChip(); render(); toast('此身分只能檢視資料'); return; }
+          ME = u; FILE.readonly = false; FILE.roAvailable = false; FILE.canAuto = true; FILE.lockId = null; FILE.takeFrom = existingLock ? existingLock.id : null; clearInterval(roTimer);
           FILE.roWho = '';
           return takeLock().then(function () { if (!FILE.readonly) logOnly('開始編輯', ''); renderChip(); render(); toast(FILE.readonly ? '無法開始編輯' : '已開始編輯'); });
         });
@@ -625,17 +668,27 @@
   }
   function releaseLock() {
     stopHB();
-    if (!FILE.lockId || !FILE.canAuto || FILE.readonly) return Promise.resolve();
+    if (!FILE.lockId || !FILE.canAuto || FILE.readonly) return Promise.resolve(false);
+    var file = FILE, tag = fileTag();
+    if (file.releaseTask) return file.releaseTask;
     logOnly('結束編輯', ''); clearTimeout(markDirty._t);
-    return saveNow({ release: true }).then(function () { }, function () { });
+    file.releaseTask = saveNow({ release: true }).then(function (saved) {
+      file.releaseTask = null;
+      return notifyLockChanged(tag, saved);
+    });
+    return file.releaseTask;
   }
   function takeLock() {
-    if (!v2() || !FILE.handle || !FILE.canAuto || FILE.readonly) return Promise.resolve(false);
+    if (!v2() || !FILE.handle || !FILE.canAuto || FILE.readonly || !hasEditRole(ME)) return Promise.resolve(false);
     return lockStillMine().then(function (mine) {
       if (!mine) { goReadonly('此資料檔已在其他視窗編輯。'); return false; }
       FILE.lockId = FILE.lockId || b64e(crypto.getRandomValues(new Uint8Array(9)));
       if (lockBC) try { lockBC.postMessage({ t: 'take', f: fileTag(), id: FILE.lockId }); } catch (e) { }
-      return (ME ? acctHash(ME.acct).then(function (h) { FILE.meA = h; }) : Promise.resolve()).then(function () { startHB(); return saveNow(); });
+      var tag = fileTag();
+      return (ME ? acctHash(ME.acct).then(function (h) { FILE.meA = h; }) : Promise.resolve()).then(function () {
+        startHB();
+        return saveNow();
+      }).then(function (saved) { return notifyLockChanged(tag, saved); });
     });
   }
 
@@ -858,7 +911,8 @@
           var u = userOf(r.acct);
           if (!u || u.disabled) { showBusy(false); unlinkDataFileNow(); toast('帳號已停用，請洽審核主管'); return; }
           FILE.key = d.key; FILE.dk = r.raw; FILE.keys = o.keys || []; FILE.salt = null; FILE.hint = '';
-          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.canAuto = false; FILE.lockId = null; FILE.roIv = o.iv; FILE.roWho = ro && lk ? lk.who || '另一位使用者' : ''; FILE.takeFrom = self ? lk.id : null; FILE.meA = r.entry && r.entry.a || '';
+          ro = ro || !hasEditRole(u);
+          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.roAvailable = !!ro && !lk; FILE.canAuto = false; FILE.lockId = null; FILE.roIv = o.iv; FILE.roWho = ro && lk ? lk.who || '另一位使用者' : ''; FILE.takeFrom = self ? lk.id : null; FILE.meA = r.entry && r.entry.a || '';
           ME = u;
           var after = function () {
             showBusy(false);
@@ -1045,6 +1099,8 @@
       $('#unlockSwitch').onclick = function () { L.querySelector('.lk-acct').hidden = false; $('#unlockWho').hidden = true; this.hidden = true; $('#unlockBtn').textContent = '登入'; $('#unlockAcct').focus(); };
       var done = function () {
         L.hidden = true; L.innerHTML = ''; document.body.classList.remove('locked'); resetLockTimer();
+        if (!hasEditRole(ME)) { FILE.readonly = true; FILE.canAuto = false; FILE.lockId = null; }
+        if (FILE.readonly) startROWatch();
         (wasRO ? Promise.resolve() : takeLock()).then(function () { renderChip(); if (!tabOK(UI.tab)) UI.tab = 'home'; render(); });
       };
       var go3 = function () {

@@ -898,6 +898,7 @@ fieldset.rules-fs[disabled] table.rtbl td.num input{text-align:right;width:4em}
 .user-chip:hover{border-color:var(--accent)}
 .uc-role{font-weight:400;color:var(--text-2);font-size:.82rem;border-left:1px solid var(--line);padding-left:6px}
 .ro-bar{background:var(--warn-bg);color:var(--warn);border-bottom:1px solid var(--line);padding:8px 20px;font-size:.9rem}
+.ro-bar.available{background:var(--good-bg);color:var(--good)}
 table.rtable tr.off td{color:var(--text-2)}
 .pwbox .form.col label{display:flex;flex-direction:column;gap:4px;font-weight:700}
 .pwbox .form.col label input{font-weight:400}
@@ -1029,7 +1030,7 @@ table.log-tbl .log-d table{margin:6px 0 0}
     <details class="filemenu tb-more"><summary class="chip off" aria-label="更多設定" title="更多設定">⋯</summary><div class="fm-panel menu-list"><button type="button" id="themeBtn" class="side-link" title="切換深色／淺色"></button><label class="chk side-chk"><input type="checkbox" id="nameToggle"> 顯示完整姓名</label></div></details>
     <input type="file" id="hiddenFile" multiple accept=".xlsx,.xls,.xlsm,.csv" hidden>
   </header>
-  <div id="roBar" class="ro-bar" hidden></div>
+  <div id="roBar" class="ro-bar" role="status" hidden></div>
   <div id="rulesBar" class="rules-bar" hidden></div>
   <main id="view"></main>
 </div>
