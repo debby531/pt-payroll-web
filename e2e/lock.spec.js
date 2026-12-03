@@ -76,21 +76,37 @@ test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結�
   await p2.click('#nav [data-tab="log"]');
   await expect(p2.locator('table.log-tbl')).not.toContainText('開始編輯');
   await p2.locator('select[data-filtersel="logKind"]').selectOption('編輯');
-  await p3.click('#editBtn'); await p3.waitForTimeout(2000);
-  expect(await editable(p3)).toBe(false);
+  await p3.click('#editBtn');
+  await expect(p3.locator('#roBar')).toBeVisible();
 
-  // 承辦的唯讀畫面自動更新成最新資料（變更紀錄出現主管的「結束編輯」），並詢問是否開始編輯
-  await p2.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(p2.locator('table.log-tbl')).toContainText('結束編輯', { timeout: 10000 });
-  await expect(p2.locator('#modal h2')).toHaveText('可以開始編輯');
-  await p2.click('#roEdit'); await p2.waitForTimeout(2500);
-  expect(await editable(p2)).toBe(true);
+  // 等待編輯權時，不以通知覆蓋已開啟的對話框。
+  await expect(p2.locator('#editAvailableDialog')).toBeVisible({ timeout: 5000 });
+  await expect(p.locator('#roOk')).toBeVisible();
+  await p.click('#roOk');
+  await expect(p.locator('#editAvailableDialog')).toBeVisible({ timeout: 5000 });
+  await p.click('#roStay');
+  await expect(p.locator('#modal')).toBeHidden();
+  await expect(p.locator('#roBar')).toBeVisible();
+  await expect(p.locator('#roBar')).not.toContainText('可以開始編輯');
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(p2.locator('table.log-tbl')).toContainText('結束編輯');
+  await p2.click('#roEdit');
+  await expect(p2.locator('#roBar')).toBeHidden();
+  await expect(p3.locator('#roBar')).toContainText('李承辦（薪資承辦） 編輯中');
+  await expect(p.locator('#modal')).toBeHidden();
 
   // 變更紀錄可以篩選編輯紀錄
   await p2.locator('select[data-filtersel="logKind"]').selectOption('編輯');
   await expect(p2.locator('table.log-tbl')).toContainText('開始編輯');
   await p2.locator('#lq').fill('無符合的搜尋字串');
   await expect(p2.getByText('無符合條件的紀錄。')).toBeVisible();
+  // 直接退出檔案也會釋放編輯權並通知其他分頁。
+  await p2.click('#exitBtn');
+  await p2.click('#cOk');
+  await expect(p2.locator('#exitBtn')).toBeHidden();
+  for (const reader of [p, p3]) {
+    await expect(reader.locator('#editAvailableDialog')).toBeVisible({ timeout: 5000 });
+  }
   expect(errors).toEqual([]);
   await ctx.close();
 });
