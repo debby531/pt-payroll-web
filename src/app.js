@@ -2287,7 +2287,7 @@
       res.innerHTML = l.length ? l.map(function (p) { return '<button type="button" class="side-link" data-gs="' + esc(p.eid) + '">' + esc(p.eid) + ' ' + esc(mask(p.name)) + ' <span class="muted small">' + esc(p.home) + '專案</span></button>'; }).join('') : '<p class="muted small" style="margin:6px 10px">找不到符合的同仁</p>';
       res.querySelectorAll('[data-gs]').forEach(function (b) { b.onclick = function () { open(b.dataset.gs); }; });
     };
-    inp.onkeydown = function (e) { if (e.key === 'Enter') { var l = find(); if (l.length) open(l[0].eid); } else if (e.key === 'Escape') { inp.value = ''; res.hidden = true; inp.blur(); } };
+    inp.onkeydown = function (e) { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') { var l = find(); if (l.length) open(l[0].eid); } else if (e.key === 'Escape') { inp.value = ''; res.hidden = true; inp.blur(); } };
     document.addEventListener('click', function (e) { if (!box.contains(e.target)) res.hidden = true; });
   }
   // 上方工具列：月份、匯出、顯示姓名（資料檔狀態在 renderChip）
@@ -2875,6 +2875,15 @@
   }
 
   /* ---------- 互動 ---------- */
+  /* 搜尋框即時篩選：注音、倉頡等輸入法選字期間不重畫畫面，選字完成後才篩選 */
+  function liveSearch(inp, apply) {
+    var run = function () {
+      apply(); var pos = inp.selectionStart, id = inp.id; render();
+      var n = id && $('#' + id); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+    };
+    inp.oninput = function (e) { if (e.isComposing) return; run(); };
+    inp.addEventListener('compositionend', run);
+  }
   function bindView() {
     bindApprovals();
     if (!can('edit')) { // 只能看的身分或唯讀開啟：會修改資料的按鈕一律停用
@@ -2907,7 +2916,7 @@
     var sxd = $('#showXd'); if (sxd) sxd.onchange = function () { UI.showXd = sxd.checked; render(); };
     var pe = $('#payExport'); if (pe) pe.onclick = exportPayList;
     var de = $('#dExport'); if (de) de.onclick = exportDailyList;
-    var q = $('#q'); if (q) q.oninput = function () { UI.q = q.value; var pos = q.selectionStart; render(); var n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
+    var q = $('#q'); if (q) liveSearch(q, function () { UI.q = q.value; });
     $$('[data-person]').forEach(function (r) { r.onclick = function () { if (UI.tab === 'pay') { UI.payTab = 'person'; UI.personEid = r.dataset.person; render(); return; } personModal(r.dataset.person); }; r.onkeydown = function (e) { if (e.key === 'Enter') personModal(r.dataset.person); }; });
     $$('[data-export]').forEach(function (b) { b.onclick = exportConfirm; });
     $$('[data-notify]').forEach(function (button) { button.onclick = function () {
@@ -2958,7 +2967,7 @@
     $$('[data-dpage]').forEach(function (b) { b.onclick = function () { UI.dPage = +b.dataset.dpage; render(); window.scrollTo(0, 0); }; });
     $$('[data-dday]').forEach(function (r) { var f = function () { var x = r.dataset.dday.split('|'); personModal(x[0], x[1], x[2]); }; r.onclick = function (e) { if (e.target.closest('input,button,a,label,select')) return; f(); }; r.onkeydown = function (e) { if (e.target === r && e.key === 'Enter') f(); }; });
     $$('[data-msel]').forEach(function (sl) { sl.onchange = function () { UI.month = sl.value; UI.dPage = 0; render(); }; });
-    $$('[data-search]').forEach(function (inp) { inp.oninput = function () { UI[inp.dataset.search] = inp.value; UI.dPage = 0; var pos = inp.selectionStart, id = inp.id; render(); var n = $('#' + id); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }; });
+    $$('[data-search]').forEach(function (inp) { liveSearch(inp, function () { UI[inp.dataset.search] = inp.value; UI.dPage = 0; }); });
     $$('[data-filtersel]').forEach(function (sl) { sl.onchange = function () { UI[sl.dataset.filtersel] = sl.value; UI.dPage = 0; render(); }; });
     $$('[data-ign]').forEach(function (b) { b.onclick = function () { noteRuleDialog(b.dataset.ign); }; });
     var cpm = $('#copyPM'); if (cpm) cpm.onclick = function () { copyText(pmText()); };
