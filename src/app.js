@@ -410,7 +410,7 @@
     }
     // 退出檔案：顯眼的按鈕。存檔、讓出使用權，其他人就可以修改
     var xb = $('#exitBtn'); if (xb) { xb.hidden = !FILE.key; xb.onclick = unlinkDataFile; xb.title = FILE.readonly ? '關閉唯讀檢視' : '存檔並讓出使用權，其他人就可以修改'; }
-    var rb2 = $('#roBar'); if (rb2) { rb2.hidden = !FILE.readonly; if (FILE.readonly) rb2.innerHTML = ico('lock') + ' <b>唯讀</b>：資料檔正在其他視窗編輯'; }
+    var rb2 = $('#roBar'); if (rb2) { rb2.hidden = !FILE.readonly; if (FILE.readonly) { rb2.innerHTML = ico('lock') + ' <b>唯讀</b>' + (FILE.handle ? ' <button class="btn ghost sm" id="roTake">改為編輯</button>' : ''); var rt = $('#roTake'); if (rt) rt.onclick = takeOver; } }
     var old = c.querySelector('details'), wasOpen = old && old.open;
     c.className = 'filechip';
     c.innerHTML = '<details class="filemenu"' + (wasOpen ? ' open' : '') + '><summary class="chip ' + cls + '">' + (cls === 'ok' ? ico('save') + ' ' : cls === 'off' ? '' : ico('alert') + ' ') + esc(t) + ' ▾</summary><div class="fm-panel">' + menu + '</div></details>';
@@ -568,14 +568,23 @@
     }, 30000);
   }
   /* 從唯讀改成可以修改：重新讀檔（拿最新資料）→ 取得寫入權限 → 接手使用中 */
-  function switchToEdit() {
+  /* 唯讀時按「改為編輯」：使用中的人改為唯讀（對方的修改都已自動存檔） */
+  function takeOver() {
+    var h = FILE.handle; if (!h) return;
+    h.getFile().then(function (f) { return f.text(); }).then(function (t) {
+      var lk = lockInfo(JSON.parse(t));
+      if (!lk) { switchToEdit(); return; }
+      confirmBox('改為編輯？', esc(lk.who || '另一位使用者') + ' 最後活動 ' + lk.at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) + '，改為編輯後對方將改為唯讀。', '改為編輯', function () { switchToEdit(true); });
+    }, function () { toast('無法讀取資料檔'); });
+  }
+  function switchToEdit(force) {
     var h = FILE.handle; if (!h) return;
     var perm = h.requestPermission ? h.requestPermission({ mode: 'readwrite' }) : Promise.resolve('granted');
     perm.then(function (pm) {
       if (pm !== 'granted') { toast('沒有取得存檔權限，維持唯讀'); return; }
       return h.getFile().then(function (f) { return f.text(); }).then(function (t) {
         var o = JSON.parse(t);
-        if (lockInfo(o)) { toast('資料檔仍在其他視窗編輯，維持唯讀'); roAsked = false; return; }
+        if (!force && lockInfo(o)) { toast('資料檔仍在其他視窗編輯，維持唯讀'); roAsked = false; return; }
         return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, FILE.key, b64d(o.data)).then(function (pt) {
           var d = JSON.parse(new TextDecoder().decode(pt)), acct = ME && ME.acct;
           loadData(d); FILE.keys = o.keys || FILE.keys; FILE.lastSaved = new Date(d.savedAt);
@@ -897,15 +906,20 @@
     var keys = APPROVE_KEYS.filter(function (k) { return JSON.stringify(S[k]) !== JSON.stringify(old[k]); });
     if (!keys.length) return false;
     var other = labels.filter(function (l) { return !keys.some(function (k) { return AP_LABEL[k] === l; }); });
-    openModal('<div class="confirm wide ap-dlg"><h2>需主管核准</h2><p>以下修改核准後生效，核准前依原規則計算。</p>' + apChgTable(keys, old, S) +
+    openModal('<div class="confirm wide ap-dlg"><h2>需主管核准</h2><p>以下修改核准後生效，核准前依原規則計算。' + (pendingAp('rules').length ? '審核中的申請將合併為一份。' : '') + '</p>' + apChgTable(keys, old, S) +
       (other.length ? '<p class="muted small">其他修改已生效：' + esc(other.join('、')) + '</p>' : '') +
       '<div class="row"><button class="btn" id="apSend">送出審核</button><button class="btn ghost" id="apUndo">取消修改</button></div></div>');
     $('#apSend').onclick = function () {
       var before = {}, after = {};
       keys.forEach(function (k) { before[k] = old[k]; after[k] = S[k]; S[k] = JSON.parse(JSON.stringify(old[k])); });
+      var ks = keys.slice();
+      pendingAp('rules').forEach(function (a) { // 審核中的申請併入這一份，舊的那份撤回
+        a.keys.forEach(function (k) { if (ks.indexOf(k) < 0) { ks.push(k); before[k] = a.before[k]; after[k] = a.after[k]; } });
+        a.status = 'cancelled'; a.decidedBy = meText(); a.decidedAt = Date.now(); a.note = '併入新申請';
+      });
       saveSettings(); UI.rulesEdit = false; closeModal();
-      commit('規則修改待審核（先恢復原規則計算）', keys.map(function (k) { return AP_LABEL[k] || k; }).join('、'));
-      apRequest({ type: 'rules', keys: keys, before: before, after: after });
+      commit('規則修改待審核（先恢復原規則計算）', ks.map(function (k) { return AP_LABEL[k] || k; }).join('、'));
+      apRequest({ type: 'rules', keys: ks, before: before, after: after });
       toast('已送出審核');
     };
     $('#apUndo').onclick = function () { S = JSON.parse(JSON.stringify(old)); saveSettings(); UI.rulesEdit = false; closeModal(); commit('復原規則設定', labels.join('、')); render(); toast('已取消修改'); };
@@ -2732,7 +2746,7 @@
   }
   function bindRules() {
     document.querySelectorAll('[data-rsec]').forEach(function (b) { b.onclick = function () { UI.rulesSec = b.dataset.rsec; document.querySelectorAll('[data-rsec]').forEach(function (x) { x.classList.toggle('on', x === b); }); document.querySelectorAll('[data-rsec-body]').forEach(function (x) { x.classList.toggle('on', x.dataset.rsecBody === b.dataset.rsec); }); }; });
-    var re = $('#rulesEdit'); if (re) re.onclick = function () { if (!need('rules', '修改規則')) return; if (approvalOn() && pendingAp('rules').length) { toast('有一份規則修改正在等主管審核，審核完才能再修改'); return; } UI.rulesEdit = true; UI.rulesSnap = JSON.stringify(S); render(); };
+    var re = $('#rulesEdit'); if (re) re.onclick = function () { if (!need('rules', '修改規則')) return; UI.rulesEdit = true; UI.rulesSnap = JSON.stringify(S); render(); };
     var rd = $('#rulesDone'); if (rd) rd.onclick = function () {
       var ch = rulesChangedSince(UI.rulesSnap || JSON.stringify(S));
       if (!ch.length) { UI.rulesEdit = false; render(); toast('沒有修改'); return; }
