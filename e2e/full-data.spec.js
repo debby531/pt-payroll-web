@@ -50,3 +50,22 @@ test('待處理開啟薪資單時，抽屜內捲動並保留關閉按鈕', async
     await expect(page.locator('.pend tbody tr').first()).toBeFocused();
   }
 });
+
+test('薪資單可新增項目並列印，跨日打卡標示實際日期', async ({ page }) => {
+  await page.addInitScript(() => { window.print = () => {}; });
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  const dir = path.resolve(__dirname, '../testdata');
+  await page.locator('#hiddenFile').setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
+  await page.locator('#nav [data-tab=pending]').click();
+  await page.locator('.pend tbody tr').first().click();
+  const drawer = page.locator('#modalBody');
+  await expect(drawer.locator('tr[data-date="2026-09-09"]')).toContainText('9/10 00:03:13');
+  await expect(drawer.locator('#exForm')).toBeHidden();
+  await drawer.getByRole('button', { name: '新增項目' }).click();
+  await drawer.getByLabel('項目名稱').fill('測試獎金');
+  await drawer.getByLabel('金額（元）').fill('100');
+  await drawer.locator('#exAdd').click();
+  await expect(drawer.locator('.adjustments tbody')).toContainText('測試獎金');
+  await drawer.getByRole('button', { name: '列印薪資單', exact: true }).click();
+  await expect(page.locator('#printArea article.simple')).toContainText('測試獎金');
+});
