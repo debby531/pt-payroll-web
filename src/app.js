@@ -385,19 +385,36 @@
     else { t = '已存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''); cls = 'ok'; }
     if (typeof renderSide === 'function' && R !== undefined) renderSide();
     // 資料檔的狀態與操作只放在這裡（右上角）：點開是選單
-    var menu;
+    var menu, tm = FILE.lastSaved ? FILE.lastSaved.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) : '—';
     if (!CRYPTO_OK) menu = '<p class="small">這個瀏覽器不支援加密，無法使用資料檔。請改用 Chrome 或 Edge 開啟本系統。</p>';
-    else if (!FILE.key) menu = '<p class="small muted">' + (has ? '關閉或重新整理網頁後，目前資料會清除。建立資料檔後會加密保存' + (FS_OK ? '，之後每次變更自動存檔' : '') + '。' : '開啟以前存的資料檔；第一次使用請先匯入班表與打卡，再建立資料檔。') + '</p>' +
-      '<div class="fm-btns"><button class="btn sm" data-fm="new">建立新資料檔' + (has ? '（保存目前資料）' : '') + '</button><button class="btn ghost sm" data-fm="open">開啟' + (has ? '其他' : '') + '資料檔</button>' +
-      (has ? '<button class="btn ghost sm" data-fm="clear">' + ico('trash') + ' 清除目前資料</button>' : '') + '</div>';
-    else menu = (ME ? '<p class="small">目前使用者：<b>' + esc(meText()) + '</b>' + (FILE.readonly ? '（唯讀）' : '') + '</p><div class="fm-btns"><button class="btn ghost sm" data-fm="me">我的帳號</button>' + (can('admin') ? '<button class="btn ghost sm" data-fm="users">帳號管理</button>' : '') + '<button class="btn ghost sm" data-fm="switch">換人登入</button></div>' : '') + dfDetail() + '<div class="fm-btns"><button class="btn ghost sm" data-fm="lock">' + ico('lock') + ' 鎖定畫面</button><button class="btn ghost sm" data-fm="clear">' + ico('trash') + ' 清除目前資料</button></div>';
+    else if (!FILE.key) menu = '<p class="small muted">' + (has ? '這次匯入的資料還沒存成資料檔，關閉網頁後會清除。' : '開啟以前存的資料檔；第一次使用請先匯入班表與打卡，再建立資料檔。') + '</p><div class="fm-btns col">' +
+      (has ? '<button class="btn sm" data-fm="new">建立新資料檔（保存目前資料）</button><button class="btn ghost sm" data-fm="open">開啟其他資料檔</button>'
+        : '<button class="btn sm" data-fm="open">開啟資料檔</button><button class="btn ghost sm" data-fm="new">建立新資料檔</button>') + '</div>' +
+      (has ? '<div class="fm-danger"><button class="link bad" data-fm="discard">放棄目前匯入的資料</button></div>' : '');
+    else menu = '<div class="fm-info"><b>' + esc(FILE.name) + '</b><span>' + (FILE.readonly ? '唯讀開啟：只能檢視' : FILE.canAuto ? '自動存檔：每次修改後自動存回這個檔案' : '這個瀏覽器不能自動存檔，修改後請按「下載資料檔」存檔') + '</span><span>最後存檔 ' + tm + '・變更紀錄 ' + LOG.length + ' 筆</span></div>' +
+      '<div class="fm-btns col">' + (!FILE.canAuto && !FILE.readonly ? '<button class="btn sm" data-fm="down">下載資料檔（存檔）</button>' : '<button class="btn ghost sm" data-fm="down">' + ico('download') + ' 下載備份</button>') +
+      (FILE.keys ? '' : '<button class="btn ghost sm" data-fm="pw">變更密碼</button>') + '</div>' +
+      (can('admin') && !FILE.readonly ? '<div class="fm-danger"><button class="link bad" data-fm="wipe">清空資料檔內容…</button></div>' : '');
+    // 使用者選單：跟「我」有關的事
     var uc = $('#userChip');
-    if (uc) { uc.hidden = !ME; if (ME) { uc.innerHTML = ico('user') + ' ' + esc(ME.name) + '<span class="uc-role">' + esc(roleName(ME.role)) + (FILE.readonly ? '・唯讀' : '') + '</span>'; uc.title = '我的帳號'; uc.onclick = myAccountDialog; } }
+    if (uc) {
+      uc.hidden = !ME;
+      if (ME) {
+        var uold = uc.querySelector('details'), uopen = uold && uold.open;
+        uc.innerHTML = '<details class="filemenu"' + (uopen ? ' open' : '') + '><summary class="chip user-chip">' + ico('user') + ' ' + esc(ME.name) + '<span class="uc-role">' + esc(roleName(ME.role)) + (FILE.readonly ? '・唯讀' : '') + '</span> ▾</summary><div class="fm-panel">' +
+          '<div class="fm-info"><b>' + esc(ME.name) + '</b><span>帳號 ' + esc(ME.acct) + '・' + esc(roleName(ME.role)) + '</span><span>' + esc(ROLES[ME.role].note) + '</span></div><div class="fm-btns col">' +
+          '<button class="btn ghost sm" data-um="pw">變更密碼</button>' + (can('admin') ? '<button class="btn ghost sm" data-um="users">' + ico('users') + ' 帳號管理</button>' : '') + '</div></div></details>';
+        var uacts = { pw: changeMyPw, users: function () { go('users'); } };
+        uc.querySelectorAll('[data-um]').forEach(function (b) { b.onclick = function () { uc.querySelector('details').open = false; uacts[b.dataset.um](); }; });
+      }
+    }
+    // 退出檔案：顯眼的按鈕。存檔、讓出使用權，其他人就可以修改
+    var xb = $('#exitBtn'); if (xb) { xb.hidden = !FILE.key; xb.onclick = unlinkDataFile; xb.title = FILE.readonly ? '關閉唯讀檢視' : '存檔並讓出使用權，其他人就可以修改'; }
     var rb2 = $('#roBar'); if (rb2) { rb2.hidden = !FILE.readonly; if (FILE.readonly) rb2.innerHTML = ico('lock') + ' <b>唯讀開啟</b>：另一位使用者正在修改這個資料檔，您現在只能檢視，不能修改或存檔。對方關閉後，請重新開啟資料檔。'; }
     var old = c.querySelector('details'), wasOpen = old && old.open;
     c.className = 'filechip';
     c.innerHTML = '<details class="filemenu"' + (wasOpen ? ' open' : '') + '><summary class="chip ' + cls + '">' + (cls === 'ok' ? ico('save') + ' ' : cls === 'off' ? '' : ico('alert') + ' ') + esc(t) + ' ▾</summary><div class="fm-panel">' + menu + '</div></details>';
-    var acts = { new: createDataFile, open: openDataFile, clear: clearData, lock: function () { lockApp(); }, save: function () { saveNow().then(function (ok) { if (ok) toast('已存檔'); }); }, down: downloadDataFile, pw: changePassword, close: unlinkDataFile, me: myAccountDialog, users: accountsDialog, switch: function () { lockApp(true); } };
+    var acts = { new: createDataFile, open: openDataFile, down: downloadDataFile, pw: changePassword, wipe: wipeFile, discard: discardImports };
     $$('[data-fm]', c).forEach(function (b) { b.onclick = function () { c.querySelector('details').open = false; acts[b.dataset.fm](); }; });
     if (!renderChip.bound) { renderChip.bound = true;
       // 說明提示：手機沒有滑鼠，點一下開／關；點別處關閉
@@ -685,6 +702,17 @@
       });
     });
   }
+  function changeMyPw() {
+    if (!ME) return;
+    if (FILE.readonly) { toast('目前是唯讀開啟，不能變更密碼'); return; }
+    askPassword('先輸入目前的密碼', '為了安全，請先輸入<b>目前</b>的密碼。變更後會一併產生新的復原碼。', false).then(function (cur) {
+      if (!cur) return;
+      verifyPassword(cur).then(function (ok) {
+        if (!ok) { toast('目前的密碼不正確，無法變更'); return; }
+        setOwnPassword('設定新密碼', '請輸入新的密碼。').then(function (d) { if (d) toast('密碼已變更'); });
+      });
+    });
+  }
   function myAccountDialog() {
     if (!ME) return;
     openModal('<div class="confirm"><h2>我的帳號</h2><p>' + esc(ME.acct) + '　' + esc(meText()) + '</p><p class="muted small">' + esc(ROLES[ME.role].note) + '</p>' +
@@ -859,6 +887,7 @@
   }
   /* 規則：完成編輯時，影響金額的部分改成「待審核」，其他部分照常生效 */
   function rulesDoneApproval(old, labels) {
+    if (can('admin')) return false; // 審核主管自己改的規則直接生效（變更紀錄會記下是誰）
     var keys = APPROVE_KEYS.filter(function (k) { return JSON.stringify(S[k]) !== JSON.stringify(old[k]); });
     if (!keys.length) return false;
     var other = labels.filter(function (l) { return !keys.some(function (k) { return AP_LABEL[k] === l; }); });
@@ -925,9 +954,9 @@
     else if (tab === 'pay') list = list.filter(function (a) { return a.type !== 'rules'; });
     else if (tab !== 'home') return '';
     if (!list.length) return '';
-    return '<section class="card ap-banner"><b>' + ico('alert') + ' 有 ' + list.length + ' 件等待審核主管核准</b><ul class="exlist">' + list.map(function (a) {
-      return '<li>' + esc(apTitle(a)) + '<span class="muted small">　' + esc(a.by) + '・' + new Date(a.at).toLocaleString('zh-TW') + '</span> <button class="btn ' + (canDecide(a) ? '' : 'ghost ') + 'sm" data-apopen="' + a.id + '">' + (canDecide(a) ? '審核' : '查看') + '</button></li>';
-    }).join('') + '</ul></section>';
+    return box('待審核', list.length + ' 件等待審核主管核准', '<table class="rtbl"><thead><tr><th>申請</th><th>提出</th><th>時間</th><th></th></tr></thead><tbody>' + list.map(function (a) {
+      return '<tr><td>' + esc(apTitle(a)) + '</td><td>' + esc(a.by) + '</td><td class="nowrap">' + new Date(a.at).toLocaleString('zh-TW') + '</td><td class="nowrap"><button class="btn ' + (canDecide(a) ? '' : 'ghost ') + 'sm" data-apopen="' + a.id + '">' + (canDecide(a) ? '審核' : '查看') + '</button></td></tr>';
+    }).join('') + '</tbody></table>', '', 'ap-box');
   }
   function bindApprovals() { $$('[data-apopen]').forEach(function (b) { b.onclick = function () { apDecideDialog(b.dataset.apopen); }; }); }
 
@@ -1054,7 +1083,7 @@
   }
   function unlinkDataFile() {
     var doit = function () { releaseLock().then(function () { ME = null; USERS = []; clearTimeout(lockTimer); FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; DB = { sched: {}, punch: {}, imports: [], extras: [] }; LOG = []; CLOSED = {}; PROG = {}; UI.notified = {}; R = null; UI.month = null; renderChip(); go('home'); }); };
-    confirmBox('關閉資料檔？', '畫面上的資料會清除；資料檔本身<b>不會</b>被刪除，之後可以再開啟。' + (FILE.dirty ? '<br><b class="bad">目前有變更尚未存檔！</b>' : ''), '關閉', doit);
+    confirmBox('退出檔案？', (FILE.readonly ? '關閉唯讀檢視。' : (FILE.canAuto ? '會先存檔，再讓出使用權，' : '') + '其他人就可以開啟並修改這個資料檔。') + '畫面上的資料會清除，資料檔本身<b>不會</b>被刪除。' + (FILE.dirty && !FILE.canAuto ? '<br><b class="bad">目前有變更尚未存檔，請先按「下載資料檔」！</b>' : ''), '退出檔案', doit);
   }
   function bundleDialog() {
     if (!need('export', '產出含個資的報表')) return;
@@ -1194,7 +1223,7 @@
   }
   function closeMonth(m) {
     if (!need('edit', '關帳')) return;
-    if (approvalOn()) {
+    if (approvalOn() && !can('admin')) {
       if (pendingAp(null, m).length) { toast(monthLabel(m) + ' 已經有申請在等主管審核'); return; }
       confirmBox('申請關帳 ' + monthLabel(m) + '？', '送出後由<b>審核主管核准</b>，核准時才會記下這個月每個人的實發金額。核准前，這個月的資料照常可以修改。', '送出申請', function () { apRequest({ type: 'close', month: m }); toast('已送出關帳申請，等主管核准'); });
       return;
@@ -1206,7 +1235,7 @@
   }
   function reopenMonth(m) {
     if (!need('edit', '解除關帳')) return;
-    if (approvalOn()) {
+    if (approvalOn() && !can('admin')) {
       if (pendingAp(null, m).length) { toast(monthLabel(m) + ' 已經有申請在等主管審核'); return; }
       confirmBox('申請解除 ' + monthLabel(m) + ' 關帳？', '送出後由<b>審核主管核准</b>才會解除。解除後會刪除關帳時記下的已發金額。', '送出申請', function () { apRequest({ type: 'reopen', month: m }); toast('已送出解除關帳申請，等主管核准'); });
       return;
@@ -1274,7 +1303,8 @@
     var mbt = $('#moreBtn'); if (mbt) mbt.classList.toggle('on', ['log', 'rules', 'help'].indexOf(UI.tab) >= 0);
     if (UI.tab === 'cost') UI.tab = 'boss';
     var f = { home: viewHome, import: viewImport, pending: viewPending, pay: viewPay, boss: viewBoss, daily: viewDaily, log: viewLog, rules: viewRules, help: viewHelp, users: viewUsers }[UI.tab] || viewHome;
-    v.innerHTML = approvalBanner(UI.tab) + f();
+    var html = f(), apb = approvalBanner(UI.tab);
+    v.innerHTML = html.indexOf('<!--apb-->') >= 0 ? html.replace('<!--apb-->', apb) : apb + html;
     bindView();
   }
 
@@ -1299,7 +1329,7 @@
   /* ---------- 首頁 ---------- */
   // 每頁固定結構：標題列（頁名＋一行摘要）→ 頁面工具列（篩選＋按鈕，第一顆實心是主要動作）→ 內容
   function pageHead(title, summary, tools) {
-    return '<div class="page-head"><div class="ph-title"><h1>' + title + '</h1>' + (summary ? '<span class="ph-sum">' + summary + '</span>' : '') + '</div>' + (tools ? '<div class="ph-tools">' + tools + '</div>' : '') + '</div>';
+    return '<div class="page-head"><div class="ph-title"><h1>' + title + '</h1>' + (summary ? '<span class="ph-sum">' + summary + '</span>' : '') + '</div>' + (tools ? '<div class="ph-tools">' + tools + '</div>' : '') + '</div><!--apb-->';
   }
   // 區塊框：每個內容區塊一個框，標題列放「名稱＋摘要＋這個區塊的按鈕」，框裡不再套框
   function box(title, sum, body, tools, cls) {
@@ -1412,7 +1442,7 @@
       var tools = '<div class="row filters"><input type="search" id="fq" data-search="fileQ" placeholder="搜尋檔名" value="' + esc(UI.fileQ || '') + '" aria-label="搜尋檔名">' +
         '<select data-filtersel="fileMonth" aria-label="月份"><option value="">全部月份</option>' + Object.keys(ms).sort().reverse().map(function (m) { return '<option value="' + m + '"' + (UI.fileMonth === m ? ' selected' : '') + '>' + monthLabel(m) + '</option>'; }).join('') + '</select>' +
         '<select data-filtersel="fileKind" aria-label="種類"><option value="">全部種類</option>' + ['班表', '打卡紀錄', '其他加扣項'].map(function (k) { return '<option' + (UI.fileKind === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></div>';
-      h += fold('已匯入的檔案', n + ' 個', tools + importsTable() + '<p class="row"><button class="btn ghost" id="clearAll">' + ico('trash') + ' 清除目前資料</button></p>');
+      h += fold('已匯入的檔案', n + ' 個', tools + importsTable() );
     }
     return h + templatesCard();
   }
@@ -2353,6 +2383,24 @@
       S.noteRules = (S.noteRules || []).concat([r]); saveSettings(); closeModal(); commit('新增規則：班表備註', noteRuleText(r)); render(); toast('已新增規則並重新計算');
     };
   }
+  function wipeFile() {
+    if (!need('admin', '清空資料檔')) return;
+    confirmBox('清空資料檔內容？', '班表、打卡、加扣項、關帳、變更紀錄都會刪除（規則設定與帳號保留）。<b class="bad">清空後無法復原</b>，建議先「下載備份」。', '下一步', function () {
+      askPassword('輸入您的密碼以清空資料檔', '確認後會清空「' + esc(FILE.name) + '」裡的資料。', false, { noHint: true }).then(function (pw) {
+        if (!pw) return;
+        verifyPassword(pw).then(function (ok) {
+          if (!ok) { toast('密碼不正確，沒有清空'); return; }
+          DB = { sched: {}, punch: {}, imports: [], extras: [] }; UI.month = null; recalc(); UI.notified = {}; CLOSED = {}; PROG = {}; LOG = [];
+          logOnly('清空資料檔內容', '班表、打卡、加扣項、關帳都已刪除；規則設定與帳號保留'); saveNow(); go('home'); toast('已清空資料檔內容');
+        });
+      });
+    });
+  }
+  function discardImports() {
+    confirmBox('放棄目前匯入的資料？', '會清除這次匯入、還沒存成資料檔的班表、打卡與紀錄。原始 Excel 檔不受影響，規則設定保留。', '放棄', function () {
+      DB = { sched: {}, punch: {}, imports: [], extras: [] }; UI.month = null; recalc(); UI.notified = {}; CLOSED = {}; PROG = {}; LOG = []; renderChip(); go('home'); toast('已清除');
+    });
+  }
   function clearData() {
     var hasFile = !!FILE.key;
     confirmBox('清除目前資料', (hasFile ?
@@ -2560,7 +2608,7 @@
       '<h2>主管摘要</h2><p>本月總額、和上月比較、各專案排名，以及「為什麼變多或變少」（工時、國定假日加給、津貼、加班費各影響多少）。月報不含個人姓名與薪資。</p>' +
       '<h2>手動輸入資料</h2><p>「匯入資料」分頁可下載空白範本。班表每格填「1800」換行「2400」（Alt+Enter 換行），或「18:00-24:00」；休假填「休」；例外在下一行寫「支援E專案」或「用餐0.5小時」。</p>' +
       '<h2>個資與安全</h2><ul><li>這個網頁不會連線到網路，所有計算都在您的電腦上完成。</li><li>關閉或重新整理頁面後，匯入的資料就會清除；只會記住「規則設定」（不含個資）。</li><li>清單預設只顯示部分姓名（如 陳○安），需要時勾選右上角「顯示完整姓名」。</li></ul>' +
-      '<h2>帳號與身分</h2><ul><li>建立薪資資料檔時，第一位帳號是「審核主管」；之後在「設定 → 帳號管理」新增人員，設定身分與臨時密碼。</li><li>四種身分：<b>審核主管</b>（全部功能＋帳號管理）、<b>薪資承辦</b>（每月作業與規則）、<b>專案主管</b>（只看總覽、待處理、人力成本、變更紀錄，不看個人薪資）、<b>檢視者</b>（只看總覽與人力成本）。</li><li>忘記密碼：請審核主管重設，或在登入畫面按「忘記密碼？」用自己的復原碼重設（復原碼用過一次就換新）。</li><li>同一時間只能一個人修改：別人使用中時，打開會是<b>唯讀</b>；對方關閉或 3 分鐘沒有動作後才能修改。</li><li><b>注意</b>：身分是用來避免看錯、改錯，<b>不是保密機制</b>。系統只在瀏覽器運作，能登入的人技術上都拿得到整份資料；真正的保密要靠把資料檔放在有權限控管的資料夾。</li><li><b>注意</b>：「一次只能一個人修改」需要 Chrome 或 Edge 的自動存檔；放在 OneDrive、Google Drive 等同步資料夾時，請先實際測試，避免產生衝突副本。</li></ul>' +
+      '<h2>帳號與身分</h2><ul><li>建立薪資資料檔時，第一位帳號是「審核主管」；之後在「設定 → 帳號管理」新增人員，設定身分與臨時密碼。</li><li>四種身分：<b>審核主管</b>（全部功能＋帳號管理）、<b>薪資承辦</b>（每月作業與規則）、<b>專案主管</b>（只看總覽、待處理、人力成本、變更紀錄，不看個人薪資）、<b>檢視者</b>（只看總覽與人力成本）。</li><li>忘記密碼：請審核主管重設，或在登入畫面按「忘記密碼？」用自己的復原碼重設（復原碼用過一次就換新）。</li><li>同一時間只能一個人修改：別人使用中時，打開會是<b>唯讀</b>；用完請按右上角「<b>退出檔案</b>」，其他人才能修改；直接關掉分頁通常也會讓出，來不及時 3 分鐘後自動解除。</li><li><b>注意</b>：身分是用來避免看錯、改錯，<b>不是保密機制</b>。系統只在瀏覽器運作，能登入的人技術上都拿得到整份資料；真正的保密要靠把資料檔放在有權限控管的資料夾。</li><li><b>注意</b>：「一次只能一個人修改」需要 Chrome 或 Edge 的自動存檔；放在 OneDrive、Google Drive 等同步資料夾時，請先實際測試，避免產生衝突副本。</li></ul>' +
       '<h2>快捷鍵與搜尋</h2><ul><li>上方搜尋框輸入員編或姓名，按 Enter 直接打開那位同仁的薪資單；按 <b>/</b> 可以直接跳到搜尋框。上方的搜尋是找人並開啟薪資單；各頁表格上方的搜尋只篩選那一頁的清單。</li><li><b>←</b> <b>→</b>：換上一個／下一個月份；薪資單開著時，換上一位／下一位同仁。</li><li><b>↑</b> <b>↓</b>：在「薪資明細 → 個人明細」換上一位／下一位。</li><li><b>Esc</b>：關閉視窗。</li></ul>' +
       '<h2>常見問題</h2><dl><dt>為什麼某人某天沒算錢？</dt><dd>請看待處理清單或個人薪資單，那天會寫原因（例如缺下班卡）。</dd><dt>遲到幾秒會扣嗎？</dt><dd>不會，秒數不算，滿 1 分鐘才扣。</dd><dt>畫面上方出現黃色提醒？</dt><dd>代表有人改過規則設定，請確認是否正確，或按「恢復預設值」。</dd></dl></section>';
   }
