@@ -894,6 +894,20 @@ table.rtbl .rest-tbl input,table.rest-tbl input[type=number]{width:4.5em}
 fieldset.rules-fs[disabled] table.rtbl input,fieldset.rules-fs[disabled] table.rtbl select{height:auto;padding:0;width:auto;min-width:0;field-sizing:content}
 fieldset.rules-fs[disabled] table.rtbl input[type=text]:not(.tm){width:100%}
 fieldset.rules-fs[disabled] table.rtbl td.num input{text-align:right;width:4em}
+/* ==== 帳號與身分 ==== */
+.user-chip{display:inline-flex;align-items:center;gap:6px;cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--text);font-weight:700}
+.user-chip:hover{border-color:var(--accent)}
+.uc-role{font-weight:400;color:var(--text-2);font-size:.82rem;border-left:1px solid var(--line);padding-left:6px}
+.ro-bar{background:var(--warn-bg);color:var(--warn);border-bottom:1px solid var(--line);padding:8px 20px;font-size:.9rem}
+table.rtable tr.off td{color:var(--text-2)}
+.pwbox .form.col label{display:flex;flex-direction:column;gap:4px;font-weight:700}
+.pwbox .form.col label input{font-weight:400}
+.pwbox .row{justify-content:flex-start}
+.pwbox .row .link{margin-left:auto}
+.rcode{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:1.3rem;letter-spacing:.08em;padding:10px 14px;border:1px dashed var(--line);background:var(--surface-2);display:inline-block}
+.user-chip[hidden]{display:none!important}
+.pwbox input[type=password],.pwbox input[type=text]{width:100%;min-height:38px;padding:6px 10px;border:1px solid var(--line);border-radius:3px;background:var(--surface);color:var(--text);font:inherit}
+.pwbox input:focus{outline:2px solid var(--accent);outline-offset:0}
 </style>
 </head>
 <body>
@@ -910,6 +924,7 @@ fieldset.rules-fs[disabled] table.rtbl td.num input{text-align:right;width:4em}
       <button data-tab="boss" title="人力成本"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span class="lbl">人力成本</span></button>
     <div class="sb-group lbl">設定</div>
       <button data-tab="rules" title="規則設定"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg><span class="lbl">規則設定</span></button>
+      <button data-tab="users" title="帳號管理" hidden><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><span class="lbl">帳號管理</span></button>
       <button data-tab="log" title="變更紀錄"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg><span class="lbl">變更紀錄</span></button>
       <button data-tab="help" title="使用說明"><svg class="ico" aria-hidden="true"><use href="#i-help"/></svg><span class="lbl">使用說明</span></button>
   </nav>
@@ -922,10 +937,12 @@ fieldset.rules-fs[disabled] table.rtbl td.num input{text-align:right;width:4em}
     <span class="tb-gap"></span>
     <button type="button" id="importBtn" class="btn ghost sm"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg> 匯入 Excel</button>
     <button type="button" id="exportBtn" class="btn ghost sm" hidden><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> 下載 Excel</button>
+    <button type="button" id="userChip" class="chip off user-chip" hidden></button>
     <span id="fileChip" class="chip off"></span>
     <details class="filemenu tb-more"><summary class="chip off" aria-label="更多設定" title="更多設定">⋯</summary><div class="fm-panel menu-list"><button type="button" id="themeBtn" class="side-link" title="切換深色／淺色"></button><label class="chk side-chk"><input type="checkbox" id="nameToggle"> 顯示完整姓名</label></div></details>
     <input type="file" id="hiddenFile" multiple accept=".xlsx,.xls,.xlsm,.csv" hidden>
   </header>
+  <div id="roBar" class="ro-bar" hidden></div>
   <div id="rulesBar" class="rules-bar" hidden></div>
   <main id="view"></main>
 </div>
@@ -1758,13 +1775,13 @@ if (typeof module !== 'undefined') module.exports = PT;
   }
   function renderChip() {
     var c = $('#fileChip'); if (!c) return;
+    if (FILE.key) c.title = '資料檔：' + FILE.name;
     var t, cls, has = DB.imports.length;
     if (!FILE.key) { t = has ? '資料還沒保存' : '未連結資料檔'; cls = has ? 'warn' : 'off'; }
     else if (FILE.saving) { t = '存檔中…'; cls = 'busy'; }
     else if (FILE.dirty) { t = FILE.canAuto ? '有變更，稍後自動存檔' : '有變更尚未存檔，請按「下載資料檔」'; cls = 'warn'; }
-    else if (FILE.readonly) { t = '唯讀開啟（' + FILE.name + '）'; cls = 'warn'; }
-    else { t = '已存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '') + '（' + FILE.name + '）'; cls = 'ok'; }
-    if (FILE.key && ME) t = ME.name + '｜' + t;
+    else if (FILE.readonly) { t = '唯讀開啟'; cls = 'warn'; }
+    else { t = '已存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''); cls = 'ok'; }
     if (typeof renderSide === 'function' && R !== undefined) renderSide();
     // 資料檔的狀態與操作只放在這裡（右上角）：點開是選單
     var menu;
@@ -1773,6 +1790,9 @@ if (typeof module !== 'undefined') module.exports = PT;
       '<div class="fm-btns"><button class="btn sm" data-fm="new">建立新資料檔' + (has ? '（保存目前資料）' : '') + '</button><button class="btn ghost sm" data-fm="open">開啟' + (has ? '其他' : '') + '資料檔</button>' +
       (has ? '<button class="btn ghost sm" data-fm="clear">' + ico('trash') + ' 清除目前資料</button>' : '') + '</div>';
     else menu = (ME ? '<p class="small">目前使用者：<b>' + esc(meText()) + '</b>' + (FILE.readonly ? '（唯讀）' : '') + '</p><div class="fm-btns"><button class="btn ghost sm" data-fm="me">我的帳號</button>' + (can('admin') ? '<button class="btn ghost sm" data-fm="users">帳號管理</button>' : '') + '<button class="btn ghost sm" data-fm="switch">換人登入</button></div>' : '') + dfDetail() + '<div class="fm-btns"><button class="btn ghost sm" data-fm="lock">' + ico('lock') + ' 鎖定畫面</button><button class="btn ghost sm" data-fm="clear">' + ico('trash') + ' 清除目前資料</button></div>';
+    var uc = $('#userChip');
+    if (uc) { uc.hidden = !ME; if (ME) { uc.innerHTML = ico('user') + ' ' + esc(ME.name) + '<span class="uc-role">' + esc(roleName(ME.role)) + (FILE.readonly ? '・唯讀' : '') + '</span>'; uc.title = '我的帳號'; uc.onclick = myAccountDialog; } }
+    var rb2 = $('#roBar'); if (rb2) { rb2.hidden = !FILE.readonly; if (FILE.readonly) rb2.innerHTML = ico('lock') + ' <b>唯讀開啟</b>：另一位使用者正在修改這個資料檔，您現在只能檢視，不能修改或存檔。對方關閉後，請重新開啟資料檔。'; }
     var old = c.querySelector('details'), wasOpen = old && old.open;
     c.className = 'filechip';
     c.innerHTML = '<details class="filemenu"' + (wasOpen ? ' open' : '') + '><summary class="chip ' + cls + '">' + (cls === 'ok' ? ico('save') + ' ' : cls === 'off' ? '' : ico('alert') + ' ') + esc(t) + ' ▾</summary><div class="fm-panel">' + menu + '</div></details>';
@@ -2046,27 +2066,35 @@ if (typeof module !== 'undefined') module.exports = PT;
   }
 
   /* 帳號管理（只有審核主管） */
-  function accountsDialog() {
-    if (!need('admin', '管理帳號')) return;
-    var adm = activeAdmins().length;
-    openModal('<div class="confirm wide"><h2>帳號管理</h2>' +
-      (adm < 2 ? '<p class="alert warn-bg">目前只有 ' + adm + ' 位審核主管。建議至少 2 位，萬一有人忘記密碼又遺失復原碼，還有人能幫忙重設。</p>' : '') +
-      '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>帳號</th><th>姓名</th><th>身分</th><th>狀態</th><th></th></tr></thead><tbody>' +
-      USERS.map(function (u, i) {
-        var st = u.disabled ? '<span class="tag">已停用</span>' : u.mustChange ? '<span class="tag warn">等本人改密碼</span>' : '<span class="tag good">使用中</span>';
-        var self = ME && normAcct(u.acct) === normAcct(ME.acct);
-        return '<tr>' + td('帳號', esc(u.acct)) + td('姓名', esc(u.name) + (self ? '（您）' : '')) +
-          td('身分', '<select data-urole="' + i + '"' + (u.disabled ? ' disabled' : '') + '>' + ROLE_ORDER.map(function (r) { return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + roleName(r) + '</option>'; }).join('') + '</select>') +
-          td('狀態', st) + td('', '<button class="btn ghost sm" data-ureset="' + i + '">' + (u.disabled ? '重新啟用' : '重設密碼') + '</button>' + (u.disabled || self ? '' : '<button class="btn ghost sm" data-uoff="' + i + '">停用</button>')) + '</tr>';
-      }).join('') + '</tbody></table></div>' +
-      '<p class="muted small">身分說明：' + ROLE_ORDER.map(function (r) { return '<b>' + roleName(r) + '</b>：' + ROLES[r].note; }).join('；') + '</p>' +
-      '<div class="row"><button class="btn" id="uAdd">＋新增人員</button><button class="btn ghost" id="uNo">關閉</button></div></div>');
-    $('#uNo').onclick = closeModal;
-    var save = function (label, extra) { logOnly(label, extra); if (!FILE.canAuto) downloadDataFile(); renderChip(); accountsDialog(); };
-    $('#uAdd').onclick = function () {
-      closeModal();
+  function accountsDialog() { if (!need('admin', '管理帳號')) return; go('users'); }
+  var TAB_NAMES = { home: '總覽', import: '匯入資料', pending: '待處理', pay: '薪資明細', boss: '人力成本', log: '變更紀錄', rules: '規則設定', help: '使用說明' };
+  function viewUsers() {
+    if (!(v2() && can('admin'))) return pageHead('帳號管理', '', '') + box('帳號管理', '', '<p class="muted" style="margin:0">開啟個人帳號的資料檔，並以審核主管登入後，才能管理帳號。</p>');
+    var adm = activeAdmins().length, act = USERS.filter(function (u) { return !u.disabled; }).length;
+    var h = pageHead('帳號管理', USERS.length + ' 人・使用中 ' + act + '・審核主管 ' + adm + ' 位',
+      '<button class="btn" id="uAdd">＋ 新增人員</button>' + tip('新增人員時設定<b>臨時密碼</b>，請當面交給本人；本人第一次登入時要改成自己的密碼，並拿到自己的復原碼。停用後，那個帳號的密碼和復原碼都不能再開啟資料檔。'));
+    if (adm < 2) h += '<p class="alert warn-bg">目前只有 ' + adm + ' 位審核主管，建議至少 2 位：萬一有人忘記密碼又遺失復原碼，還有人能幫忙重設。</p>';
+    var rows = USERS.map(function (u, i) {
+      var st = u.disabled ? '<span class="tag">已停用</span>' : u.mustChange ? '<span class="tag warn">等本人改密碼</span>' : '<span class="tag good">使用中</span>';
+      var self = ME && normAcct(u.acct) === normAcct(ME.acct);
+      return '<tr' + (u.disabled ? ' class="off"' : '') + '>' + td('帳號', esc(u.acct)) + td('姓名', esc(u.name) + (self ? ' <span class="tag">您</span>' : '')) +
+        td('身分', '<select data-urole="' + i + '"' + (u.disabled ? ' disabled' : '') + '>' + ROLE_ORDER.map(function (r) { return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + roleName(r) + '</option>'; }).join('') + '</select>') +
+        td('狀態', st) + td('建立', u.created ? new Date(u.created).toLocaleDateString('zh-TW') : '—', 'nowrap muted') +
+        td('操作', '<button class="btn ghost sm" data-ureset="' + i + '">' + (u.disabled ? '重新啟用' : '重設密碼') + '</button>' + (u.disabled || self ? '' : ' <button class="btn ghost sm" data-uoff="' + i + '">停用</button>'), 'nowrap') + '</tr>';
+    }).join('');
+    h += box('人員', USERS.length + ' 人', '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>帳號</th><th>姓名</th><th>身分</th><th>狀態</th><th>建立</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>');
+    var rt = '<table class="rtbl"><thead><tr><th>身分</th><th>可以做什麼</th><th>看得到的頁面</th></tr></thead><tbody>' + ['admin', 'clerk', 'pm', 'viewer'].map(function (r) {
+      var tb = ROLES[r].tabs; return '<tr><th scope="row">' + roleName(r) + '</th><td>' + esc(ROLES[r].note) + '</td><td>' + (tb ? tb.map(function (x) { return TAB_NAMES[x] || x; }).join('、') : '全部') + '</td></tr>';
+    }).join('') + '</tbody></table>';
+    h += box('身分與可用功能', '身分是用來避免看錯、改錯，不是保密機制', rt);
+    return h;
+  }
+  function bindUsers() {
+    if (!(v2() && can('admin'))) return;
+    var save = function (label, extra) { logOnly(label, extra); if (!FILE.canAuto) downloadDataFile(); renderChip(); render(); toast('已更新：' + label); };
+    var ua = $('#uAdd'); if (ua) ua.onclick = function () {
       accountDialog('新增人員', '設定帳號、身分和<b>臨時密碼</b>。本人第一次登入時，系統會要求改成自己的密碼，並給他自己的復原碼。', { role: true, temp: true }).then(function (u) {
-        if (!u) { accountsDialog(); return; }
+        if (!u) return;
         Promise.all([acctHash(u.acct), wrapDK(u.pw, FILE.dk)]).then(function (a) {
           FILE.keys.push({ a: a[0], pw: a[1], rc: null });
           USERS.push({ id: 'u' + Date.now(), acct: u.acct, name: u.name, role: u.role, mustChange: true, created: Date.now(), by: ME.acct });
@@ -2074,16 +2102,16 @@ if (typeof module !== 'undefined') module.exports = PT;
         });
       });
     };
-    $$('#modal [data-urole]').forEach(function (s) { s.onchange = function () {
+    $$('#view [data-urole]').forEach(function (s) { s.onchange = function () {
       var u = USERS[+s.dataset.urole], to = s.value;
       if (u.role === 'admin' && to !== 'admin' && activeAdmins().length <= 1) { toast('至少要保留 1 位審核主管'); s.value = u.role; return; }
       var from = u.role; u.role = to; if (ME && normAcct(ME.acct) === normAcct(u.acct)) ME = u;
       save('變更身分', u.acct + ' ' + u.name + '：' + roleName(from) + ' → ' + roleName(to));
     }; });
-    $$('#modal [data-ureset]').forEach(function (b) { b.onclick = function () {
-      var u = USERS[+b.dataset.ureset]; closeModal();
+    $$('#view [data-ureset]').forEach(function (b) { b.onclick = function () {
+      var u = USERS[+b.dataset.ureset];
       askPassword('設定 ' + u.name + ' 的臨時密碼', '請當面把臨時密碼交給本人。本人下次登入時，系統會要求改成自己的密碼。', true, { noHint: true }).then(function (r) {
-        if (!r) { accountsDialog(); return; }
+        if (!r) return;
         Promise.all([acctHash(u.acct), wrapDK(r.pw, FILE.dk)]).then(function (a) {
           var k = FILE.keys.find(function (x) { return x.a === a[0]; }); if (!k) { k = { a: a[0], rc: null }; FILE.keys.push(k); }
           k.pw = a[1]; var was = u.disabled; u.disabled = false; u.mustChange = true;
@@ -2091,15 +2119,15 @@ if (typeof module !== 'undefined') module.exports = PT;
         });
       });
     }; });
-    $$('#modal [data-uoff]').forEach(function (b) { b.onclick = function () {
+    $$('#view [data-uoff]').forEach(function (b) { b.onclick = function () {
       var u = USERS[+b.dataset.uoff];
       if (u.role === 'admin' && activeAdmins().length <= 1) { toast('至少要保留 1 位審核主管'); return; }
-      closeModal();
       confirmBox('停用 ' + u.name + ' 的帳號？', '停用後，這個帳號的密碼和復原碼都不能再開啟資料檔。之後可以按「重新啟用」設定新的臨時密碼。', '停用', function () {
         acctHash(u.acct).then(function (h) { FILE.keys = FILE.keys.filter(function (x) { return x.a !== h; }); u.disabled = true; save('停用帳號', u.acct + ' ' + u.name); });
       });
     }; });
   }
+
 
   /* 開啟第 2 版資料檔：檢查使用中 → 登入 → 載入 */
   function openV2(text, handle, name) {
@@ -2463,7 +2491,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     $$('#nav button').forEach(function (b) {
       b.classList.toggle('on', b.dataset.tab === UI.tab);
       b.disabled = !has && ['pending', 'pay', 'boss', 'daily'].indexOf(b.dataset.tab) >= 0;
-      b.hidden = !tabOK(b.dataset.tab);
+      b.hidden = !tabOK(b.dataset.tab) || (b.dataset.tab === 'users' && !(v2() && can('admin')));
     });
     if (!tabOK(UI.tab)) UI.tab = 'home';
     var ib = $('#importBtn'); if (ib) ib.hidden = !can('edit');
@@ -2478,7 +2506,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     renderChip();
     var mbt = $('#moreBtn'); if (mbt) mbt.classList.toggle('on', ['log', 'rules', 'help'].indexOf(UI.tab) >= 0);
     if (UI.tab === 'cost') UI.tab = 'boss';
-    var f = { home: viewHome, import: viewImport, pending: viewPending, pay: viewPay, boss: viewBoss, daily: viewDaily, log: viewLog, rules: viewRules, help: viewHelp }[UI.tab] || viewHome;
+    var f = { home: viewHome, import: viewImport, pending: viewPending, pay: viewPay, boss: viewBoss, daily: viewDaily, log: viewLog, rules: viewRules, help: viewHelp, users: viewUsers }[UI.tab] || viewHome;
     v.innerHTML = f();
     bindView();
   }
@@ -3765,6 +3793,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       '<h2>主管摘要</h2><p>本月總額、和上月比較、各專案排名，以及「為什麼變多或變少」（工時、國定假日加給、津貼、加班費各影響多少）。月報不含個人姓名與薪資。</p>' +
       '<h2>手動輸入資料</h2><p>「匯入資料」分頁可下載空白範本。班表每格填「1800」換行「2400」（Alt+Enter 換行），或「18:00-24:00」；休假填「休」；例外在下一行寫「支援E專案」或「用餐0.5小時」。</p>' +
       '<h2>個資與安全</h2><ul><li>這個網頁不會連線到網路，所有計算都在您的電腦上完成。</li><li>關閉或重新整理頁面後，匯入的資料就會清除；只會記住「規則設定」（不含個資）。</li><li>清單預設只顯示部分姓名（如 陳○安），需要時勾選右上角「顯示完整姓名」。</li></ul>' +
+      '<h2>帳號與身分</h2><ul><li>建立薪資資料檔時，第一位帳號是「審核主管」；之後在「設定 → 帳號管理」新增人員，設定身分與臨時密碼。</li><li>四種身分：<b>審核主管</b>（全部功能＋帳號管理）、<b>薪資承辦</b>（每月作業與規則）、<b>專案主管</b>（只看總覽、待處理、人力成本、變更紀錄，不看個人薪資）、<b>檢視者</b>（只看總覽與人力成本）。</li><li>忘記密碼：請審核主管重設，或在登入畫面按「忘記密碼？」用自己的復原碼重設（復原碼用過一次就換新）。</li><li>同一時間只能一個人修改：別人使用中時，打開會是<b>唯讀</b>；對方關閉或 5 分鐘沒有動作後才能修改。</li><li><b>注意</b>：身分是用來避免看錯、改錯，<b>不是保密機制</b>。系統只在瀏覽器運作，能登入的人技術上都拿得到整份資料；真正的保密要靠把資料檔放在有權限控管的資料夾。</li><li><b>注意</b>：「一次只能一個人修改」需要 Chrome 或 Edge 的自動存檔；放在 OneDrive、Google Drive 等同步資料夾時，請先實際測試，避免產生衝突副本。</li></ul>' +
       '<h2>快捷鍵與搜尋</h2><ul><li>上方搜尋框輸入員編或姓名，按 Enter 直接打開那位同仁的薪資單；按 <b>/</b> 可以直接跳到搜尋框。上方的搜尋是找人並開啟薪資單；各頁表格上方的搜尋只篩選那一頁的清單。</li><li><b>←</b> <b>→</b>：換上一個／下一個月份；薪資單開著時，換上一位／下一位同仁。</li><li><b>↑</b> <b>↓</b>：在「薪資明細 → 個人明細」換上一位／下一位。</li><li><b>Esc</b>：關閉視窗。</li></ul>' +
       '<h2>常見問題</h2><dl><dt>為什麼某人某天沒算錢？</dt><dd>請看待處理清單或個人薪資單，那天會寫原因（例如缺下班卡）。</dd><dt>遲到幾秒會扣嗎？</dt><dd>不會，秒數不算，滿 1 分鐘才扣。</dd><dt>畫面上方出現黃色提醒？</dt><dd>代表有人改過規則設定，請確認是否正確，或按「恢復預設值」。</dd></dl></section>';
   }
@@ -3865,6 +3894,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     var ts = $('#tplSched'); if (ts) ts.onclick = function () { downloadTemplate('sched'); };
     var tp = $('#tplPunch'); if (tp) tp.onclick = function () { downloadTemplate('punch'); };
     if (UI.tab === 'rules') bindRules();
+    if (UI.tab === 'users') bindUsers();
   }
   function bindRules() {
     document.querySelectorAll('[data-rsec]').forEach(function (b) { b.onclick = function () { UI.rulesSec = b.dataset.rsec; document.querySelectorAll('[data-rsec]').forEach(function (x) { x.classList.toggle('on', x === b); }); document.querySelectorAll('[data-rsec-body]').forEach(function (x) { x.classList.toggle('on', x.dataset.rsecBody === b.dataset.rsec); }); }; });
