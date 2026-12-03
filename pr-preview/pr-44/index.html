@@ -1521,7 +1521,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     try { var t = localStorage.getItem('pt-rule-settings'); if (t) { var o = migrateSettings(JSON.parse(t)); Object.keys(o).forEach(function (k) { if (k in s) s[k] = o[k]; }); } } catch (e) { /* 無法讀取就用預設 */ }
     return s;
   }
-  function saveSettings() { try { localStorage.setItem('pt-rule-settings', JSON.stringify(S)); } catch (e) { /* 忽略 */ } }
+  function saveSettings() { try { localStorage.setItem('pt-rule-settings', JSON.stringify(settingsForSave())); } catch (e) { /* 忽略 */ } }
 
   function mask(name) {
     if (UI.showNames || !name) return name || '';
@@ -1827,7 +1827,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       savedAt: new Date().toISOString(), appVersion: APP_VERSION,
       sched: Object.keys(DB.sched).map(function (k) { var r = DB.sched[k]; return [r.eid, r.name, r.home, r.date, r.raw, r.src, r.dup || '']; }),
       punch: Object.keys(DB.punch).map(function (k) { var r = DB.punch[k]; return [r.eid, r.name, r.proj, r.date, r.inSec, r.outSec, r.src]; }),
-      imports: DB.imports, extras: DB.extras, settings: S, log: LOG, closed: CLOSED, notified: UI.notified, progress: PROG, users: USERS, approvals: APPROVALS
+      imports: DB.imports, extras: DB.extras, settings: settingsForSave(), log: LOG, closed: CLOSED, notified: UI.notified, progress: PROG, users: USERS, approvals: APPROVALS
     });
   }
   function loadData(o) {
@@ -2141,6 +2141,7 @@ if (typeof module !== 'undefined') module.exports = PT;
   /* 結束編輯：存檔並讓出編輯權，繼續以唯讀檢視 */
   function endEdit() {
     if (FILE.readonly || !FILE.key) return;
+    if (holdForApproval()) return;
     releaseLock().then(function (released) {
       if (!released) {
         if (!FILE.readonly) toast('尚未釋放編輯權，請先確認資料已存檔。');
@@ -2517,6 +2518,25 @@ if (typeof module !== 'undefined') module.exports = PT;
     add(R, 0); add(R2, 1);
     return Object.keys(by).sort().map(function (m) { return { month: m, before: by[m][0], after: by[m][1] }; });
   }
+  /* 需審核的人（承辦）編輯規則時：影響金額的修改只在畫面試算，未送審核前不存入資料檔 */
+  function rulesPendingApproval() {
+    if (!UI.rulesEdit || !UI.rulesSnap || !approvalOn() || can('admin')) return false;
+    var old = JSON.parse(UI.rulesSnap);
+    return APPROVE_KEYS.some(function (k) { return JSON.stringify(S[k]) !== JSON.stringify(old[k]); });
+  }
+  function settingsForSave() {
+    if (!rulesPendingApproval()) return S;
+    var old = JSON.parse(UI.rulesSnap), o = JSON.parse(JSON.stringify(S));
+    APPROVE_KEYS.forEach(function (k) { if (k in old) o[k] = old[k]; else delete o[k]; });
+    return o;
+  }
+  /* 離開規則頁、結束編輯或退出檔案前：有待送審核的修改就先處理 */
+  function holdForApproval() {
+    if (!rulesPendingApproval()) return false;
+    if (UI.tab !== 'rules') { UI.tab = 'rules'; render(); }
+    rulesDoneApproval(JSON.parse(UI.rulesSnap), rulesChangedSince(UI.rulesSnap));
+    return true;
+  }
   function apRequest(a) {
     a.id = 'ap' + Date.now(); a.status = 'pending'; a.at = Date.now(); a.by = meText(); a.byAcct = ME.acct;
     APPROVALS.unshift(a); logOnly('送出審核', apTitle(a)); render();
@@ -2663,7 +2683,7 @@ if (typeof module !== 'undefined') module.exports = PT;
   }
   // 關閉分頁或視窗：有還沒存的修改時，瀏覽器會先問「確定離開？」。
   // 關閉時不另外寫檔（瀏覽器常來不及寫完，會留下 .crswap 暫存檔）；留下的「使用中」由同帳號重開或 3 分鐘逾時處理
-  window.addEventListener('beforeunload', function (e) { if (FILE.key && (FILE.dirty || FILE.saving) && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function (e) { if (FILE.key && (FILE.dirty || FILE.saving || rulesPendingApproval()) && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
   ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { if (!document.body.classList.contains('locked')) resetLockTimer(); }, { passive: true }); });
   function createDataFile() {
     if (!CRYPTO_OK) { toast('此瀏覽器不支援加密，請改用 Chrome 或 Edge'); return; }
@@ -2729,6 +2749,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     });
   }
   function unlinkDataFile() {
+    if (!FILE.readonly && holdForApproval()) return;
     var doit = function () { releaseLock().then(function () { ME = null; USERS = []; clearTimeout(lockTimer); FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; DB = { sched: {}, punch: {}, imports: [], extras: [] }; LOG = []; CLOSED = {}; PROG = {}; UI.notified = {}; R = null; UI.month = null; renderChip(); go('home'); }); };
     confirmBox('退出檔案？', (FILE.readonly ? '關閉檢視，資料檔不受影響。' : '存檔後退出，其他人即可編輯。') + (FILE.dirty && !FILE.canAuto ? '<br><b class="bad">有變更未存檔，請先下載資料檔。</b>' : ''), '退出檔案', doit);
   }
@@ -2917,7 +2938,7 @@ if (typeof module !== 'undefined') module.exports = PT;
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('show'); }, 5000);
   }
   function showBusy(b) { $('#busy').hidden = !b; }
-  function go(tab) { if (!tabOK(tab)) { need('__', '開啟這一頁'); return; } UI.tab = tab; render(); window.scrollTo(0, 0); }
+  function go(tab) { if (!tabOK(tab)) { need('__', '開啟這一頁'); return; } if (tab !== 'rules' && holdForApproval()) return; UI.tab = tab; render(); window.scrollTo(0, 0); }
   function hm(min) { return PT.hm(min); }
   function pct(a, b) { return b ? (a / b * 100) : 0; }
   function chg(cur, prev) {
@@ -4431,7 +4452,7 @@ if (typeof module !== 'undefined') module.exports = PT;
       $('#rkKeep').onclick = function () { UI.rulesEdit = false; closeModal(); render(); toast('已保留修改'); };
       $('#rkUndo').onclick = function () { S = JSON.parse(UI.rulesSnap); saveSettings(); UI.rulesEdit = false; closeModal(); commit('復原規則設定', ch.join('、')); render(); toast('已取消修改'); };
     };
-    function upd(label, extra) { commit(label || '修改規則設定', extra); saveSettings(); render(); toast('已套用新設定並重新計算'); }
+    function upd(label, extra) { commit(label || '修改規則設定', extra); saveSettings(); render(); toast(rulesPendingApproval() ? '已試算；按「完成編輯」送出審核' : '已套用新設定並重新計算'); }
     [['rateNormal', '基本時薪'], ['ot1', '加班前2小時倍率'], ['ot2', '加班第3小時起倍率'], ['holidayMult', '國定假日薪資倍數'], ['otHolidayMult', '國定假日加班倍數']].forEach(function (a) {
       var el = $('#' + a[0]); el.onchange = function () { var v = parseFloat(el.value); if (!(v > 0)) { toast('請輸入正確數字'); return; } S[a[0]] = v; upd('修改規則：' + a[1], '改為 ' + v); };
     });
