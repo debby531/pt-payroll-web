@@ -649,7 +649,7 @@
   function loginDialog(o, ro, name) {
     return new Promise(function (resolve) {
       var lk = lockInfo(o);
-      openModal('<div class="confirm pwbox"><h2>登入</h2><p>開啟「' + esc(name) + '」' + (ro ? '<br>' + esc(lk ? lk.who : '另一位使用者') + ' 正在使用，其他帳號登入為唯讀。' : '') + '</p><div class="form col">' +
+      openModal('<div class="confirm pwbox"><h2>登入</h2><p>開啟「' + esc(name) + '」' + '' + '</p><div class="form col">' +
         '<label>帳號<input type="text" id="lgAcct" autocomplete="username"></label><label>密碼<input type="password" id="lgPw" autocomplete="current-password"></label></div>' +
         '<p class="bad" id="lgErr"></p><div class="row"><button class="btn" id="lgOk">登入</button><button class="btn ghost" id="lgNo">取消</button><button class="link" id="lgForgot">忘記密碼？</button></div></div>');
       var ok = function () {
@@ -664,7 +664,7 @@
       $('#lgOk').onclick = ok; $('#lgPw').onkeydown = function (e) { if (e.key === 'Enter') ok(); };
       $('#lgNo').onclick = function () { closeModal(); resolve(null); };
       $('#lgForgot').onclick = function () {
-        if (ro) { $('#lgErr').textContent = '對方使用中，無法重設密碼。請等對方關閉後再試，或請審核主管幫您重設。'; return; }
+        if (ro) { $('#lgErr').textContent = '資料檔正在編輯中，暫時無法重設密碼。請稍後再試，或請審核主管幫您重設。'; return; }
         closeModal(); recoverDialog(o).then(resolve);
       };
       setTimeout(function () { $('#lgAcct').focus(); }, 30);
@@ -821,19 +821,14 @@
               logOnly('登入', meText() + (r.recovered ? '（用復原碼）' : ''));
               if (r.recovered || u.mustChange) next = setOwnPassword(r.recovered ? '用復原碼登入：請設定新密碼' : '第一次登入：請改成您自己的密碼', r.recovered ? '復原碼已經用掉了，請設定新密碼，系統會再給您一組新的復原碼。' : '目前用的是審核主管給的臨時密碼，請改成只有您知道的密碼。');
             } else if (u.mustChange || r.recovered) toast('目前唯讀，無法變更密碼；請等對方關閉後再開啟');
-            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast(self && !FILE.readonly ? '上次未退出檔案，已恢復為可編輯' : '歡迎，' + meText() + (FILE.readonly ? '（唯讀）' : '')); if (FILE.readonly) startROWatch(); });
+            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast(FILE.readonly && lk ? (lk.who || '另一位使用者') + ' 正在編輯，您目前為唯讀' : '歡迎，' + meText()); if (FILE.readonly) startROWatch(); });
           };
           if (handle && handle.requestPermission && !ro) return handle.requestPermission({ mode: 'readwrite' }).then(function (p) { FILE.canAuto = p === 'granted'; return takeLock(); }).then(after, after);
           after();
         }).then(null, function (e) { showBusy(false); toast('無法開啟：' + (e && e.message || e)); });
       });
     };
-    if (lk) {
-      openModal('<div class="confirm"><h2>這個資料檔正在使用中</h2><p><b>' + esc(lk.who || '另一位使用者') + '</b> 正在使用（最後活動 ' + lk.at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) + '）。</p><p>同一時間只能一位使用者編輯。</p><ul><li>本人帳號登入：可以編輯</li><li>其他帳號登入：唯讀</li></ul>' +
-        '<div class="row"><button class="btn" id="lkRo">登入</button><button class="btn ghost" id="lkNo">取消</button></div></div>');
-      $('#lkRo').onclick = function () { closeModal(); proceed(true); };
-      $('#lkNo').onclick = closeModal;
-    } else proceed(false);
+    proceed(!!lk);
   }
   /* 第 1 版（共用密碼）資料檔：開啟後改成個人帳號 */
   function migrateToV2() {
@@ -1013,7 +1008,7 @@
     });
   }
   // 關閉分頁或視窗：有還沒存的修改時，瀏覽器會先問「確定離開？」；離開時立即讓出「使用中」
-  window.addEventListener('beforeunload', function (e) { if (FILE.key && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', function (e) { if (FILE.key && (FILE.dirty || FILE.saving) && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
   window.addEventListener('pagehide', function () {
     if (!(v2() && FILE.lockId && FILE.canAuto && !FILE.readonly && FILE.handle && FILE.relText && !FILE.dirty)) return;
     stopHB(); var txt = FILE.relText; FILE.relText = null;
