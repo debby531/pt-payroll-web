@@ -233,6 +233,7 @@ header.top .bar1{max-width:none}
 .side-link{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:10px;cursor:pointer;font-size:.98rem}
 .side-link:hover{background:var(--surface-2)} .side-link.on{background:var(--accent-soft);color:var(--accent);font-weight:700}
 .side-chk{padding:8px 10px}
+.side-chk[hidden]{display:none}
 .side-foot{margin-top:10px}
 .side-btn{display:none;border:1px solid var(--line);background:var(--surface);border-radius:10px;min-width:44px;min-height:40px;font-size:1.2rem;cursor:pointer}
 .maincol{min-width:0}
@@ -382,8 +383,6 @@ h2.grp{margin-top:0}
 a.btn{text-decoration:none;display:inline-flex;align-items:center}
 label.radio{display:block;padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin:8px 0;cursor:pointer}
 label.radio input{width:18px;height:18px;vertical-align:-3px}
-.exbox{border:2px dashed var(--accent);border-radius:14px;padding:6px 16px 10px;margin:12px 0;background:var(--accent-soft)}
-.exbox h3{margin:8px 0}
 .exlist{list-style:none;padding:0;margin:6px 0}
 .exlist li{padding:6px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .exform{display:grid;grid-template-columns:170px 1fr 120px 1fr auto;gap:8px;align-items:center}
@@ -971,6 +970,29 @@ table.log-tbl .log-d{margin-top:4px}
 table.log-tbl .log-d summary{cursor:pointer;color:var(--accent)}
 table.log-tbl .log-d table{margin:6px 0 0}
 .st-hold{color:var(--bad);font-weight:700}
+
+/* 薪資核對與表單 */
+.attendance-summary,.overview-metrics{display:flex;flex-wrap:wrap;gap:8px 24px;margin:12px 0;padding:10px 0;border-block:1px solid var(--line)}
+.attendance-summary div,.overview-metrics div{display:flex;align-items:baseline;gap:8px}
+.attendance-summary dt,.overview-metrics dt{color:var(--text-2)}
+.attendance-summary dd,.overview-metrics dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.attendance-hold{border-inline-start:2px solid var(--warn);padding:4px 10px;margin:8px 0}
+@media screen{
+  .adjustments{border-block-start:1px solid var(--line);padding:10px 0;margin:12px 0}
+  .adjustments-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .adjustments-head h3,.adjustments p{margin:0}
+  .adjustments p{margin-top:8px}
+  .adjustments .exform{grid-template-columns:minmax(72px,.65fr) minmax(110px,1fr) minmax(82px,.7fr) minmax(110px,1fr) auto;align-items:end;margin-top:12px}
+  .adjustments .exform label{display:grid;gap:4px;min-width:0}
+  .adjustments .exform :is(select,input,button),.mpick :is(select,button){min-height:36px;height:36px}
+  .adjustments .exform input{padding:6px 8px}
+  .mpick button{width:36px;padding:0;display:inline-grid;place-items:center}
+  select:enabled:not([multiple]):not([size]){appearance:none;padding-inline-end:28px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:right 14px center,right 9px center;background-size:5px 5px;background-repeat:no-repeat}
+}
+@media screen and (max-width:640px){
+  .adjustments .exform{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .adjustments .exform button{grid-column:auto;justify-self:start}
+}
 </style>
 </head>
 <body>

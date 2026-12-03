@@ -52,11 +52,14 @@ var PT = (function () {
   }
   function hrs(min) { return Math.round(min / 60 * 100) / 100; }
   function hm(min) { min = min || 0; return Math.floor(min / 60) + ':' + pad(min % 60); }
-  function secText(s) {
+  function secText(s, date) {
     if (s == null) return '';
     var day = Math.floor(s / 86400), r = s - day * 86400;
     var t = pad(Math.floor(r / 3600)) + ':' + pad(Math.floor(r % 3600 / 60)) + ':' + pad(r % 60);
-    return day > 0 ? '隔天' + t : t;
+    if (!day) return t;
+    if (!date) return '隔天' + t;
+    var punchDate = new Date(Date.parse(date + 'T00:00:00Z') + day * 86400000);
+    return (punchDate.getUTCMonth() + 1) + '/' + punchDate.getUTCDate() + ' ' + t;
   }
   var WEEK = ['日', '一', '二', '三', '四', '五', '六'];
   function weekday(iso) {
@@ -110,7 +113,7 @@ var PT = (function () {
 
   /* ---------- 時薪與津貼（時段可由公司增減） ---------- */
   function clock(m, isEnd) { if (isEnd && m === 0) return '24:00'; return pad(Math.floor(m / 60)) + ':' + pad(m % 60); }
-  function bandLabel(b) { return clock(b.from) + '–' + (b.to <= b.from && b.to !== 0 ? '隔天' : '') + clock(b.to, true); }
+  function bandLabel(b) { return clock(b.from) + '–' + clock(b.to, true) + (b.to <= b.from && b.to !== 0 ? '（跨日）' : ''); }
   // 時薪：以「上班那天 00:00」起算，跨日時段延續到隔天
   function inRateBand(t, b) { var end = b.to > b.from ? b.to : b.to + 1440; return (t >= b.from && t < end) || (t >= 1440 && t - 1440 >= b.from && t - 1440 < end); }
   // 津貼：看每天的時鐘時間
@@ -245,14 +248,14 @@ var PT = (function () {
       d.missType = miss;
       return hold('missing', miss, '請同仁補登，補登後重新匯入打卡檔。');
     }
-    if (pu.outSec <= pu.inSec) return hold('badpunch', '下班打卡（' + secText(pu.outSec) + '）早於或等於上班打卡（' + secText(pu.inSec) + '）', '請確認打卡紀錄。');
+    if (pu.outSec <= pu.inSec) return hold('badpunch', '下班打卡（' + secText(pu.outSec, d.date) + '）早於或等於上班打卡（' + secText(pu.inSec, d.date) + '）', '請確認打卡紀錄。');
 
     var late = pu.inSec > s * 60 ? Math.floor((pu.inSec - s * 60) / 60) : 0;
     var early = pu.outSec < e * 60 ? Math.floor((e * 60 - pu.outSec) / 60) : 0;
-    if (late >= len) return hold('badpunch', '上班打卡（' + secText(pu.inSec) + '）晚於下班時間', '請確認打卡紀錄。');
+    if (late >= len) return hold('badpunch', '上班打卡（' + secText(pu.inSec, d.date) + '）晚於下班時間', '請確認打卡紀錄。');
     if (early > 0 && S.earlyLeave === 'hold') {
       d.earlyMin = early;
-      return hold('early', '下班打卡 ' + secText(pu.outSec) + '，早於班表 ' + fmtDur(early),
+      return hold('early', '下班打卡 ' + secText(pu.outSec, d.date) + '，早於班表 ' + fmtDur(early),
         '請向專案確認（如請假）。');
     }
 
@@ -374,10 +377,10 @@ var PT = (function () {
     if (d.status !== 'ok') { L.push('【' + STATUS[d.status].label + '】' + d.reason); L.push('處理方式：' + d.action); return L; }
     var c = d.calc;
     L.push('班表 ' + hhmm(d.shiftStart) + '–' + hhmm(d.shiftEnd) + '（共 ' + fmtDur(c.len) + '）' + (d.support ? '，支援' + d.support + '專案（' + supportRateText(S, d.support) + '）' : '') + (d.holiday ? '，國定假日（' + d.holiday + '）薪資×' + S.holidayMult + '、津貼不加倍' : ''));
-    L.push('打卡 ' + secText(d.punchIn) + ' ～ ' + secText(d.punchOut) + '；工時依班表計算。');
+    L.push('打卡 ' + secText(d.punchIn, d.date) + ' ～ ' + secText(d.punchOut, d.date) + '；工時依班表計算。');
     L.push(c.R ? '休息：' + restRule(c.len, d.restOverride, S) + '；' + c.pl.why + '，扣 ' + hhmm(c.pl.from, true) + '–' + hhmm(c.pl.to) + '（不計薪資與津貼）。'
       : '休息：' + restRule(c.len, null, S) + '。');
-    if (c.late) L.push('遲到：上班打卡 ' + secText(d.punchIn) + '，遲到 ' + fmtDur(c.late) + '（不計秒數），扣 ' + fmtDur(c.late) + ' 工時；不扣津貼。');
+    if (c.late) L.push('遲到：上班打卡 ' + secText(d.punchIn, d.date) + '，遲到 ' + fmtDur(c.late) + '（不計秒數），扣 ' + fmtDur(c.late) + ' 工時；不扣津貼。');
     if (c.early) L.push('早退：扣 ' + fmtDur(c.early) + '（依設定）。');
     L.push('計薪工時：' + fmtDur(d.normalMin + d.otMin) + (d.otMin ? '，其中最後 ' + fmtDur(d.otMin) + ' 為加班（僅計加班費）' : '') + '。');
     d.wageLines.forEach(function (w) {
@@ -404,7 +407,7 @@ var PT = (function () {
     if (c.R) L.push('休息 ' + hhmm(c.pl.from, true) + '–' + hhmm(c.pl.to) + '（' + (d.restOverride != null ? '班表備註指定休息 ' + fmtDur(c.R) : '班表 ' + fmtDur(c.len) + '，休 ' + fmtDur(c.R)) + '）');
     else L.push('無休息（班表 ' + fmtDur(c.len) + '）');
     if (d.appliedNotes) d.appliedNotes.forEach(function (r) { L.push('班表備註「' + r.text + '」：' + (r.type === 'rest' ? '休息 ' + fmtDur(Math.round(r.value * 60)) : r.type === 'support' ? '支援 ' + String(r.value).toUpperCase() + ' 專案' : '不影響計薪')); });
-    if (c.late) L.push('遲到 ' + c.late + ' 分（' + secText(d.punchIn) + ' 打卡），扣 ' + c.late + ' 分工時');
+    if (c.late) L.push('遲到 ' + c.late + ' 分（' + secText(d.punchIn, d.date) + ' 打卡），扣 ' + c.late + ' 分工時');
     L.push('薪資：' + d.wageLines.map(function (w) { return w.rate + '元 × ' + fmtDur(w.min) + (w.mult > 1 ? ' × ' + w.mult + '倍' : '') + ' = ' + w.amount; }).join('；'));
     if (d.allowLines.length) L.push('津貼：' + d.allowLines.map(function (a) { return a.band + ' ' + fmtDur(a.min) + ' × ' + a.per + ' = ' + a.amount; }).join('；'));
     if (d.otMin) L.push('加班 ' + fmtDur(d.otMin) + '（' + rangesText(c.otSegs) + '）：' + d.otLines.map(function (o) { return '(' + o.rate + '+' + d.aph + ') × ' + o.mult + ' × ' + fmtDur(o.min); }).join('＋') + ' = ' + d.otPay);

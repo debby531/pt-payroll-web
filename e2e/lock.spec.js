@@ -74,6 +74,8 @@ test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結�
 
   // 主管按「結束編輯」→ 主管唯讀
   await p2.click('#nav [data-tab="log"]');
+  await expect(p2.locator('table.log-tbl')).not.toContainText('開始編輯');
+  await p2.locator('select[data-filtersel="logKind"]').selectOption('編輯');
   await p3.click('#editBtn'); await p3.waitForTimeout(2000);
   expect(await editable(p3)).toBe(false);
 
@@ -87,6 +89,8 @@ test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結�
   // 變更紀錄可以篩選編輯紀錄
   await p2.locator('select[data-filtersel="logKind"]').selectOption('編輯');
   await expect(p2.locator('table.log-tbl')).toContainText('開始編輯');
+  await p2.locator('#lq').fill('無符合的搜尋字串');
+  await expect(p2.getByText('無符合條件的紀錄。')).toBeVisible();
   expect(errors).toEqual([]);
   await ctx.close();
 });
