@@ -339,6 +339,11 @@ input.need{border-color:var(--warn);background:var(--warn-bg)}
 .meter b.weak{background:var(--bad)} .meter b.mid{background:var(--warn)} .meter b.strong{background:var(--good)}
 .good-t{color:var(--good);font-weight:700}
 #lockScreen{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:16px}
+/* 帳號與身分（功能需要的最少樣式，外觀交給介面負責人） */
+.rcode{font-family:ui-monospace,Consolas,monospace;font-size:1.4rem;letter-spacing:.08em;font-weight:700;text-align:center;padding:10px;border:1px dashed var(--line);border-radius:8px}
+.lockbox label.lk-acct{display:block;margin:8px 0}
+.drop.disabled{opacity:.5;pointer-events:none}
+#nav button[hidden]{display:none!important}
 #lockScreen[hidden]{display:none}
 .lockbox{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px;max-width:440px;width:100%;box-shadow:var(--shadow)}
 body.locked main,body.locked #rulesBar,body.locked #nav{visibility:hidden}

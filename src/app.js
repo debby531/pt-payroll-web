@@ -193,6 +193,7 @@
   }
 
   function addFiles(files) {
+    if (!need('edit', '匯入或更新資料')) return;
     files = Array.prototype.slice.call(files).filter(function (f) { return /\.(xlsx|xlsm|xls|csv|txt)$/i.test(f.name); });
     if (!files.length) { toast('請選擇 Excel（.xlsx / .xls）或 CSV 檔'); return; }
     showBusy(true);
@@ -309,9 +310,10 @@
       return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     });
   }
-  function encryptText(text) {
+  function encryptText(text, opt) {
     var iv = crypto.getRandomValues(new Uint8Array(12));
     return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, FILE.key, new TextEncoder().encode(text)).then(function (ct) {
+      if (FILE.keys) return headerV2(iv, ct, opt);
       return JSON.stringify({ 格式: 'PT兼職薪資資料檔', 版本: 1, 說明: '本檔已加密，只能用 PT 薪資核算系統並輸入密碼開啟。', 加密: 'AES-256-GCM / PBKDF2-SHA256 310000', 提示: FILE.hint || '', salt: b64e(FILE.salt), iv: b64e(iv), data: b64e(new Uint8Array(ct)) });
     });
   }
@@ -332,7 +334,7 @@
       savedAt: new Date().toISOString(), appVersion: APP_VERSION,
       sched: Object.keys(DB.sched).map(function (k) { var r = DB.sched[k]; return [r.eid, r.name, r.home, r.date, r.raw, r.src, r.dup || '']; }),
       punch: Object.keys(DB.punch).map(function (k) { var r = DB.punch[k]; return [r.eid, r.name, r.proj, r.date, r.inSec, r.outSec, r.src]; }),
-      imports: DB.imports, extras: DB.extras, settings: S, log: LOG, closed: CLOSED, notified: UI.notified, progress: PROG
+      imports: DB.imports, extras: DB.extras, settings: S, log: LOG, closed: CLOSED, notified: UI.notified, progress: PROG, users: USERS
     });
   }
   function loadData(o) {
@@ -342,7 +344,7 @@
     var s = JSON.parse(JSON.stringify(PT.DEFAULTS));
     if (o.settings) { migrateSettings(o.settings); Object.keys(o.settings).forEach(function (k) { if (k in s) s[k] = o.settings[k]; }); }
     S = s; saveSettings();
-    LOG = o.log || []; CLOSED = o.closed || {}; UI.notified = o.notified || {}; PROG = o.progress || {};
+    LOG = o.log || []; CLOSED = o.closed || {}; UI.notified = o.notified || {}; PROG = o.progress || {}; USERS = o.users || [];
     extrasSeq = DB.extras.reduce(function (m, x) { var n = parseInt(String(x.id).replace(/\D/g, ''), 10) || 0; return Math.max(m, n); }, 0);
     UI.month = null;
     recalc();
@@ -350,19 +352,22 @@
 
   /* 存檔 */
   function markDirty() { FILE.dirty = true; renderChip(); if (FILE.key && FILE.canAuto) { clearTimeout(markDirty._t); markDirty._t = setTimeout(saveNow, 1200); } }
-  function saveNow() {
-    if (!FILE.key) return Promise.resolve(false);
+  function saveNow(opt) {
+    if (!FILE.key || FILE.readonly) return Promise.resolve(false);
     if (!FILE.canAuto) { renderChip(); return Promise.resolve(false); }
     FILE.saving = true; renderChip();
-    return encryptText(serialize()).then(function (txt) {
+    return lockStillMine().then(function (mine) {
+      if (!mine) { FILE.saving = false; goReadonly('另一位使用者已經開啟這個資料檔並開始修改。您這次的修改沒有存進去，請等對方關閉後重新開啟。'); return Promise.reject({ quiet: true }); }
+      return encryptText(serialize(), opt);
+    }).then(function (txt) {
       return FILE.handle.createWritable().then(function (w) { return w.write(txt).then(function () { return w.close(); }); });
     }).then(function () { FILE.saving = false; FILE.dirty = false; FILE.lastSaved = new Date(); renderChip(); return true; }, function (e) {
-      FILE.saving = false; FILE.canAuto = false; renderChip(); toast('自動存檔失敗（' + (e && e.message || e) + '），請按「下載資料檔」手動保存'); return false;
+      FILE.saving = false; if (e && e.quiet) return false; FILE.canAuto = false; renderChip(); toast('自動存檔失敗（' + (e && e.message || e) + '），請按「下載資料檔」手動保存'); return false;
     });
   }
   function downloadDataFile() {
     if (!FILE.key) return;
-    encryptText(serialize()).then(function (txt) {
+    encryptText(serialize(), { release: true }).then(function (txt) {
       var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' }));
       a.download = (FILE.name || 'PT薪資資料.ptdata').replace(/(\.ptdata)?$/, '.ptdata'); document.body.appendChild(a); a.click(); a.remove();
       if (!FILE.canAuto) { FILE.dirty = false; FILE.lastSaved = new Date(); }
@@ -375,7 +380,9 @@
     if (!FILE.key) { t = has ? '資料還沒保存' : '未連結資料檔'; cls = has ? 'warn' : 'off'; }
     else if (FILE.saving) { t = '存檔中…'; cls = 'busy'; }
     else if (FILE.dirty) { t = FILE.canAuto ? '有變更，稍後自動存檔' : '有變更尚未存檔，請按「下載資料檔」'; cls = 'warn'; }
+    else if (FILE.readonly) { t = '唯讀開啟（' + FILE.name + '）'; cls = 'warn'; }
     else { t = '已存檔 ' + (FILE.lastSaved ? FILE.lastSaved.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '') + '（' + FILE.name + '）'; cls = 'ok'; }
+    if (FILE.key && ME) t = ME.name + '｜' + t;
     if (typeof renderSide === 'function' && R !== undefined) renderSide();
     // 資料檔的狀態與操作只放在這裡（右上角）：點開是選單
     var menu;
@@ -383,11 +390,11 @@
     else if (!FILE.key) menu = '<p class="small muted">' + (has ? '關閉或重新整理網頁後，目前資料會清除。建立資料檔後會加密保存' + (FS_OK ? '，之後每次變更自動存檔' : '') + '。' : '開啟以前存的資料檔；第一次使用請先匯入班表與打卡，再建立資料檔。') + '</p>' +
       '<div class="fm-btns"><button class="btn sm" data-fm="new">建立新資料檔' + (has ? '（保存目前資料）' : '') + '</button><button class="btn ghost sm" data-fm="open">開啟' + (has ? '其他' : '') + '資料檔</button>' +
       (has ? '<button class="btn ghost sm" data-fm="clear">' + ico('trash') + ' 清除目前資料</button>' : '') + '</div>';
-    else menu = dfDetail() + '<div class="fm-btns"><button class="btn ghost sm" data-fm="lock">' + ico('lock') + ' 鎖定畫面</button><button class="btn ghost sm" data-fm="clear">' + ico('trash') + ' 清除目前資料</button></div>';
+    else menu = (ME ? '<p class="small">目前使用者：<b>' + esc(meText()) + '</b>' + (FILE.readonly ? '（唯讀）' : '') + '</p><div class="fm-btns"><button class="btn ghost sm" data-fm="me">我的帳號</button>' + (can('admin') ? '<button class="btn ghost sm" data-fm="users">帳號管理</button>' : '') + '<button class="btn ghost sm" data-fm="switch">換人登入</button></div>' : '') + dfDetail() + '<div class="fm-btns"><button class="btn ghost sm" data-fm="lock">' + ico('lock') + ' 鎖定畫面</button><button class="btn ghost sm" data-fm="clear">' + ico('trash') + ' 清除目前資料</button></div>';
     var old = c.querySelector('details'), wasOpen = old && old.open;
     c.className = 'filechip';
     c.innerHTML = '<details class="filemenu"' + (wasOpen ? ' open' : '') + '><summary class="chip ' + cls + '">' + (cls === 'ok' ? ico('save') + ' ' : cls === 'off' ? '' : ico('alert') + ' ') + esc(t) + ' ▾</summary><div class="fm-panel">' + menu + '</div></details>';
-    var acts = { new: createDataFile, open: openDataFile, clear: clearData, lock: lockApp, save: function () { saveNow().then(function (ok) { if (ok) toast('已存檔'); }); }, down: downloadDataFile, pw: changePassword, close: unlinkDataFile };
+    var acts = { new: createDataFile, open: openDataFile, clear: clearData, lock: function () { lockApp(); }, save: function () { saveNow().then(function (ok) { if (ok) toast('已存檔'); }); }, down: downloadDataFile, pw: changePassword, close: unlinkDataFile, me: myAccountDialog, users: accountsDialog, switch: function () { lockApp(true); } };
     $$('[data-fm]', c).forEach(function (b) { b.onclick = function () { c.querySelector('details').open = false; acts[b.dataset.fm](); }; });
     if (!renderChip.bound) { renderChip.bound = true;
       // 說明提示：手機沒有滑鼠，點一下開／關；點別處關閉
@@ -404,7 +411,7 @@
         '<div class="form col"><label>密碼 <span class="pwrow"><input type="password" id="pw1" autocomplete="' + (needConfirm ? 'new-password' : 'current-password') + '">' + eye('pw1') + '</span></label>' +
         (needConfirm ? '<ul class="pwrules"><li id="r1">至少 8 個字元</li><li id="r2">有英文字母</li><li id="r3">有數字</li></ul><div class="meter"><b id="pwMeter"></b></div><span class="small" id="pwLevel"></span>' +
           '<label>再輸入一次 <span class="pwrow"><input type="password" id="pw2" autocomplete="new-password">' + eye('pw2') + '</span></label><span class="small" id="pwMatch"></span>' +
-          '<label>密碼提示（選填）<input type="text" id="pwHint" maxlength="40" placeholder="例如：人資室保管的那組" value="' + esc(opt.hintValue || '') + '"><span class="muted small">提示不會加密，請勿寫出密碼本身。</span></label>' : '') +
+          (opt.noHint ? '' : '<label>密碼提示（選填）<input type="text" id="pwHint" maxlength="40" placeholder="例如：人資室保管的那組" value="' + esc(opt.hintValue || '') + '"><span class="muted small">提示不會加密，請勿寫出密碼本身。</span></label>') : '') +
         '</div><p class="bad" id="pwErr"></p><div class="row"><button class="btn" id="pwOk">確定</button><button class="btn ghost" id="pwNo">取消</button></div></div>');
       var check = function () {
         var a = $('#pw1').value, r = [a.length >= 8, /[A-Za-z]/.test(a), /\d/.test(a)];
@@ -422,7 +429,7 @@
           if (!check()) { $('#pwErr').textContent = '密碼需至少 8 個字元，並包含英文字母和數字'; return; }
           if (a !== $('#pw2').value) { $('#pwErr').textContent = '兩次輸入的密碼不一樣'; return; }
         }
-        var hint = needConfirm ? $('#pwHint').value.trim() : '';
+        var hint = needConfirm && $('#pwHint') ? $('#pwHint').value.trim() : '';
         if (hint && a && hint.indexOf(a) >= 0) { $('#pwErr').textContent = '提示裡不能包含密碼本身'; return; }
         closeModal(); resolve(needConfirm ? { pw: a, hint: hint } : a);
       };
@@ -443,13 +450,333 @@
     return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, new TextEncoder().encode('PT-OK')).then(function (ct) { FILE.verifier = { iv: iv, ct: new Uint8Array(ct) }; });
   }
   function verifyPassword(pw) {
+    if (FILE.keys && ME) return keyOf(ME.acct).then(function (k) { return k && k.pw ? unwrapDK(pw, k.pw).then(function () { return true; }, function () { return false; }) : false; });
     return deriveKey(pw, FILE.salt).then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: FILE.verifier.iv }, k, FILE.verifier.ct).then(function () { return true; }, function () { return false; }); });
   }
+  /* ---------- 帳號與身分（資料檔第 2 版：每人一組帳號密碼） ----------
+     資料用一把隨機產生的「資料金鑰」加密；每位使用者的密碼、復原碼，各自把資料金鑰再加密一份放在檔頭。
+     檔頭只存帳號的雜湊值，看不出是誰；姓名與身分放在加密的內容裡。
+     同一時間只能一個人修改：開著的人每分鐘在檔頭留下「使用中」，超過 5 分鐘沒更新就視為已離開。 */
+  var ROLES = {
+    admin: { name: '審核主管', note: '由公司指定，通常是人資或薪資主管。可以做所有事，並管理帳號（新增人員、重設密碼）', tabs: null, perms: ['edit', 'rules', 'export', 'pay', 'admin'] },
+    clerk: { name: '薪資承辦', note: '每月作業：匯入、待處理、寄出補登通知、薪資單、加扣項、關帳、修改規則', tabs: null, perms: ['edit', 'rules', 'export', 'pay'] },
+    pm: { name: '專案主管', note: '只能看：總覽、待處理（含班表問題）、人力成本與排班觀察、變更紀錄；不能修改，也不看個人薪資', tabs: ['home', 'pending', 'boss', 'log', 'help'], perms: [] },
+    viewer: { name: '檢視者', note: '只能看：總覽、人力成本與主管月報；不看個人薪資與姓名', tabs: ['home', 'boss', 'help'], perms: [] }
+  };
+  var ROLE_ORDER = ['clerk', 'admin', 'pm', 'viewer'];
+  var USERS = [], ME = null, LOCK_STALE = 5 * 60000, HB_MS = 60000, hbTimer = null;
+  function roleName(r) { return (ROLES[r] || {}).name || r; }
+  function maskName(n) { n = String(n || ''); return n.length <= 1 ? n : n.length === 2 ? n[0] + '○' : n[0] + '○'.repeat(n.length - 2) + n[n.length - 1]; }
+  function meText() { return ME ? ME.name + '（' + roleName(ME.role) + '）' : ''; }
+  function v2() { return !!(FILE.key && FILE.keys); }
+  function can(p) {
+    if (!v2() || !ME) return true; // 沒有開個人帳號的資料檔時，不分身分（資料只在這次畫面）
+    if (FILE.readonly && ['edit', 'rules', 'admin'].indexOf(p) >= 0) return false;
+    return (ROLES[ME.role] || ROLES.viewer).perms.indexOf(p) >= 0;
+  }
+  function tabOK(t) { if (!v2() || !ME) return true; var tb = (ROLES[ME.role] || ROLES.viewer).tabs; return !tb || tb.indexOf(t) >= 0; }
+  function need(p, what) {
+    if (can(p)) return true;
+    toast((FILE.readonly && ['edit', 'rules', 'admin'].indexOf(p) >= 0 ? '目前是唯讀開啟，' : '您的身分（' + roleName(ME.role) + '）') + '不能' + (what || '使用這個功能'));
+    return false;
+  }
+  function normAcct(a) { return String(a || '').trim().toLowerCase(); }
+  function acctHash(a) {
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode('PT帳號|' + normAcct(a))).then(function (b) { return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); });
+  }
+  function wrapDK(secret, raw) {
+    var salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    return deriveKey(secret, salt).then(function (k) { return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, raw); }).then(function (ct) { return { s: b64e(salt), i: b64e(iv), k: b64e(new Uint8Array(ct)) }; });
+  }
+  function unwrapDK(secret, w) {
+    return deriveKey(secret, b64d(w.s)).then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(w.i) }, k, b64d(w.k)); }).then(function (r) { return new Uint8Array(r); });
+  }
+  function importDK(raw) { return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']); }
+  var RC_CH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  function newRecoveryCode() { var r = crypto.getRandomValues(new Uint8Array(16)), s = ''; for (var i = 0; i < 16; i++) { s += RC_CH[r[i] % RC_CH.length]; if (i % 4 === 3 && i < 15) s += '-'; } return s; }
+  function normRC(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function keyOf(a) { return acctHash(a).then(function (h) { return (FILE.keys || []).find(function (k) { return k.a === h; }) || null; }); }
+  function userOf(a) { var n = normAcct(a); return USERS.find(function (u) { return normAcct(u.acct) === n; }) || null; }
+  function activeAdmins() { return USERS.filter(function (u) { return u.role === 'admin' && !u.disabled; }); }
+  function pwOK(a) { return a.length >= 8 && /[A-Za-z]/.test(a) && /\d/.test(a); }
+
+  /* 檔頭（第 2 版） */
+  function headerV2(iv, ct, opt) {
+    var busy = FILE.lockId && !FILE.readonly && !(opt && opt.release) ? { 誰: ME ? maskName(ME.name) + '（' + roleName(ME.role) + '）' : '', 時間: new Date().toISOString(), id: FILE.lockId } : null;
+    return JSON.stringify({ 格式: 'PT兼職薪資資料檔', 版本: 2, 說明: '本檔已加密，只能用 PT 薪資核算系統，以個人帳號密碼開啟。', 加密: 'AES-256-GCM；每人密碼與復原碼以 PBKDF2-SHA256 310000 保護資料金鑰', 使用中: busy, keys: FILE.keys, iv: b64e(iv), data: b64e(new Uint8Array(ct)) });
+  }
+  function lockInfo(o) { var l = o && o['使用中']; if (!l || !l.id) return null; var age = Date.now() - Date.parse(l['時間']); return age < LOCK_STALE ? { who: l['誰'], at: new Date(l['時間']), id: l.id } : null; }
+  /* 存檔前確認：檔案沒有被別人接手 */
+  function lockStillMine() {
+    if (!FILE.lockId || !FILE.handle) return Promise.resolve(true);
+    return FILE.handle.getFile().then(function (f) { return f.text(); }).then(function (t) {
+      var o; try { o = JSON.parse(t); } catch (e) { return true; }
+      var l = lockInfo(o); return !l || l.id === FILE.lockId;
+    }, function () { return true; });
+  }
+  function goReadonly(msg) {
+    FILE.readonly = true; FILE.canAuto = false; stopHB(); renderChip();
+    openModal('<div class="confirm"><h2>已改為唯讀</h2><p>' + esc(msg) + '</p><p>為避免互相覆蓋，同一時間只能一個人修改。現在可以繼續看資料，但不能修改或存檔。對方關閉後，請重新開啟資料檔。</p><div class="row"><button class="btn" id="roOk">知道了</button></div></div>');
+    $('#roOk').onclick = function () { closeModal(); render(); };
+  }
+  function startHB() { stopHB(); hbTimer = setInterval(function () { if (FILE.lockId && FILE.canAuto && !FILE.readonly && !document.body.classList.contains('locked')) saveNow(); }, HB_MS); }
+  function stopHB() { clearInterval(hbTimer); hbTimer = null; }
+  function releaseLock() {
+    stopHB();
+    if (!FILE.lockId || !FILE.canAuto || FILE.readonly) return Promise.resolve();
+    return saveNow({ release: true }).then(function () { }, function () { });
+  }
+  function takeLock() {
+    if (!v2() || !FILE.handle || !FILE.canAuto || FILE.readonly) return Promise.resolve(false);
+    return lockStillMine().then(function (mine) {
+      if (!mine) { goReadonly('另一位使用者在您鎖定畫面時開啟了這個資料檔。'); return false; }
+      FILE.lockId = FILE.lockId || b64e(crypto.getRandomValues(new Uint8Array(9)));
+      startHB(); return saveNow();
+    });
+  }
+
+  /* 建立帳號（第一位審核主管、或審核主管新增人員） */
+  function accountDialog(title, msg, opt) {
+    opt = opt || {};
+    return new Promise(function (resolve) {
+      openModal('<div class="confirm pwbox"><h2>' + esc(title) + '</h2><p>' + msg + '</p><div class="form col">' +
+        '<label>帳號（登入用，例如員工編號或英文名）<input type="text" id="acAcct" autocomplete="off" maxlength="30"></label>' +
+        '<label>姓名<input type="text" id="acName" maxlength="20"></label>' +
+        (opt.role ? '<label>身分<select id="acRole">' + ROLE_ORDER.map(function (r) { return '<option value="' + r + '"' + (r === 'clerk' ? ' selected' : '') + '>' + roleName(r) + '</option>'; }).join('') + '</select><span class="muted small" id="acRoleNote"></span></label>' : '') +
+        '<label>' + (opt.temp ? '臨時密碼（請當面交給本人，第一次登入時會要求改成自己的密碼）' : '密碼') + '<input type="password" id="acPw1" autocomplete="new-password"></label>' +
+        '<label>再輸入一次<input type="password" id="acPw2" autocomplete="new-password"></label>' +
+        '<span class="muted small">密碼至少 8 個字元，並包含英文字母和數字。</span></div>' +
+        '<p class="bad" id="acErr"></p><div class="row"><button class="btn" id="acOk">確定</button><button class="btn ghost" id="acNo">取消</button></div></div>');
+      var rs = $('#acRole'), rn = function () { if (rs) $('#acRoleNote').textContent = ROLES[rs.value].note; };
+      if (rs) { rs.onchange = rn; rn(); }
+      $('#acNo').onclick = function () { closeModal(); resolve(null); };
+      $('#acOk').onclick = function () {
+        var a = $('#acAcct').value.trim(), n = $('#acName').value.trim(), p1 = $('#acPw1').value, p2 = $('#acPw2').value, e = $('#acErr');
+        if (!a || !n) { e.textContent = '請填帳號和姓名'; return; }
+        if (userOf(a)) { e.textContent = '這個帳號已經有人使用'; return; }
+        if (!pwOK(p1)) { e.textContent = '密碼需至少 8 個字元，並包含英文字母和數字'; return; }
+        if (p1 !== p2) { e.textContent = '兩次輸入的密碼不一樣'; return; }
+        closeModal(); resolve({ acct: a, name: n, role: rs ? rs.value : 'admin', pw: p1 });
+      };
+      setTimeout(function () { $('#acAcct').focus(); }, 30);
+    });
+  }
+  /* 顯示復原碼：只出現這一次 */
+  function showRecoveryCode(rc, who) {
+    return new Promise(function (resolve) {
+      openModal('<div class="confirm"><h2>請保管好您的復原碼</h2><p>' + esc(who) + ' 的復原碼（只會顯示這一次）：</p><p class="rcode">' + rc + '</p>' +
+        '<ul><li>忘記密碼時，可以用「帳號＋復原碼」自己重設密碼。</li><li>請列印或抄下來，<b>彌封後放在安全的地方</b>，不要存在電腦裡、也不要傳給別人。</li><li>復原碼用過一次後就失效，系統會給您新的一組。</li></ul>' +
+        '<label class="chk"><input type="checkbox" id="rcChk"> 我已經列印或抄下復原碼</label>' +
+        '<div class="row"><button class="btn ghost" id="rcPrint">列印復原碼</button><button class="btn" id="rcOk" disabled>完成</button></div></div>');
+      $('#rcChk').onchange = function () { $('#rcOk').disabled = !this.checked; };
+      $('#rcPrint').onclick = function () { printHTML('<section class="rc-print"><h2>PT 兼職薪資核算　復原碼</h2><p>帳號：' + esc(who) + '</p><p class="rcode">' + rc + '</p><p>忘記密碼時使用。請彌封保管，勿外流。用過一次即失效。</p><p>產生時間：' + new Date().toLocaleString('zh-TW') + '</p></section>'); };
+      $('#rcOk').onclick = function () { closeModal(); resolve(); };
+    });
+  }
+  /* 新資料檔：第一位審核主管 */
+  function setupV2(u) {
+    var raw = crypto.getRandomValues(new Uint8Array(32)), rc = newRecoveryCode();
+    return Promise.all([importDK(raw), acctHash(u.acct), wrapDK(u.pw, raw), wrapDK(normRC(rc), raw)]).then(function (a) {
+      FILE.key = a[0]; FILE.dk = raw; FILE.keys = [{ a: a[1], pw: a[2], rc: a[3] }]; FILE.salt = null; FILE.hint = '';
+      USERS = [{ id: 'u' + Date.now(), acct: u.acct, name: u.name, role: 'admin', created: Date.now() }];
+      ME = USERS[0];
+      return rc;
+    });
+  }
+  function firstAdminDialog(why) {
+    return accountDialog('建立第一位審核主管帳號', why + '<br>資料檔改為<b>每人一組帳號密碼</b>，變更紀錄會記下是誰做的。第一位帳號是「審核主管」，之後可以在「帳號管理」新增薪資承辦等人員。<br><span class="muted small">審核主管由公司指定，通常是人資或薪資主管。建議至少設 2 位，避免唯一的主管忘記密碼。</span>');
+  }
+
+  /* 登入（第 2 版資料檔） */
+  function loginDialog(o, ro, name) {
+    return new Promise(function (resolve) {
+      var lk = lockInfo(o);
+      openModal('<div class="confirm pwbox"><h2>登入</h2><p>開啟「' + esc(name) + '」' + (ro ? '<br><b>唯讀開啟</b>：' + esc(lk ? lk.who : '另一位使用者') + ' 正在使用，您可以看，但不能修改。' : '') + '</p><div class="form col">' +
+        '<label>帳號<input type="text" id="lgAcct" autocomplete="username"></label><label>密碼<input type="password" id="lgPw" autocomplete="current-password"></label></div>' +
+        '<p class="bad" id="lgErr"></p><div class="row"><button class="btn" id="lgOk">登入</button><button class="btn ghost" id="lgNo">取消</button><button class="link" id="lgForgot">忘記密碼？</button></div></div>');
+      var ok = function () {
+        var a = $('#lgAcct').value, p = $('#lgPw').value; if (!a || !p) { $('#lgErr').textContent = '請輸入帳號和密碼'; return; }
+        $('#lgErr').textContent = '確認中…';
+        acctHash(a).then(function (h) {
+          var k = (o.keys || []).find(function (x) { return x.a === h; });
+          if (!k || !k.pw) throw new Error('x');
+          return unwrapDK(p, k.pw).then(function (raw) { return { raw: raw, entry: k, acct: a }; });
+        }).then(function (r) { closeModal(); resolve(r); }, function () { $('#lgErr').textContent = '帳號或密碼不正確（帳號被停用時也無法登入，請洽審核主管）'; });
+      };
+      $('#lgOk').onclick = ok; $('#lgPw').onkeydown = function (e) { if (e.key === 'Enter') ok(); };
+      $('#lgNo').onclick = function () { closeModal(); resolve(null); };
+      $('#lgForgot').onclick = function () {
+        if (ro) { $('#lgErr').textContent = '對方使用中，無法重設密碼。請等對方關閉後再試，或請審核主管幫您重設。'; return; }
+        closeModal(); recoverDialog(o).then(resolve);
+      };
+      setTimeout(function () { $('#lgAcct').focus(); }, 30);
+    });
+  }
+  function recoverDialog(o) {
+    return new Promise(function (resolve) {
+      openModal('<div class="confirm pwbox"><h2>忘記密碼：用復原碼重設</h2><p>輸入帳號和建立帳號時拿到的復原碼。沒有復原碼的話，請審核主管幫您重設密碼。</p><div class="form col">' +
+        '<label>帳號<input type="text" id="rvAcct" autocomplete="username"></label><label>復原碼<input type="text" id="rvCode" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></label></div>' +
+        '<p class="bad" id="rvErr"></p><div class="row"><button class="btn" id="rvOk">下一步</button><button class="btn ghost" id="rvNo">取消</button></div></div>');
+      $('#rvNo').onclick = function () { closeModal(); resolve(null); };
+      $('#rvOk').onclick = function () {
+        var a = $('#rvAcct').value, c = normRC($('#rvCode').value);
+        $('#rvErr').textContent = '確認中…';
+        acctHash(a).then(function (h) {
+          var k = (o.keys || []).find(function (x) { return x.a === h; });
+          if (!k || !k.rc) throw new Error('x');
+          return unwrapDK(c, k.rc).then(function (raw) { return { raw: raw, entry: k, acct: a, recovered: true }; });
+        }).then(function (r) { closeModal(); resolve(r); }, function () { $('#rvErr').textContent = '帳號或復原碼不正確'; });
+      };
+    });
+  }
+  /* 改成自己的新密碼，並重新產生復原碼 */
+  function setOwnPassword(title, msg) {
+    return askPassword(title, msg, true, { noHint: true }).then(function (r) {
+      if (!r) return false;
+      var rc = newRecoveryCode();
+      return Promise.all([acctHash(ME.acct), wrapDK(r.pw, FILE.dk), wrapDK(normRC(rc), FILE.dk)]).then(function (a) {
+        var k = FILE.keys.find(function (x) { return x.a === a[0]; });
+        if (!k) { k = { a: a[0] }; FILE.keys.push(k); }
+        k.pw = a[1]; k.rc = a[2];
+        var u = userOf(ME.acct); if (u) { u.mustChange = false; ME = u; }
+        logOnly('變更個人密碼', meText() + '設定新密碼，並產生新的復原碼');
+        return showRecoveryCode(rc, ME.acct).then(function () { if (!FILE.canAuto) downloadDataFile(); return true; });
+      });
+    });
+  }
+  function myAccountDialog() {
+    if (!ME) return;
+    openModal('<div class="confirm"><h2>我的帳號</h2><p>' + esc(ME.acct) + '　' + esc(meText()) + '</p><p class="muted small">' + esc(ROLES[ME.role].note) + '</p>' +
+      '<div class="row"><button class="btn ghost" id="maPw">變更密碼（會一併產生新的復原碼）</button><button class="btn ghost" id="maOut">換人登入</button><button class="btn ghost" id="maNo">關閉</button></div></div>');
+    $('#maNo').onclick = closeModal;
+    $('#maOut').onclick = function () { closeModal(); lockApp(true); };
+    $('#maPw').onclick = function () {
+      closeModal();
+      if (FILE.readonly) { toast('目前是唯讀開啟，不能變更密碼'); return; }
+      askPassword('先輸入目前的密碼', '為了安全，請先輸入<b>目前</b>的密碼。', false).then(function (cur) {
+        if (!cur) return;
+        verifyPassword(cur).then(function (ok) {
+          if (!ok) { toast('目前的密碼不正確，無法變更'); return; }
+          setOwnPassword('設定新密碼', '請輸入新的密碼。').then(function (d) { if (d) toast('密碼已變更'); });
+        });
+      });
+    };
+  }
+
+  /* 帳號管理（只有審核主管） */
+  function accountsDialog() {
+    if (!need('admin', '管理帳號')) return;
+    var adm = activeAdmins().length;
+    openModal('<div class="confirm wide"><h2>帳號管理</h2>' +
+      (adm < 2 ? '<p class="alert warn-bg">目前只有 ' + adm + ' 位審核主管。建議至少 2 位，萬一有人忘記密碼又遺失復原碼，還有人能幫忙重設。</p>' : '') +
+      '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>帳號</th><th>姓名</th><th>身分</th><th>狀態</th><th></th></tr></thead><tbody>' +
+      USERS.map(function (u, i) {
+        var st = u.disabled ? '<span class="tag">已停用</span>' : u.mustChange ? '<span class="tag warn">等本人改密碼</span>' : '<span class="tag good">使用中</span>';
+        var self = ME && normAcct(u.acct) === normAcct(ME.acct);
+        return '<tr>' + td('帳號', esc(u.acct)) + td('姓名', esc(u.name) + (self ? '（您）' : '')) +
+          td('身分', '<select data-urole="' + i + '"' + (u.disabled ? ' disabled' : '') + '>' + ROLE_ORDER.map(function (r) { return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + roleName(r) + '</option>'; }).join('') + '</select>') +
+          td('狀態', st) + td('', '<button class="btn ghost sm" data-ureset="' + i + '">' + (u.disabled ? '重新啟用' : '重設密碼') + '</button>' + (u.disabled || self ? '' : '<button class="btn ghost sm" data-uoff="' + i + '">停用</button>')) + '</tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<p class="muted small">身分說明：' + ROLE_ORDER.map(function (r) { return '<b>' + roleName(r) + '</b>：' + ROLES[r].note; }).join('；') + '</p>' +
+      '<div class="row"><button class="btn" id="uAdd">＋新增人員</button><button class="btn ghost" id="uNo">關閉</button></div></div>');
+    $('#uNo').onclick = closeModal;
+    var save = function (label, extra) { logOnly(label, extra); if (!FILE.canAuto) downloadDataFile(); renderChip(); accountsDialog(); };
+    $('#uAdd').onclick = function () {
+      closeModal();
+      accountDialog('新增人員', '設定帳號、身分和<b>臨時密碼</b>。本人第一次登入時，系統會要求改成自己的密碼，並給他自己的復原碼。', { role: true, temp: true }).then(function (u) {
+        if (!u) { accountsDialog(); return; }
+        Promise.all([acctHash(u.acct), wrapDK(u.pw, FILE.dk)]).then(function (a) {
+          FILE.keys.push({ a: a[0], pw: a[1], rc: null });
+          USERS.push({ id: 'u' + Date.now(), acct: u.acct, name: u.name, role: u.role, mustChange: true, created: Date.now(), by: ME.acct });
+          save('新增帳號', u.acct + ' ' + u.name + '（' + roleName(u.role) + '）');
+        });
+      });
+    };
+    $$('#modal [data-urole]').forEach(function (s) { s.onchange = function () {
+      var u = USERS[+s.dataset.urole], to = s.value;
+      if (u.role === 'admin' && to !== 'admin' && activeAdmins().length <= 1) { toast('至少要保留 1 位審核主管'); s.value = u.role; return; }
+      var from = u.role; u.role = to; if (ME && normAcct(ME.acct) === normAcct(u.acct)) ME = u;
+      save('變更身分', u.acct + ' ' + u.name + '：' + roleName(from) + ' → ' + roleName(to));
+    }; });
+    $$('#modal [data-ureset]').forEach(function (b) { b.onclick = function () {
+      var u = USERS[+b.dataset.ureset]; closeModal();
+      askPassword('設定 ' + u.name + ' 的臨時密碼', '請當面把臨時密碼交給本人。本人下次登入時，系統會要求改成自己的密碼。', true, { noHint: true }).then(function (r) {
+        if (!r) { accountsDialog(); return; }
+        Promise.all([acctHash(u.acct), wrapDK(r.pw, FILE.dk)]).then(function (a) {
+          var k = FILE.keys.find(function (x) { return x.a === a[0]; }); if (!k) { k = { a: a[0], rc: null }; FILE.keys.push(k); }
+          k.pw = a[1]; var was = u.disabled; u.disabled = false; u.mustChange = true;
+          save(was ? '重新啟用帳號' : '重設密碼', u.acct + ' ' + u.name + '（設定臨時密碼，本人登入後須改密碼）');
+        });
+      });
+    }; });
+    $$('#modal [data-uoff]').forEach(function (b) { b.onclick = function () {
+      var u = USERS[+b.dataset.uoff];
+      if (u.role === 'admin' && activeAdmins().length <= 1) { toast('至少要保留 1 位審核主管'); return; }
+      closeModal();
+      confirmBox('停用 ' + u.name + ' 的帳號？', '停用後，這個帳號的密碼和復原碼都不能再開啟資料檔。之後可以按「重新啟用」設定新的臨時密碼。', '停用', function () {
+        acctHash(u.acct).then(function (h) { FILE.keys = FILE.keys.filter(function (x) { return x.a !== h; }); u.disabled = true; save('停用帳號', u.acct + ' ' + u.name); });
+      });
+    }; });
+  }
+
+  /* 開啟第 2 版資料檔：檢查使用中 → 登入 → 載入 */
+  function openV2(text, handle, name) {
+    var o = JSON.parse(text), lk = lockInfo(o);
+    var proceed = function (ro) {
+      loginDialog(o, ro, name).then(function (r) {
+        if (!r) return;
+        showBusy(true);
+        importDK(r.raw).then(function (key) {
+          return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, key, b64d(o.data)).then(function (pt) { return { key: key, data: JSON.parse(new TextDecoder().decode(pt)) }; });
+        }).then(function (d) {
+          loadData(d.data);
+          var u = userOf(r.acct);
+          if (!u || u.disabled) { showBusy(false); unlinkDataFileNow(); toast('這個帳號已停用，請洽審核主管'); return; }
+          FILE.key = d.key; FILE.dk = r.raw; FILE.keys = o.keys || []; FILE.salt = null; FILE.hint = '';
+          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.canAuto = false; FILE.lockId = null;
+          ME = u;
+          var after = function () {
+            showBusy(false);
+            var next = Promise.resolve();
+            if (!FILE.readonly) {
+              logOnly('登入', meText() + (r.recovered ? '（用復原碼）' : ''));
+              if (r.recovered || u.mustChange) next = setOwnPassword(r.recovered ? '用復原碼登入：請設定新密碼' : '第一次登入：請改成您自己的密碼', r.recovered ? '復原碼已經用掉了，請設定新密碼，系統會再給您一組新的復原碼。' : '目前用的是審核主管給的臨時密碼，請改成只有您知道的密碼。');
+            } else if (u.mustChange || r.recovered) toast('目前唯讀，無法變更密碼；請等對方關閉後再開啟');
+            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast('歡迎，' + meText() + (FILE.readonly ? '（唯讀）' : '')); });
+          };
+          if (handle && handle.requestPermission && !ro) return handle.requestPermission({ mode: 'readwrite' }).then(function (p) { FILE.canAuto = p === 'granted'; return takeLock(); }).then(after, after);
+          after();
+        }).then(null, function (e) { showBusy(false); toast('無法開啟：' + (e && e.message || e)); });
+      });
+    };
+    if (lk) {
+      openModal('<div class="confirm"><h2>這個資料檔正在使用中</h2><p><b>' + esc(lk.who || '另一位使用者') + '</b> 正在使用（最後活動 ' + lk.at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) + '）。</p><p>為避免互相覆蓋，同一時間只能一個人修改。您可以先<b>唯讀開啟</b>（可以看、不能改），或等對方關閉後再開。對方超過 5 分鐘沒有動作，就會自動解除。</p>' +
+        '<div class="row"><button class="btn" id="lkRo">唯讀開啟</button><button class="btn ghost" id="lkNo">取消</button></div></div>');
+      $('#lkRo').onclick = function () { closeModal(); proceed(true); };
+      $('#lkNo').onclick = closeModal;
+    } else proceed(false);
+  }
+  /* 第 1 版（共用密碼）資料檔：開啟後改成個人帳號 */
+  function migrateToV2() {
+    return firstAdminDialog('這個資料檔是舊格式（全部人共用一組密碼）。').then(function (u) {
+      if (!u) { toast('沒有建立帳號，這次以舊格式開啟；下次開啟會再詢問'); return false; }
+      var oldLog = LOG.slice();
+      return setupV2(u).then(function (rc) {
+        LOG = oldLog; logOnly('資料檔改為個人帳號', '建立第一位審核主管 ' + u.acct + ' ' + u.name + '；舊的共用密碼不能再使用');
+        return showRecoveryCode(rc, u.acct).then(function () {
+          if (FILE.handle && FILE.canAuto) { FILE.lockId = null; return takeLock().then(function () { toast('已改為個人帳號登入，之後請用帳號密碼開啟'); return true; }); }
+          downloadDataFile(); toast('已改為個人帳號，請保存剛下載的新資料檔'); return true;
+        });
+      });
+    });
+  }
+
   /* 閒置自動鎖定 */
   var LOCK_MIN = 15, lockTimer = null;
   function resetLockTimer() { clearTimeout(lockTimer); if (FILE.key && !document.body.classList.contains('locked')) lockTimer = setTimeout(lockApp, LOCK_MIN * 60000); }
-  function lockApp() {
+  function lockApp(switchUser) {
     if (!FILE.key) return;
+    if (FILE.keys && ME) return lockAppV2(switchUser);
     closeModal(); document.body.classList.add('locked');
     var L = $('#lockScreen');
     L.innerHTML = '<div class="lockbox"><h2>' + ico('lock') + ' 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定」後會鎖住畫面。資料仍在，' + (FILE.dirty ? '<b>有變更尚未存檔</b>，' : '') + '請輸入資料檔密碼繼續。</p>' + (FILE.hint ? '<p class="muted">密碼提示：' + esc(FILE.hint) + '</p>' : '') +
@@ -460,19 +787,54 @@
     $('#unlockEye').onclick = function () { var i = $('#unlockPw'); i.type = i.type === 'password' ? 'text' : 'password'; };
     setTimeout(function () { $('#unlockPw').focus(); }, 30);
   }
+  function lockAppV2(switchUser) {
+    closeModal(); clearTimeout(lockTimer); document.body.classList.add('locked');
+    var wasRO = FILE.readonly, dirty = FILE.dirty;
+    (FILE.readonly ? Promise.resolve() : saveNow().then(releaseLock)).then(function () {
+      var L = $('#lockScreen');
+      L.innerHTML = '<div class="lockbox"><h2>' + ico('lock') + ' 已鎖定</h2><p>為保護個資，閒置 ' + LOCK_MIN + ' 分鐘或按「鎖定」後會鎖住畫面。' + (FILE.canAuto && !wasRO ? '資料已存檔，其他人現在可以開啟這個資料檔。' : dirty ? '<b>有變更尚未存檔</b>。' : '') + '</p>' +
+        '<label class="lk-acct"' + (switchUser ? '' : ' hidden') + '>帳號 <input type="text" id="unlockAcct" autocomplete="username"></label>' +
+        '<p id="unlockWho"' + (switchUser ? ' hidden' : '') + '>' + esc(meText()) + ' 請輸入密碼繼續。</p>' +
+        '<div class="pwrow"><input type="password" id="unlockPw" autocomplete="current-password" aria-label="密碼"><button type="button" class="eye" id="unlockEye" aria-label="顯示密碼">' + ico('eye') + '</button></div><p class="bad" id="unlockErr"></p>' +
+        '<div class="row"><button class="btn" id="unlockBtn">' + (switchUser ? '登入' : '解除鎖定') + '</button><button class="link" id="unlockSwitch"' + (switchUser ? ' hidden' : '') + '>換人登入</button></div></div>';
+      L.hidden = false;
+      $('#unlockSwitch').onclick = function () { L.querySelector('.lk-acct').hidden = false; $('#unlockWho').hidden = true; this.hidden = true; $('#unlockBtn').textContent = '登入'; $('#unlockAcct').focus(); };
+      var done = function () {
+        L.hidden = true; L.innerHTML = ''; document.body.classList.remove('locked'); resetLockTimer();
+        (wasRO ? Promise.resolve() : takeLock()).then(function () { renderChip(); if (!tabOK(UI.tab)) UI.tab = 'home'; render(); });
+      };
+      var go3 = function () {
+        var pw = $('#unlockPw').value, ab = L.querySelector('.lk-acct'), acct = ab.hidden ? ME.acct : $('#unlockAcct').value;
+        if (!pw || !acct) return;
+        var u = userOf(acct);
+        keyOf(acct).then(function (k) {
+          if (!u || u.disabled || !k || !k.pw) throw new Error('x');
+          return unwrapDK(pw, k.pw);
+        }).then(function () {
+          var changed = normAcct(u.acct) !== normAcct(ME.acct); ME = u;
+          if (changed) logOnly('換人登入', meText());
+          done();
+        }, function () { $('#unlockErr').textContent = '帳號或密碼不正確'; });
+      };
+      $('#unlockBtn').onclick = go3; $('#unlockPw').onkeydown = function (e) { if (e.key === 'Enter') go3(); };
+      $('#unlockEye').onclick = function () { var i = $('#unlockPw'); i.type = i.type === 'password' ? 'text' : 'password'; };
+      setTimeout(function () { (switchUser ? $('#unlockAcct') : $('#unlockPw')).focus(); }, 30);
+    });
+  }
   ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { if (!document.body.classList.contains('locked')) resetLockTimer(); }, { passive: true }); });
   function createDataFile() {
     if (!CRYPTO_OK) { toast('這個瀏覽器無法加密，請改用 Chrome 或 Edge'); return; }
     var pick = FS_OK ? window.showSaveFilePicker({ suggestedName: 'PT薪資資料.ptdata', types: [{ description: 'PT 薪資資料檔', accept: { 'application/json': ['.ptdata'] } }] }) : Promise.resolve(null);
     pick.then(function (handle) {
-      return askPassword('設定資料檔密碼', '之後每次開啟資料檔都要輸入這個密碼。<b>密碼遺失就無法開啟</b>，請交由公司指定的人保管。', true).then(function (r) {
-        if (!r) return;
-        var salt = crypto.getRandomValues(new Uint8Array(16)); FILE.hint = r.hint;
-        return deriveKey(r.pw, salt).then(function (key) { return setKey(key, salt).then(function () { return key; }); }).then(function (key) {
-          FILE.handle = handle; FILE.canAuto = !!handle; FILE.name = handle ? handle.name : 'PT薪資資料.ptdata';
-          LOG.unshift({ t: Date.now(), label: '建立薪資資料檔', added: 0, removed: 0, changes: [], delta: 0 });
-          if (handle) return saveNow().then(function () { toast('已建立資料檔，之後每次變更都會自動存檔'); render(); });
-          downloadDataFile(); render();
+      return firstAdminDialog('之後每次開啟資料檔，都用自己的帳號密碼登入。').then(function (u) {
+        if (!u) return;
+        return releaseLock().then(function () { return setupV2(u); }).then(function (rc) {
+          FILE.handle = handle; FILE.canAuto = !!handle; FILE.name = handle ? handle.name : 'PT薪資資料.ptdata'; FILE.readonly = false; FILE.lockId = null;
+          LOG.unshift({ t: Date.now(), label: '建立薪資資料檔', extra: '第一位審核主管：' + u.acct + ' ' + u.name, by: meText(), added: 0, removed: 0, changes: [], delta: 0 });
+          return showRecoveryCode(rc, u.acct).then(function () {
+            if (handle) return takeLock().then(function () { toast('已建立資料檔，之後每次變更都會自動存檔'); render(); });
+            downloadDataFile(); render();
+          });
         });
       });
     }, function (e) { if (e && e.name !== 'AbortError') toast('無法建立檔案：' + e.message); });
@@ -480,6 +842,8 @@
   function openDataFile() {
     if (!CRYPTO_OK) { toast('這個瀏覽器無法解密，請改用 Chrome 或 Edge'); return; }
     var go2 = function (text, handle, name) {
+      var ver = 0; try { var oo = JSON.parse(text); if (oo['格式'] === 'PT兼職薪資資料檔') ver = oo['版本'] || 1; } catch (e) { /* 不是資料檔 */ }
+      if (ver >= 2) return releaseLock().then(function () { ME = null; FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; openV2(text, handle, name); });
       var hint = ''; try { hint = JSON.parse(text)['提示'] || ''; } catch (e) { /* 不是資料檔，稍後會提示 */ }
       return askPassword('輸入資料檔密碼', '開啟「' + esc(name) + '」。', false, { hint: hint }).then(function (pw) {
         if (!pw) return;
@@ -488,7 +852,8 @@
           loadData(r.data);
           FILE.hint = hint; setKey(r.key, r.salt); FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(r.data.savedAt);
           FILE.canAuto = false;
-          var finish = function () { showBusy(false); renderChip(); go('home'); toast('已開啟資料檔（最後存檔：' + FILE.lastSaved.toLocaleString('zh-TW') + '）'); };
+          FILE.keys = null; FILE.readonly = false; FILE.lockId = null; ME = null; USERS = [];
+          var finish = function () { showBusy(false); renderChip(); go('home'); toast('已開啟資料檔（最後存檔：' + FILE.lastSaved.toLocaleString('zh-TW') + '）'); migrateToV2().then(function () { renderChip(); render(); }); };
           if (handle && handle.requestPermission) return handle.requestPermission({ mode: 'readwrite' }).then(function (p) { FILE.canAuto = p === 'granted'; finish(); }, finish);
           finish();
         }, function (e) { showBusy(false); toast(e.message || '無法開啟'); });
@@ -521,10 +886,11 @@
     });
   }
   function unlinkDataFile() {
-    var doit = function () { clearTimeout(lockTimer); FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; DB = { sched: {}, punch: {}, imports: [], extras: [] }; LOG = []; CLOSED = {}; PROG = {}; UI.notified = {}; R = null; UI.month = null; renderChip(); go('home'); };
+    var doit = function () { releaseLock().then(function () { ME = null; USERS = []; clearTimeout(lockTimer); FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; DB = { sched: {}, punch: {}, imports: [], extras: [] }; LOG = []; CLOSED = {}; PROG = {}; UI.notified = {}; R = null; UI.month = null; renderChip(); go('home'); }); };
     confirmBox('關閉資料檔？', '畫面上的資料會清除；資料檔本身<b>不會</b>被刪除，之後可以再開啟。' + (FILE.dirty ? '<br><b class="bad">目前有變更尚未存檔！</b>' : ''), '關閉', doit);
   }
   function bundleDialog() {
+    if (!need('export', '產出含個資的報表')) return;
     var m = curMonth(), list = R.people.filter(function (p) { return p.month === m; }).sort(function (a, b) { return a.eid < b.eid ? -1 : 1; });
     openModal('<div class="confirm"><h2>一鍵產出 ' + monthLabel(m) + ' 報表</h2>' +
       '<label class="chk"><input type="checkbox" id="bxXlsx" checked> 完整 Excel 報表（下載）</label>' +
@@ -585,7 +951,7 @@
     var h;
     {
       h = '<div class="att"><div><span>資料檔</span><b>' + esc(FILE.name) + '</b></div><div><span>存檔方式</span><b>' + (FILE.canAuto ? '自動存檔' : '手動下載') + '</b></div><div><span>最後存檔</span><b>' + (FILE.lastSaved ? FILE.lastSaved.toLocaleString('zh-TW') : '—') + '</b></div><div><span>變更紀錄</span><b>' + LOG.length + ' 筆</b></div><div><span>已關帳月份</span><b>' + (Object.keys(CLOSED).sort().map(function (m) { return (+m.slice(5)) + '月'; }).join('、') || '無') + '</b></div></div>' +
-        '<div class="row">' + (FILE.canAuto ? '<button class="btn sm" data-fm="save">立即存檔</button>' : '') + '<button class="btn ' + (FILE.canAuto ? 'ghost ' : '') + 'sm" data-fm="down">下載資料檔' + (FILE.canAuto ? '（另存備份）' : '') + '</button><button class="btn ghost sm" data-fm="pw">變更密碼</button><button class="btn ghost sm" data-fm="close">關閉資料檔</button></div>';
+        '<div class="row">' + (FILE.canAuto ? '<button class="btn sm" data-fm="save">立即存檔</button>' : '') + '<button class="btn ' + (FILE.canAuto ? 'ghost ' : '') + 'sm" data-fm="down">下載資料檔' + (FILE.canAuto ? '（另存備份）' : '') + '</button>' + (FILE.keys ? '' : '<button class="btn ghost sm" data-fm="pw">變更密碼</button>') + '<button class="btn ghost sm" data-fm="close">關閉資料檔</button></div>';
     }
     return h;
   }
@@ -606,11 +972,11 @@
       if (!a) { removed++; delta -= b.amt; return; }
       if (b.st !== a.st || b.amt !== a.amt || b.raw !== a.raw || b.pin !== a.pin || b.pout !== a.pout) { ch.push([k, a.n || b.n, b, a]); delta += a.amt - b.amt; }
     });
-    LOG.unshift({ t: Date.now(), label: label, extra: extra || '', added: added, removed: removed, changes: ch.slice(0, 3000), more: Math.max(0, ch.length - 3000), delta: delta });
+    LOG.unshift({ t: Date.now(), label: label, extra: extra || '', by: meText(), added: added, removed: removed, changes: ch.slice(0, 3000), more: Math.max(0, ch.length - 3000), delta: delta });
     if (LOG.length > 500) LOG.length = 500;
     markDirty();
   }
-  function logOnly(label, extra, net) { LOG.unshift({ t: Date.now(), label: label, extra: extra || '', added: 0, removed: 0, changes: [], delta: 0, net: net || 0 }); markDirty(); }
+  function logOnly(label, extra, net) { LOG.unshift({ t: Date.now(), label: label, extra: extra || '', by: meText(), added: 0, removed: 0, changes: [], delta: 0, net: net || 0 }); markDirty(); }
   function stText(x) {
     var p = function (s) { return s == null ? '無' : PT.secText(s); };
     return PT.STATUS[x.st].label + (x.st === 'ok' ? ' ' + money(x.amt) + ' 元' : '') + '｜打卡 ' + p(x.pin) + '–' + p(x.pout) + (x.raw ? '｜班表 ' + shiftText(x.raw) : '');
@@ -618,12 +984,13 @@
   function viewLog() {
     var h = pageHead('變更紀錄', LOG.length + ' 筆', tip('每次匯入、新增或刪除加扣項、修改規則、關帳，都會記下時間、內容，以及哪幾天的資料或金額有變動。紀錄存在薪資資料檔裡。'));
     if (!LOG.length) return h + card('', '<p class="muted">目前沒有紀錄。</p>');
-    var kinds = [['', '全部類別'], ['匯入', '匯入檔案'], ['加扣項', '加扣項'], ['規則', '規則'], ['關帳', '關帳'], ['資料檔', '資料檔與密碼']];
+    var kinds = [['', '全部類別'], ['匯入', '匯入檔案'], ['加扣項', '加扣項'], ['規則', '規則'], ['關帳', '關帳'], ['資料檔', '資料檔與密碼'], ['帳號', '帳號與登入']];
     var lq = (UI.logQ || '').trim(), lk = UI.logKind || '';
     var list = LOG.filter(function (e) {
+      if (lk === '帳號') return /帳號|登入|身分|密碼/.test(e.label);
       if (lk && (e.label + (lk === '資料檔' ? '' : '')).indexOf(lk === '資料檔' ? '資料檔' : lk) < 0 && !(lk === '資料檔' && e.label.indexOf('密碼') >= 0)) return false;
       if (!lq) return true;
-      if ((e.label + ' ' + (e.extra || '')).indexOf(lq) >= 0) return true;
+      if ((e.label + ' ' + (e.extra || '') + ' ' + (e.by || '')).indexOf(lq) >= 0) return true;
       return (e.changes || []).some(function (c) { return c[0].toUpperCase().indexOf(lq.toUpperCase()) >= 0 || (c[1] || '').indexOf(lq) >= 0; });
     });
     h += card('', '<div class="row filters"><input type="search" id="lq" data-search="logQ" placeholder="搜尋內容、員編或姓名" value="' + esc(lq) + '" aria-label="搜尋紀錄"><select data-filtersel="logKind" aria-label="類別">' + kinds.map(function (k) { return '<option value="' + k[0] + '"' + (lk === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select><span class="muted">共 ' + list.length + ' 筆</span></div>', 'slim');
@@ -641,7 +1008,7 @@
           e.changes.slice(0, 300).map(function (c) { var k = c[0].split('|'); return '<tr>' + td('日期', shortDate(k[1]), 'nowrap') + td('員編', esc(k[0])) + td('姓名', esc(mask(c[1]))) + td('變更前', esc(stText(c[2]))) + td('變更後', esc(stText(c[3]))) + td('金額變化', signed(c[3].amt - c[2].amt), 'num strong') + '</tr>'; }).join('') +
           '</tbody></table></div>' + (e.changes.length > 300 ? '<p class="muted small">只顯示前 300 天。</p>' : '') + '</details>';
       }
-      h += card(esc(e.label), body, 'logcard', '<span class="muted">' + new Date(e.t).toLocaleString('zh-TW') + '</span>');
+      h += card(esc(e.label), body, 'logcard', '<span class="muted">' + new Date(e.t).toLocaleString('zh-TW') + (e.by ? '｜' + esc(e.by) : '') + '</span>');
     });
     return h;
   }
@@ -659,12 +1026,14 @@
     return Object.keys(keys).sort().map(function (k) { var a = c.snap[k] || { net: 0, name: (now[k] || {}).name }, b = now[k] || { net: 0, name: a.name }; return { eid: k, name: b.name || a.name, paid: a.net, now: b.net, diff: b.net - a.net }; }).filter(function (x) { return x.diff; });
   }
   function closeMonth(m) {
+    if (!need('edit', '關帳')) return;
     var hold = pending().filter(function (d) { return d.date.slice(0, 7) === m && PT.STATUS[d.status].kind === 'hold'; }).length;
     confirmBox('關帳 ' + monthLabel(m) + '？', '系統會記下這個月每個人的<b>實發金額</b>（共 ' + Object.keys(monthNets(m)).length + ' 人）。關帳後如果再匯入補登或修正，不會改掉已發金額的紀錄，而是另外列出「補發／扣回差額」。' + (hold ? '<br><b class="bad">這個月還有 ' + hold + ' 天待處理（缺卡等），關帳後補登會變成補發差額。</b>' : ''), '確定關帳', function () {
       CLOSED[m] = { at: Date.now(), snap: monthNets(m) }; logOnly('關帳 ' + monthLabel(m), '記錄 ' + Object.keys(CLOSED[m].snap).length + ' 人的實發金額'); render(); toast(monthLabel(m) + ' 已關帳');
     });
   }
   function reopenMonth(m) {
+    if (!need('edit', '解除關帳')) return;
     confirmBox('解除 ' + monthLabel(m) + ' 關帳？', '會刪除關帳時記錄的已發金額，之後不再顯示補發差額。這個動作會寫入變更紀錄。', '解除關帳', function () { delete CLOSED[m]; logOnly('解除關帳 ' + monthLabel(m)); render(); });
   }
   function closedCard(m) {
@@ -689,7 +1058,7 @@
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('show'); }, 5000);
   }
   function showBusy(b) { $('#busy').hidden = !b; }
-  function go(tab) { UI.tab = tab; render(); window.scrollTo(0, 0); }
+  function go(tab) { if (!tabOK(tab)) { need('__', '開啟這一頁'); return; } UI.tab = tab; render(); window.scrollTo(0, 0); }
   function hm(min) { return PT.hm(min); }
   function pct(a, b) { return b ? (a / b * 100) : 0; }
   function chg(cur, prev) {
@@ -712,7 +1081,10 @@
     $$('#nav button').forEach(function (b) {
       b.classList.toggle('on', b.dataset.tab === UI.tab);
       b.disabled = !has && ['pending', 'pay', 'boss', 'daily'].indexOf(b.dataset.tab) >= 0;
+      b.hidden = !tabOK(b.dataset.tab);
     });
+    if (!tabOK(UI.tab)) UI.tab = 'home';
+    var ib = $('#importBtn'); if (ib) ib.hidden = !can('edit');
     var hc = holdCount();
     $('#navPend').textContent = hc ? hc : '';
     $('#navPend').hidden = !hc;
@@ -996,6 +1368,7 @@
     return '<section class="card remind"><div class="row"><b>' + ico('alert') + ' ' + monthLabel(r.month) + '薪資 ' + payDateText(r) + ' 發放</b><span>還有 <b>' + Object.keys(ppl).length + ' 位</b>同仁（' + r.list.length + ' 天）缺卡、尚未通知補登。</span><button class="btn sm" data-sendnotice="' + r.month + '">準備補登通知</button></div></section>';
   }
   function sendNoticeDialog(m, usePendingFilters) {
+    if (!need('edit', '寄出補登通知')) return;
     var list = usePendingFilters ? noticeList() : unnotifiedMissing(m);
     if (!list.length) { toast('沒有需要通知的同仁'); return; }
     var by = {}, order = [];
@@ -1238,6 +1611,7 @@
   }
   function personList() { return UI.month === '全部' ? [] : filteredPeople(); }
   function personModal(eid, month, focusDate) {
+    if (!need('pay', '查看個人薪資')) return;
     month = month || UI.month;
     if (month === '全部') return personAllModal(eid);
     var p = R.people.find(function (x) { return x.eid === eid && x.month === month; });
@@ -1265,6 +1639,7 @@
     $('#prevP').onclick = function () { if (i > 0) personModal(list[i - 1].eid, month); };
     $('#nextP').onclick = function () { if (i < list.length - 1) personModal(list[i + 1].eid, month); };
     $('#exAdd').onclick = function () {
+      if (!need('edit', '新增加扣項')) return;
       var b = $('#exAdd'), amt = Math.round(parseFloat($('#exAmt').value)), nm = $('#exName').value.trim();
       if (!nm) { toast('請輸入項目名稱'); $('#exName').focus(); return; }
       if (!(amt > 0)) { toast('請輸入大於 0 的金額'); $('#exAmt').focus(); return; }
@@ -1810,6 +2185,7 @@
       var wipe = function () { DB = { sched: {}, punch: {}, imports: [], extras: [] }; UI.month = null; recalc(); UI.notified = {}; CLOSED = {}; PROG = {}; };
       if (!hasFile) { wipe(); LOG = []; renderChip(); go('home'); toast('已清除'); return; }
       if (v !== 'file') { unlinkDataFileNow(); toast('已關閉資料檔，畫面已清空'); return; }
+      if (!need('edit', '清空資料檔')) return;
       askPassword('輸入資料檔密碼以清空資料檔', '確認後會清空「' + esc(FILE.name) + '」裡的所有資料。', false, { hint: FILE.hint }).then(function (pw) {
         if (!pw) return;
         verifyPassword(pw).then(function (ok) {
@@ -1819,7 +2195,7 @@
       });
     });
   }
-  function unlinkDataFileNow() { clearTimeout(lockTimer); FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; DB = { sched: {}, punch: {}, imports: [], extras: [] }; LOG = []; CLOSED = {}; PROG = {}; UI.notified = {}; R = null; UI.month = null; renderChip(); go('home'); }
+  function unlinkDataFileNow() { return releaseLock().then(function () { ME = null; USERS = []; clearTimeout(lockTimer); FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; DB = { sched: {}, punch: {}, imports: [], extras: [] }; LOG = []; CLOSED = {}; PROG = {}; UI.notified = {}; R = null; UI.month = null; renderChip(); go('home'); }); }
 
   /* 行事曆：點日期新增國定假日；匯入 .ics 或政府辦公日曆表 CSV */
   function holidayMap() { var m = {}; S.holidays.forEach(function (h, i) { if (h.date) m[h.date] = { name: h.name, i: i }; }); return m; }
@@ -2013,6 +2389,10 @@
 
   /* ---------- 互動 ---------- */
   function bindView() {
+    if (!can('edit')) { // 只能看的身分或唯讀開啟：會修改資料的按鈕一律停用
+      $$('#view #bundleBtn, #view [data-export], #view [data-ign], #view [data-notify], #view [data-pnotice], #view [data-sendnotice], #view #copyNotice, #view input[type=file], #view #closeMonth, #view #reopenMonth, #view #clearAll, #view [data-clear], #view [data-exdel], #view #rulesEdit, #view #dfNew').forEach(function (b) { b.disabled = true; b.title = '您目前只能檢視'; });
+      var dz0 = $('#drop'); if (dz0) dz0.classList.add('disabled');
+    }
     var fi = $('#fileIn'); if (fi) fi.onchange = function () { addFiles(fi.files); fi.value = ''; };
     var dz = $('#drop');
     if (dz) {
@@ -2106,7 +2486,7 @@
   }
   function bindRules() {
     document.querySelectorAll('[data-rsec]').forEach(function (b) { b.onclick = function () { UI.rulesSec = b.dataset.rsec; document.querySelectorAll('[data-rsec]').forEach(function (x) { x.classList.toggle('on', x === b); }); document.querySelectorAll('[data-rsec-body]').forEach(function (x) { x.classList.toggle('on', x.dataset.rsecBody === b.dataset.rsec); }); }; });
-    var re = $('#rulesEdit'); if (re) re.onclick = function () { UI.rulesEdit = true; UI.rulesSnap = JSON.stringify(S); render(); };
+    var re = $('#rulesEdit'); if (re) re.onclick = function () { if (!need('rules', '修改規則')) return; UI.rulesEdit = true; UI.rulesSnap = JSON.stringify(S); render(); };
     var rd = $('#rulesDone'); if (rd) rd.onclick = function () {
       var ch = rulesChangedSince(UI.rulesSnap || JSON.stringify(S));
       if (!ch.length) { UI.rulesEdit = false; render(); toast('沒有修改'); return; }
@@ -2195,6 +2575,7 @@
 
   /* ---------- 匯出 ---------- */
   function exportConfirm() {
+    if (!need('export', '下載含個資的報表')) return;
     confirmBox('匯出的檔案含有個資', '檔案內有<b>姓名、員工編號、薪資</b>等個人資料。請存放在公司規定的位置，不要用未加密的方式傳送或分享給無關人員。', '我了解，匯出', doExport);
   }
   function doExport() {
@@ -2268,7 +2649,7 @@
     applyTheme();
     if (mq && mq.addEventListener) mq.addEventListener('change', function () { if (themePref === 'system') applyTheme(); });
     $('#themeBtn').onclick = function () { themePref = { system: 'light', light: 'dark', dark: 'system' }[themePref]; try { localStorage.setItem('pt-theme', themePref); } catch (e) { /* 忽略 */ } applyTheme(); };
-    $('#nameToggle').onchange = function () { UI.showNames = this.checked; render(); };
+    $('#nameToggle').onchange = function () { if (this.checked && !can('pay')) { this.checked = false; need('pay', '顯示完整姓名'); return; } UI.showNames = this.checked; render(); };
     $('#hiddenFile').onchange = function () { addFiles(this.files); this.value = ''; };
     $('#importBtn').onclick = function () { $('#hiddenFile').click(); };
     document.addEventListener('click', function (e) { var r = e.target.closest && e.target.closest('table.days tr.xrow'); if (!r || e.target.closest('button,a,input')) return; var x = r.nextElementSibling; if (x && x.classList.contains('exp')) { x.classList.toggle('open'); r.classList.toggle('open'); } });
