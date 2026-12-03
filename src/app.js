@@ -409,8 +409,9 @@
       }
     }
     // 退出檔案：顯眼的按鈕。存檔、讓出使用權，其他人就可以修改
-    var xb = $('#exitBtn'); if (xb) { xb.hidden = !FILE.key; xb.onclick = unlinkDataFile; xb.title = FILE.readonly ? '關閉唯讀檢視' : '存檔並讓出使用權，其他人就可以修改'; }
-    var rb2 = $('#roBar'); if (rb2) { rb2.hidden = !FILE.readonly; if (FILE.readonly) { rb2.innerHTML = ico('lock') + ' <b>唯讀</b>' + (FILE.handle ? ' <button class="btn ghost sm" id="roTake">改為編輯</button>' : ''); var rt = $('#roTake'); if (rt) rt.onclick = takeOver; } }
+    var xb = $('#exitBtn'); if (xb) { xb.hidden = !FILE.key; xb.onclick = unlinkDataFile; xb.title = '關閉資料檔'; }
+    var eb = $('#editBtn'); if (eb) { eb.hidden = !(FILE.key && FILE.keys && FILE.handle); eb.textContent = FILE.readonly ? '開始編輯' : '結束編輯'; eb.className = 'btn sm ' + (FILE.readonly ? '' : 'ghost'); eb.onclick = FILE.readonly ? startEdit : endEdit; }
+    var rb2 = $('#roBar'); if (rb2) { rb2.hidden = !FILE.readonly; if (FILE.readonly) rb2.innerHTML = ico('lock') + ' <b>唯讀</b>' + (FILE.roWho ? '・' + esc(FILE.roWho) + ' 編輯中' : '') + (FILE.handle ? '<span class="muted">・自動更新</span>' : ''); }
     var old = c.querySelector('details'), wasOpen = old && old.open;
     c.className = 'filechip';
     c.innerHTML = '<details class="filemenu"' + (wasOpen ? ' open' : '') + '><summary class="chip ' + cls + '">' + (cls === 'ok' ? ico('save') + ' ' : cls === 'off' ? '' : ico('alert') + ' ') + esc(t) + ' ▾</summary><div class="fm-panel">' + menu + '</div></details>';
@@ -535,7 +536,7 @@
     }, function () { return true; });
   }
   function goReadonly(msg) {
-    FILE.readonly = true; FILE.canAuto = false; FILE.lockId = null; stopHB(); renderChip(); startROWatch();
+    FILE.roWho = ''; FILE.roIv = null; FILE.readonly = true; FILE.canAuto = false; FILE.lockId = null; stopHB(); renderChip(); startROWatch();
     openModal('<div class="confirm"><h2>已改為唯讀</h2><p>' + esc(msg) + '</p><div class="row"><button class="btn" id="roOk">確定</button></div></div>');
     $('#roOk').onclick = function () { closeModal(); render(); };
   }
@@ -550,32 +551,57 @@
   function startHB() { stopHB(); hbTimer = setInterval(function () { if (FILE.lockId && FILE.canAuto && !FILE.readonly && !document.body.classList.contains('locked')) saveNow(); }, HB_MS); }
   function stopHB() { clearInterval(hbTimer); hbTimer = null; }
   var roTimer = null, roAsked = false;
+  /* 唯讀時：每 15 秒（或切回這個分頁時）讀一次資料檔，有新存檔就自動更新畫面；對方結束編輯時詢問是否開始編輯 */
   function startROWatch() {
     clearInterval(roTimer); roAsked = false;
     if (!FILE.handle || !FILE.readonly) return;
-    roTimer = setInterval(function () {
-      if (!FILE.readonly || !FILE.handle || !FILE.key) { clearInterval(roTimer); return; }
-      if (roAsked || document.body.classList.contains('locked') || !$('#modal').hidden) return;
-      FILE.handle.getFile().then(function (f) { return f.text(); }).then(function (t) {
-        var o; try { o = JSON.parse(t); } catch (e) { return; }
-        if (lockInfo(o)) return; // 對方還在用
-        roAsked = true;
-        openModal('<div class="confirm"><h2>資料檔已可編輯</h2><p>其他視窗已結束編輯。</p>' +
-          '<div class="row"><button class="btn" id="roEdit">改為可編輯</button><button class="btn ghost" id="roStay">維持唯讀</button></div></div>');
-        $('#roStay').onclick = function () { closeModal(); };
-        $('#roEdit').onclick = function () { closeModal(); switchToEdit(); };
-      }, function () { });
-    }, 30000);
+    roTimer = setInterval(roTick, 15000);
   }
+  function roTick() {
+    if (!FILE.readonly || !FILE.handle || !FILE.key) { clearInterval(roTimer); return; }
+    if (document.body.classList.contains('locked') || !$('#modal').hidden) return;
+    FILE.handle.getFile().then(function (f) { return f.text(); }).then(function (t) {
+      var o; try { o = JSON.parse(t); } catch (e) { return; }
+      var lk = lockInfo(o);
+      return (o.iv !== FILE.roIv ? roRefresh(o) : Promise.resolve()).then(function () {
+        if (lk) { if ((lk.who || '') !== (FILE.roWho || '')) { FILE.roWho = lk.who || ''; renderChip(); } return; }
+        if (roAsked || !FILE.readonly) return;
+        roAsked = true;
+        openModal('<div class="confirm"><h2>可以開始編輯</h2><p>' + esc(FILE.roWho || '對方') + ' 已結束編輯。</p>' +
+          '<div class="row"><button class="btn" id="roEdit">開始編輯</button><button class="btn ghost" id="roStay">維持唯讀</button></div></div>');
+        $('#roStay').onclick = function () { closeModal(); };
+        $('#roEdit').onclick = function () { closeModal(); startEdit(); };
+      });
+    }, function () { });
+  }
+  function roRefresh(o) {
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, FILE.key, b64d(o.data)).then(function (pt) {
+      var d = JSON.parse(new TextDecoder().decode(pt)), m = UI.month, prev = FILE.lastSaved ? FILE.lastSaved.getTime() : 0;
+      loadData(d); FILE.keys = o.keys || FILE.keys; FILE.roIv = o.iv; FILE.lastSaved = new Date(d.savedAt);
+      if (m && monthsList().indexOf(m) >= 0) UI.month = m;
+      if (ME) ME = userOf(ME.acct) || ME;
+      renderChip(); render();
+      if (FILE.lastSaved.getTime() > prev) toast('已更新為最新資料');
+    }, function () { });
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && FILE.readonly && FILE.handle) roTick(); });
   /* 從唯讀改成可以修改：重新讀檔（拿最新資料）→ 取得寫入權限 → 接手使用中 */
-  /* 唯讀時按「改為編輯」：使用中的人改為唯讀（對方的修改都已自動存檔） */
-  function takeOver() {
+  /* 開始編輯：沒有人在編輯時才可以（同一個帳號的其他分頁除外） */
+  function startEdit() {
     var h = FILE.handle; if (!h) return;
-    h.getFile().then(function (f) { return f.text(); }).then(function (t) {
-      var lk = lockInfo(JSON.parse(t));
-      if (!lk) { switchToEdit(); return; }
-      confirmBox('改為編輯？', esc(lk.who || '另一位使用者') + ' 最後活動 ' + lk.at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) + '，改為編輯後對方將改為唯讀。', '改為編輯', function () { switchToEdit(true); });
+    h.getFile().then(function (f) { return f.text(); }).then(function (txt) {
+      var lk = lockInfo(JSON.parse(txt));
+      if (lk && !(lk.a && lk.a === FILE.meA)) { FILE.roWho = lk.who || '另一位使用者'; renderChip(); toast(FILE.roWho + ' 編輯中，結束編輯後即可編輯'); return; }
+      switchToEdit(!!lk);
     }, function () { toast('無法讀取資料檔'); });
+  }
+  /* 結束編輯：存檔並讓出編輯權，繼續以唯讀檢視 */
+  function endEdit() {
+    if (FILE.readonly || !FILE.key) return;
+    releaseLock().then(function () {
+      FILE.readonly = true; FILE.canAuto = false; FILE.lockId = null; FILE.roWho = ''; FILE.roIv = null;
+      startROWatch(); roAsked = true; renderChip(); render(); toast('已結束編輯');
+    });
   }
   function switchToEdit(force) {
     var h = FILE.handle; if (!h) return;
@@ -584,14 +610,15 @@
       if (pm !== 'granted') { toast('沒有取得存檔權限，維持唯讀'); return; }
       return h.getFile().then(function (f) { return f.text(); }).then(function (t) {
         var o = JSON.parse(t);
-        if (!force && lockInfo(o)) { toast('資料檔仍在其他視窗編輯，維持唯讀'); roAsked = false; return; }
+        if (!force && lockInfo(o)) { toast('對方仍在編輯，維持唯讀'); roAsked = false; return; }
         return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, FILE.key, b64d(o.data)).then(function (pt) {
           var d = JSON.parse(new TextDecoder().decode(pt)), acct = ME && ME.acct;
           loadData(d); FILE.keys = o.keys || FILE.keys; FILE.lastSaved = new Date(d.savedAt);
           var u = userOf(acct);
           if (!u || u.disabled) { unlinkDataFileNow(); toast('這個帳號已停用，請洽審核主管'); return; }
           ME = u; FILE.readonly = false; FILE.canAuto = true; FILE.lockId = null; FILE.takeFrom = force && lockInfo(o) ? lockInfo(o).id : null; clearInterval(roTimer);
-          return takeLock().then(function () { logOnly('登入', meText() + '（由唯讀改為可以修改）'); renderChip(); render(); toast("已改為可編輯，並載入最新資料"); });
+          FILE.roWho = '';
+          return takeLock().then(function () { if (!FILE.readonly) logOnly('開始編輯', ''); renderChip(); render(); toast(FILE.readonly ? '無法開始編輯' : '已開始編輯'); });
         });
       });
     }).then(null, function (e) { toast('無法切換：' + (e && e.message || e)); });
@@ -599,6 +626,7 @@
   function releaseLock() {
     stopHB();
     if (!FILE.lockId || !FILE.canAuto || FILE.readonly) return Promise.resolve();
+    logOnly('結束編輯', ''); clearTimeout(markDirty._t);
     return saveNow({ release: true }).then(function () { }, function () { });
   }
   function takeLock() {
@@ -830,16 +858,16 @@
           var u = userOf(r.acct);
           if (!u || u.disabled) { showBusy(false); unlinkDataFileNow(); toast('這個帳號已停用，請洽審核主管'); return; }
           FILE.key = d.key; FILE.dk = r.raw; FILE.keys = o.keys || []; FILE.salt = null; FILE.hint = '';
-          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.canAuto = false; FILE.lockId = null; FILE.takeFrom = self ? lk.id : null; FILE.meA = r.entry && r.entry.a || '';
+          FILE.handle = handle; FILE.name = name; FILE.dirty = false; FILE.lastSaved = new Date(d.data.savedAt); FILE.readonly = !!ro; FILE.canAuto = false; FILE.lockId = null; FILE.roIv = o.iv; FILE.roWho = ro && lk ? lk.who || '另一位使用者' : ''; FILE.takeFrom = self ? lk.id : null; FILE.meA = r.entry && r.entry.a || '';
           ME = u;
           var after = function () {
             showBusy(false);
             var next = Promise.resolve();
             if (!FILE.readonly) {
-              logOnly('登入', meText() + (r.recovered ? '（用復原碼）' : ''));
+              logOnly('開始編輯', r.recovered ? '用復原碼登入' : '');
               if (r.recovered || u.mustChange) next = setOwnPassword(r.recovered ? '用復原碼登入：請設定新密碼' : '第一次登入：請改成您自己的密碼', r.recovered ? '復原碼已經用掉了，請設定新密碼，系統會再給您一組新的復原碼。' : '目前用的是審核主管給的臨時密碼，請改成只有您知道的密碼。');
             } else if (u.mustChange || r.recovered) toast('目前為唯讀，無法變更密碼');
-            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast(FILE.readonly && lk ? (lk.who || '另一位使用者') + ' 正在編輯，您目前為唯讀' : '歡迎，' + meText()); if (FILE.readonly) startROWatch(); });
+            next.then(function () { renderChip(); go(tabOK('home') ? 'home' : 'boss'); toast(FILE.readonly && lk ? (lk.who || '另一位使用者') + ' 編輯中，目前為唯讀' : '歡迎，' + meText()); if (FILE.readonly) startROWatch(); });
           };
           if (handle && handle.requestPermission && !ro) return handle.requestPermission({ mode: 'readwrite' }).then(function (p) { FILE.canAuto = p === 'granted'; return takeLock(); }).then(after, after);
           after();
@@ -1038,7 +1066,7 @@
     });
   }
   // 關閉分頁或視窗：有還沒存的修改時，瀏覽器會先問「確定離開？」。
-  // 關閉時不另外寫檔（瀏覽器常來不及寫完，會留下 .crswap 暫存檔）；留下的「使用中」由同帳號重開、「改為編輯」或 3 分鐘逾時處理
+  // 關閉時不另外寫檔（瀏覽器常來不及寫完，會留下 .crswap 暫存檔）；留下的「使用中」由同帳號重開或 3 分鐘逾時處理
   window.addEventListener('beforeunload', function (e) { if (FILE.key && (FILE.dirty || FILE.saving) && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
   ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { if (!document.body.classList.contains('locked')) resetLockTimer(); }, { passive: true }); });
   function createDataFile() {
@@ -1106,7 +1134,7 @@
   }
   function unlinkDataFile() {
     var doit = function () { releaseLock().then(function () { ME = null; USERS = []; clearTimeout(lockTimer); FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; DB = { sched: {}, punch: {}, imports: [], extras: [] }; LOG = []; CLOSED = {}; PROG = {}; UI.notified = {}; R = null; UI.month = null; renderChip(); go('home'); }); };
-    confirmBox('退出檔案？', (FILE.readonly ? '關閉唯讀檢視。' : (FILE.canAuto ? '會先存檔，再讓出使用權，' : '') + '其他人就可以開啟並修改這個資料檔。') + '畫面上的資料會清除，資料檔本身<b>不會</b>被刪除。' + (FILE.dirty && !FILE.canAuto ? '<br><b class="bad">目前有變更尚未存檔，請先按「下載資料檔」！</b>' : ''), '退出檔案', doit);
+    confirmBox('退出檔案？', (FILE.readonly ? '關閉檢視，資料檔不受影響。' : '存檔後退出，其他人即可編輯。') + (FILE.dirty && !FILE.canAuto ? '<br><b class="bad">有變更未存檔，請先下載資料檔。</b>' : ''), '退出檔案', doit);
   }
   function bundleDialog() {
     if (!need('export', '產出含個資的報表')) return;
@@ -1203,9 +1231,10 @@
   function viewLog() {
     var h = pageHead('變更紀錄', LOG.length + ' 筆', tip('匯入、加扣項、規則、關帳等變更都會記錄。'));
     if (!LOG.length) return h + card('', '<p class="muted">目前沒有紀錄。</p>');
-    var kinds = [['', '全部類別'], ['匯入', '匯入檔案'], ['加扣項', '加扣項'], ['規則', '規則'], ['關帳', '關帳'], ['資料檔', '資料檔與密碼'], ['帳號', '帳號與登入'], ['審核', '審核']];
+    var kinds = [['', '全部類別'], ['匯入', '匯入檔案'], ['加扣項', '加扣項'], ['規則', '規則'], ['關帳', '關帳'], ['資料檔', '資料檔與密碼'], ['編輯', '編輯紀錄'], ['帳號', '帳號與密碼'], ['審核', '審核']];
     var lq = (UI.logQ || '').trim(), lk = UI.logKind || '';
     var list = LOG.filter(function (e) {
+      if (lk === '編輯') return /開始編輯|結束編輯/.test(e.label);
       if (lk === '帳號') return /帳號|登入|身分|密碼/.test(e.label);
       if (lk && (e.label + (lk === '資料檔' ? '' : '')).indexOf(lk === '資料檔' ? '資料檔' : lk) < 0 && !(lk === '資料檔' && e.label.indexOf('密碼') >= 0)) return false;
       if (!lq) return true;
@@ -1214,21 +1243,21 @@
     });
     h += card('', '<div class="row filters"><input type="search" id="lq" data-search="logQ" placeholder="搜尋內容、員編或姓名" value="' + esc(lq) + '" aria-label="搜尋紀錄"><select data-filtersel="logKind" aria-label="類別">' + kinds.map(function (k) { return '<option value="' + k[0] + '"' + (lk === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select><span class="muted">共 ' + list.length + ' 筆</span></div>', 'slim');
     if (!list.length) return h + card('', '<p class="muted">沒有符合條件的紀錄。</p>');
-    list.slice(0, 200).forEach(function (e, i) {
+    var rows = list.slice(0, 300).map(function (e) {
       var sum = [];
-      if (e.added) sum.push('新增 ' + e.added.toLocaleString('zh-TW') + ' 天資料');
+      if (e.added) sum.push('新增 ' + e.added.toLocaleString('zh-TW') + ' 天');
       if (e.removed) sum.push('移除 ' + e.removed + ' 天');
-      if (e.changes && e.changes.length) sum.push(e.changes.length + (e.more ? '+' + e.more : '') + ' 天有變動');
-      if (e.delta) sum.push('薪資、津貼、加班費合計 ' + signed(e.delta) + ' 元');
+      if (e.delta) sum.push('金額 ' + signed(e.delta) + ' 元');
       if (e.net) sum.push('實發 ' + signed(e.net) + ' 元');
-      var body = '<p>' + (e.extra ? esc(e.extra) + '　' : '') + '<span class="muted">' + (sum.join('；') || '不影響金額') + '</span></p>';
+      var body = esc(e.extra || '') + (sum.length ? ' <span class="muted">' + sum.join('；') + '</span>' : '');
       if (e.changes && e.changes.length) {
-        body += '<details' + (i === 0 ? ' open' : '') + '><summary>看變動的日子（' + e.changes.length + ' 天）</summary><div class="tbl-wrap"><table class="rtable"><thead><tr><th>日期</th><th>員編</th><th>姓名</th><th>變更前</th><th>變更後</th><th class="num">金額變化</th></tr></thead><tbody>' +
-          e.changes.slice(0, 300).map(function (c) { var k = c[0].split('|'); return '<tr>' + td('日期', shortDate(k[1]), 'nowrap') + td('員編', esc(k[0])) + td('姓名', esc(mask(c[1]))) + td('變更前', esc(stText(c[2]))) + td('變更後', esc(stText(c[3]))) + td('金額變化', signed(c[3].amt - c[2].amt), 'num strong') + '</tr>'; }).join('') +
-          '</tbody></table></div>' + (e.changes.length > 300 ? '<p class="muted small">只顯示前 300 天。</p>' : '') + '</details>';
+        body += '<details class="log-d"><summary>' + e.changes.length + (e.more ? '+' : '') + ' 天有變動</summary><table class="rtbl"><thead><tr><th>日期</th><th>員編</th><th>姓名</th><th>變更前</th><th>變更後</th><th class="num">金額</th></tr></thead><tbody>' +
+          e.changes.slice(0, 300).map(function (c) { var k = c[0].split('|'); return '<tr><td class="nowrap">' + shortDate(k[1]) + '</td><td>' + esc(k[0]) + '</td><td>' + esc(mask(c[1])) + '</td><td>' + esc(stText(c[2])) + '</td><td>' + esc(stText(c[3])) + '</td><td class="num">' + signed(c[3].amt - c[2].amt) + '</td></tr>'; }).join('') +
+          '</tbody></table></details>';
       }
-      h += card(esc(e.label), body, 'logcard', '<span class="muted">' + new Date(e.t).toLocaleString('zh-TW') + (e.by ? '｜' + esc(e.by) : '') + '</span>');
-    });
+      return '<tr><td class="nowrap">' + new Date(e.t).toLocaleString('zh-TW', { hour12: false }) + '</td><td class="nowrap">' + esc(e.by || '') + '</td><td class="nowrap">' + esc(e.label) + '</td><td>' + body + '</td></tr>';
+    }).join('');
+    h += card('', '<table class="rtbl log-tbl"><thead><tr><th>時間</th><th>人員</th><th>項目</th><th>內容</th></tr></thead><tbody>' + rows + '</tbody></table>' + (list.length > 300 ? '<p class="muted small">只顯示最近 300 筆。</p>' : ''));
     return h;
   }
 

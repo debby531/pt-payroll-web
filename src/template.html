@@ -909,7 +909,7 @@ table.rtable tr.off td{color:var(--text-2)}
 .pwbox input[type=password],.pwbox input[type=text]{width:100%;min-height:38px;padding:6px 10px;border:1px solid var(--line);border-radius:3px;background:var(--surface);color:var(--text);font:inherit}
 .pwbox input:focus{outline:2px solid var(--accent);outline-offset:0}
 /* ==== 右上角選單與退出檔案 ==== */
-#userChip[hidden],#exitBtn[hidden]{display:none!important}
+#userChip[hidden],#exitBtn[hidden],#editBtn[hidden]{display:none!important}
 .user-chip{display:inline-flex;align-items:center;gap:6px}
 .fm-info{display:flex;flex-direction:column;gap:2px;padding:0 0 10px;margin:0 0 10px;border-bottom:1px solid var(--line);font-size:.85rem;color:var(--text-2)}
 .fm-info b{color:var(--text);font-size:.95rem}
@@ -965,6 +965,11 @@ table.rtable tr.off td{color:var(--text-2)}
 .ap-dlg .row{margin-top:12px}
 .gmonth,.gmonth *{white-space:nowrap}
 .ap-dlg>p:not(.muted):not(.alert){margin:0 0 10px}
+/* ==== 變更紀錄表 ==== */
+table.log-tbl td{vertical-align:top}
+table.log-tbl .log-d{margin-top:4px}
+table.log-tbl .log-d summary{cursor:pointer;color:var(--accent)}
+table.log-tbl .log-d table{margin:6px 0 0}
 </style>
 </head>
 <body>
@@ -996,6 +1001,7 @@ table.rtable tr.off td{color:var(--text-2)}
     <button type="button" id="exportBtn" class="btn ghost sm" hidden><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> 下載 Excel</button>
     <span id="userChip" class="filechip" hidden></span>
     <span id="fileChip" class="chip off"></span>
+    <button type="button" id="editBtn" class="btn sm" hidden></button>
     <button type="button" id="exitBtn" class="btn sm exit-btn" hidden><svg class="ico" aria-hidden="true"><use href="#i-logout"/></svg> 退出檔案</button>
     <details class="filemenu tb-more"><summary class="chip off" aria-label="更多設定" title="更多設定">⋯</summary><div class="fm-panel menu-list"><button type="button" id="themeBtn" class="side-link" title="切換深色／淺色"></button><label class="chk side-chk"><input type="checkbox" id="nameToggle"> 顯示完整姓名</label></div></details>
     <input type="file" id="hiddenFile" multiple accept=".xlsx,.xls,.xlsm,.csv" hidden>
