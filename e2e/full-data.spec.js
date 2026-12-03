@@ -69,3 +69,59 @@ test('薪資單可新增項目並列印，跨日打卡標示實際日期', async
   await drawer.getByRole('button', { name: '列印薪資單', exact: true }).click();
   await expect(page.locator('#printArea article.simple')).toContainText('測試獎金');
 });
+
+test('同名補登 Excel 只更新檔內的員編與日期，保留其他月份', async ({ page }) => {
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  const dir = path.resolve(__dirname, '../testdata');
+  const input = page.locator('#hiddenFile');
+  await input.setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
+  await page.locator('#topMonth select').selectOption('全部');
+  const pending = page.locator('#view .stat').filter({ hasText: '待補登' });
+  await expect(pending).toContainText('12 筆');
+
+  async function importCorrections(records) {
+    const base64 = await page.evaluate(rows => {
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+        ['專案', '員工編號', '姓名', '日期', '上班打卡', '下班打卡'],
+        ...rows,
+      ]), '打卡紀錄');
+      return XLSX.write(wb, { bookType: 'xlsx', type: 'base64' });
+    }, records);
+    await input.setInputFiles({
+      name: '補登紀錄.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: Buffer.from(base64, 'base64'),
+    });
+  }
+
+  const september = [
+    ['A專案', 'P0012', '張家豪', '2026/09/03', '2026/09/03 19:30:00', '2026/09/04 00:00:36'],
+    ['D專案', 'P0047', '覃思妤', '2026/09/04', '2026/09/04 14:00:00', '2026/09/04 22:00:00'],
+    ['B專案', 'P0023', '吳心怡', '2026/09/12', '2026/09/12 16:00:00', '2026/09/12 19:04:51'],
+    ['B專案', 'P0021', '任柏宇', '2026/09/18', '2026/09/18 09:53:23', '2026/09/18 19:00:00'],
+  ];
+  await importCorrections(september);
+  await expect(page.locator('#modalBody')).toContainText('12 筆 → 8 筆');
+  await page.locator('#isOk').click();
+
+  await importCorrections([
+    ['C專案', 'P0043', '侯欣怡', '2026/07/08', '2026/07/08 22:00:00', '2026/07/09 06:02:26'],
+    ['B專案', 'P0015', '江家瑜', '2026/07/17', '2026/07/17 10:00:00', '2026/07/17 14:02:30'],
+    ['C專案', 'P0039', '陳明哲', '2026/07/23', '2026/07/23 19:22:30', '2026/07/24 00:00:00'],
+    ['A專案', 'P0003', '張大偉', '2026/07/27', '2026/07/27 18:00:00', '2026/07/28 00:00:00'],
+    ['A專案', 'P0010', '嚴俊傑', '2026/08/03', '2026/08/03 10:00:00', '2026/08/03 14:00:44'],
+    ['C專案', 'P0030', '許惠如', '2026/08/03', '2026/08/03 22:00:00', '2026/08/04 07:03:32'],
+    ['B專案', 'P0026', '王若瑜', '2026/08/21', '2026/08/21 10:00:00', '2026/08/21 19:00:00'],
+    ['C專案', 'P0033', '董嘉玲', '2026/08/26', '2026/08/26 19:24:17', '2026/08/27 00:00:00'],
+  ]);
+  await expect(page.locator('#modalBody')).toContainText('8 筆 → 0 筆');
+  await page.locator('#isOk').click();
+
+  // 檔案明確包含同一員工與日期時，仍依該筆最新內容更新。
+  const changed = [...september[0]];
+  changed[4] = '';
+  await importCorrections([changed]);
+  await expect(page.locator('#modalBody')).toContainText('0 筆 → 1 筆');
+  await expect(page.locator('#modalBody')).toContainText('缺上班打卡');
+});
