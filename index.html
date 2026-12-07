@@ -2797,20 +2797,21 @@ if (typeof module !== 'undefined') module.exports = PT;
   }
   function bundleDialog() {
     if (!need('export', '產出含個資的報表')) return;
-    var m = curMonth(), list = R.people.filter(function (p) { return p.month === m; }).sort(function (a, b) { return a.eid < b.eid ? -1 : 1; });
-    openModal('<div class="confirm"><h2>一鍵產出 ' + monthLabel(m) + ' 報表</h2>' +
+    var m = curMonth(), allM = UI.month === '全部', ms = monthsList(), list = R.people.filter(function (p) { return p.month === m; }).sort(function (a, b) { return a.eid < b.eid ? -1 : 1; });
+    // 選「全部月份」：主管報表＝總表＋各月月報；薪資單是每月發給同仁的，要先選單一月份
+    openModal('<div class="confirm"><h2>一鍵產出 ' + (allM ? monthsText(ms) : monthLabel(m)) + ' 報表</h2>' +
       '<label class="chk"><input type="checkbox" id="bxXlsx" checked> 完整 Excel 報表（下載）</label>' +
-      '<label class="chk"><input type="checkbox" id="bxBoss" checked> 主管月報（列印／存成 PDF）</label>' +
-      '<label class="chk"><input type="checkbox" id="bxSlip" checked> 全部同仁薪資單（' + list.length + ' 人）</label>' +
+      '<label class="chk"><input type="checkbox" id="bxBoss" checked> ' + (allM ? '主管報表：第 1 頁總表＋各月份月報' : '主管月報') + '（列印／存成 PDF）</label>' +
+      (allM ? '<label class="chk"><input type="checkbox" id="bxSlip" disabled> 全部同仁薪資單：請先在上方選單一月份</label>' : '<label class="chk"><input type="checkbox" id="bxSlip" checked> 全部同仁薪資單（' + list.length + ' 人）</label>') +
       '<p class="muted small">列印目的地選「另存為 PDF」可存成一個檔案。</p>' +
       '<div class="row"><button class="btn" id="bxOk">產出</button><button class="btn ghost" id="bxNo">取消</button></div></div>');
     $('#bxNo').onclick = closeModal;
     $('#bxOk').onclick = function () {
-      var x = $('#bxXlsx').checked, b = $('#bxBoss').checked, s = $('#bxSlip').checked;
+      var x = $('#bxXlsx').checked, b = $('#bxBoss').checked, s = !allM && $('#bxSlip').checked;
       closeModal(); PROG[m] = PROG[m] || {};
       if (x) doExport();
       var html = '';
-      if (b) { html += bossReport(m); PROG[m].report = Date.now(); }
+      if (b) { html += bossPrintHTML(); (allM ? ms : [m]).forEach(function (x) { PROG[x] = PROG[x] || {}; PROG[x].report = Date.now(); }); }
       if (s) { html += list.map(simpleSlipHTML).join(''); PROG[m].slips = Date.now(); }
       markDirty(); render();
       if (html) setTimeout(function () { printHTML(html); }, x ? 400 : 0);
@@ -3113,7 +3114,8 @@ if (typeof module !== 'undefined') module.exports = PT;
       }
     };
     var m0 = curMonth();
-    h = pageHead('總覽', monthLabel(m0) + (UI.month === '全部' ? '（選「全部月份」時，工作進度顯示最新月份）' : ''), '<button class="btn" id="bundleBtn">' + ico('download') + ' 一鍵產出本月報表</button>' + tip('產出完整 Excel、主管月報與全部薪資單。')) +
+    var allM = UI.month === '全部', allT = 0, mt = monthTotals(); monthsList().forEach(function (x) { allT += mt[x] || 0; });
+    h = pageHead('總覽', allM ? monthsText(monthsList()) + ' 合計 ' + money(allT) + ' 元（工作進度顯示最新月份 ' + monthLabel(m0) + '）' : monthLabel(m0), '<button class="btn" id="bundleBtn">' + ico('download') + (allM ? ' 一鍵產出報表（全部月份）' : ' 一鍵產出本月報表') + '</button>' + tip(allM ? '產出完整 Excel 和主管報表（總表＋各月月報）；薪資單請選單一月份。' : '產出完整 Excel、主管月報與全部薪資單。')) +
       (ME?.role === 'clerk' ? reminderCard() + blocks.progress() + statsRow() : statsRow() + reminderCard() + blocks.progress());
     return h;
   }
