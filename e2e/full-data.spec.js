@@ -92,6 +92,15 @@ test('主管報表：全部月份印總表＋各月月報；單月不顯示累�
   await expect(arts.nth(0)).toContainText('3,272,203');
   await expect(arts.nth(1)).toContainText('2026 年 7 月 兼職人力成本');
   await expect(arts.nth(3)).toContainText('2026 年 9 月 兼職人力成本');
+  // 總覽的「一鍵產出」選全部月份時，也印總表＋各月月報，標題顯示全部月份合計
+  await page.locator('#nav [data-tab=home]').click();
+  await expect(page.locator('#view .ph-sum')).toContainText('2026 年 7–9 月 合計 3,272,203 元');
+  await page.locator('#bundleBtn').click();
+  await page.locator('#bxXlsx').uncheck();
+  await expect(page.locator('#bxSlip')).toBeDisabled();
+  await page.locator('#bxOk').click();
+  await expect(arts).toHaveCount(4);
+  await expect(arts.nth(0)).toContainText('2026 年 7–9 月 兼職人力成本合計');
   // 薪資單只剩一種列印方式
   await page.locator('#nav [data-tab=pay]').click();
   await expect(page.getByRole('button', { name: '列印含明細薪資單' })).toHaveCount(0);
