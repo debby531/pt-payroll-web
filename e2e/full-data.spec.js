@@ -70,6 +70,33 @@ test('薪資單可新增項目並列印，跨日打卡標示實際日期', async
   await expect(page.locator('#printArea article.simple')).toContainText('測試獎金');
 });
 
+test('主管報表：全部月份印總表＋各月月報；單月不顯示累計；薪資單沒有含明細版', async ({ page }) => {
+  await page.addInitScript(() => { window.print = () => {}; });
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  const dir = path.resolve(__dirname, '../testdata');
+  await page.locator('#hiddenFile').setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
+  await expect(page.locator('#topMonth select')).toHaveValue('2026-09');
+  await page.locator('#nav [data-tab=boss]').click();
+  // 單一月份：只印該月月報，不再有「累計」
+  await page.locator('#printBoss').click();
+  await expect(page.locator('#printArea article.boss')).toHaveCount(1);
+  await expect(page.locator('#printArea')).toContainText('2026 年 9 月 兼職人力成本');
+  await expect(page.locator('#printArea')).not.toContainText('累計');
+  // 全部月份：第一頁是總表（月份寫成 7–9 月），後面依序是 7、8、9 月月報
+  await page.locator('#topMonth select').selectOption('全部');
+  await expect(page.locator('#view .ph-sum')).toContainText('2026 年 7–9 月 合計 3,272,203 元');
+  await page.locator('#printBoss').click();
+  const arts = page.locator('#printArea article.boss');
+  await expect(arts).toHaveCount(4);
+  await expect(arts.nth(0)).toContainText('2026 年 7–9 月 兼職人力成本合計');
+  await expect(arts.nth(0)).toContainText('3,272,203');
+  await expect(arts.nth(1)).toContainText('2026 年 7 月 兼職人力成本');
+  await expect(arts.nth(3)).toContainText('2026 年 9 月 兼職人力成本');
+  // 薪資單只剩一種列印方式
+  await page.locator('#nav [data-tab=pay]').click();
+  await expect(page.getByRole('button', { name: '列印含明細薪資單' })).toHaveCount(0);
+});
+
 test('同名補登 Excel 只更新檔內的員編與日期，保留其他月份', async ({ page }) => {
   await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
   const dir = path.resolve(__dirname, '../testdata');
