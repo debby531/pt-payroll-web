@@ -1873,7 +1873,7 @@
         var st = !sch ? '<span class="tag warn">缺班表</span>' : !pun ? '<span class="tag warn">缺打卡</span>' : '<span class="tag good">齊全</span>';
         return '<tr>' + td('月份', monthLabel(m), 'nowrap') + td('排班', sch, 'num') + td('打卡', pun, 'num') + td('已計薪', ok, 'num') + td('待處理', hold ? '<button class="link" data-goto="pending" data-month="' + m + '">' + hold + '</button>' : '0', 'num') + td('狀態', st) + '</tr>';
       }).join('');
-      h += box('各月份資料', '單位：人日', '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>月份</th><th class="num">排班</th><th class="num">打卡</th><th class="num">已計薪</th><th class="num">待處理</th><th>狀態</th></tr></thead><tbody>' + rows + '</tbody></table></div>');
+      h += box('各月份資料', '', '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>月份</th><th class="num">排班</th><th class="num">打卡</th><th class="num">已計薪</th><th class="num">待處理</th><th>狀態</th></tr></thead><tbody>' + rows + '</tbody></table></div>', '', 'import-months');
     }
     if (n) {
       var ms = {}; DB.imports.forEach(function (x) { (x.months || []).forEach(function (m) { ms[m] = 1; }); });
