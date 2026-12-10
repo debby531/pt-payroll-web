@@ -246,7 +246,7 @@ var PT = (function () {
     if (!pu || pu.inSec == null || pu.outSec == null) {
       var miss = !pu ? '無打卡紀錄' : (pu.inSec == null && pu.outSec == null ? '缺上下班打卡' : pu.inSec == null ? '缺上班打卡' : '缺下班打卡');
       d.missType = miss;
-      return hold('missing', miss, '請同仁補登，補登後重新匯入打卡檔。');
+      return hold('missing', miss, '請同仁補登，回覆後按「補登」填入時間，或重新匯入補登後的打卡檔。');
     }
     if (pu.outSec <= pu.inSec) return hold('badpunch', '下班打卡（' + secText(pu.outSec, d.date) + '）早於或等於上班打卡（' + secText(pu.inSec, d.date) + '）', '請確認打卡紀錄。');
 

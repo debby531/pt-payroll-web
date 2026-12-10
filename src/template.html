@@ -413,6 +413,19 @@ label.radio input{width:18px;height:18px;vertical-align:-3px}
 .small-list li{margin:3px 0}
 td.small{font-size:.85rem}
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.fixrow{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0}
+.fixrow label,.fixnote{display:flex;flex-direction:column;gap:4px;font-weight:600}
+.fixrow input{font-size:1.1rem;padding:6px 8px}
+.fixnote{margin:6px 0}
+.fixnote input{font-weight:400;padding:6px 8px}
+.fixconfirm{font-size:1.25rem;background:var(--accent-soft);border-radius:10px;padding:10px 14px}
+.fixconfirm b{font-size:1.4rem;margin-right:14px}
+ul.fixlist{max-height:40vh;overflow:auto;padding-left:20px}
+table.pay-simple{width:100%;max-width:520px;border-collapse:collapse;margin:10px 0 12px;font-size:1rem}
+table.pay-simple td{padding:7px 10px;border-bottom:1px solid var(--line)}
+table.pay-simple td small{display:block;color:var(--text-2);font-size:.8em}
+table.pay-simple tr.sum td{font-weight:600;border-top:2px solid var(--line)}
+table.pay-simple tr.net td{font-weight:700;font-size:1.2em;background:var(--accent-soft);-webkit-print-color-adjust:exact;print-color-adjust:exact}
 table.days-s{font-size:.9rem}
 table.days-s td,table.days-s th{padding:4px 6px}
 .dot{display:inline-block;margin-left:4px;padding:0 4px;border-radius:4px;background:var(--warn-bg);color:var(--warn);font-size:.75rem;font-weight:700}

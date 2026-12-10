@@ -106,6 +106,75 @@ test('主管報表：全部月份印總表＋各月月報；單月不顯示累�
   await expect(page.getByRole('button', { name: '列印含明細薪資單' })).toHaveCount(0);
 });
 
+test('缺卡按「補登」：確認時間與金額、列印前再確認、可下載補登檔、重新匯入原檔仍保留、可取消', async ({ page }) => {
+  await page.addInitScript(() => { window.print = () => {}; });
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  const dir = path.resolve(__dirname, '../testdata');
+  const files = fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f));
+  await page.locator('#hiddenFile').setInputFiles(files);
+  await page.locator('#topMonth select').selectOption('全部');
+  const kpi = page.locator('#view .stat');
+  await expect(kpi.filter({ hasText: '待補登' })).toContainText('12 筆');
+  await page.locator('#topMonth select').selectOption('2026-09');
+  await page.locator('#nav [data-tab=pending]').click();
+  // P0012 9/3 班表 19:30–24 缺上班卡；補登 19:30、24:00
+  await page.locator('[data-fixadd="P0012|2026-09-03"]').click();
+  const modal = page.locator('#modalBody');
+  await expect(modal.locator('#fxOut')).toHaveValue('00:00'); // 已有的下班卡先帶入
+  await modal.locator('#fxIn').fill('19:30');
+  await modal.locator('#fxNote').fill('同仁 LINE 回覆');
+  await modal.locator('#fxNext').click();
+  // 第一次確認：先確認補卡時間，再顯示金額
+  // 手算：休 19:30–20:00；薪資 196×1 + 200×3 = 796；津貼 20×2 + 30×2 = 100；無加班 → 896 元
+  await expect(modal.locator('.fixconfirm')).toContainText('上班 19:30');
+  await expect(modal.locator('.fixconfirm')).toContainText('下班 00:00（隔天）');
+  await expect(modal).toContainText('計薪 896 元');
+  await modal.locator('#fxOk').click();
+  await expect(page.locator('[data-fixadd="P0012|2026-09-03"]')).toHaveCount(0);
+  await expect(page.locator('#view')).toContainText('手動補登紀錄');
+  await expect(page.locator('#view')).toContainText('同仁 LINE 回覆');
+  // 全部月份總額 +896
+  await page.locator('#nav [data-tab=home]').click();
+  await page.locator('#topMonth select').selectOption('全部');
+  await expect(kpi.filter({ hasText: '人力成本' })).toContainText('3,273,099 元');
+  await expect(kpi.filter({ hasText: '待補登' })).toContainText('11 筆');
+  // 變更紀錄有記下
+  await page.locator('#nav [data-tab=log]').click();
+  await expect(page.locator('#view')).toContainText('手動補登');
+  // 列印薪資單前，再確認一次手動補登
+  await page.locator('#topMonth select').selectOption('2026-09');
+  await page.locator('#nav [data-tab=pay]').click();
+  await page.locator('#printAll').click();
+  await page.locator('#cOk').click();
+  await expect(page.locator('#modalBody')).toContainText('請先核對手動補登');
+  await expect(page.locator('#modalBody .fixlist')).toContainText('P0012');
+  // 下載補登紀錄：格式和打卡檔相同，只有這一筆
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#fcXls').click()]);
+  const rows = await page.evaluate(async b64 => {
+    const wb = XLSX.read(b64, { type: 'base64' });
+    return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
+  }, fs.readFileSync(await dl.path()).toString('base64'));
+  expect(rows[0]).toEqual(['專案', '員工編號', '姓名', '日期', '上班打卡', '下班打卡', '補登依據']);
+  expect(rows.length).toBe(2);
+  expect(rows[1].slice(1, 6)).toEqual(['P0012', '張家豪', '2026/09/03', '2026/09/03 19:30', '2026/09/04 00:00']);
+  await page.locator('#fcOk').click();
+  await expect(page.locator('#printArea article.simple').first()).toBeAttached();
+  // 重新匯入原本的 9 月打卡檔（這天仍缺卡）：保留手動補登
+  await page.locator('#hiddenFile').setInputFiles(files.filter(f => f.includes('打卡紀錄_202609')));
+  await page.locator('#nav [data-tab=home]').click();
+  await page.locator('#topMonth select').selectOption('全部');
+  await expect(kpi.filter({ hasText: '人力成本' })).toContainText('3,273,099 元');
+  // 取消補登：回到原本的數字
+  await page.locator('#topMonth select').selectOption('2026-09');
+  await page.locator('#nav [data-tab=pending]').click();
+  await page.locator('[data-fixundo="P0012|2026-09-03"]').click();
+  await page.locator('#cOk').click();
+  await expect(page.locator('[data-fixadd="P0012|2026-09-03"]')).toHaveCount(1);
+  await page.locator('#nav [data-tab=home]').click();
+  await page.locator('#topMonth select').selectOption('全部');
+  await expect(kpi.filter({ hasText: '人力成本' })).toContainText('3,272,203 元');
+});
+
 test('同名補登 Excel 只更新檔內的員編與日期，保留其他月份', async ({ page }) => {
   await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
   const dir = path.resolve(__dirname, '../testdata');
