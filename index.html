@@ -413,6 +413,64 @@ label.radio input{width:18px;height:18px;vertical-align:-3px}
 .small-list li{margin:3px 0}
 td.small{font-size:.85rem}
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+/* 使用說明：流程圖 */
+.dg{--ink:#202936;--ink2:#586575;--line:#dce2e8;--acc:#294867;--accs:#e8eff5;--warn:#9a6700;--warns:#fff6dc;--good:#1f6f43;--goods:#e5f4ea;--bad:#a12d2d;--bads:#fbeaea;--gray:#f5f7f9;color:var(--ink);background:#fff;border-radius:16px}
+.dg .dg-sheet{max-width:1100px;margin:0 auto;padding:44px 52px 40px;background:#fff}
+
+.dg .dg-title{margin:0;font-size:34px;letter-spacing:.5px}
+.dg .dg-sub{margin:8px 0 26px;color:var(--ink2);font-size:18px}
+.dg .dg-who{display:inline-block;background:var(--acc);color:#fff;border-radius:999px;padding:4px 14px;font-size:15px;font-weight:700;margin-bottom:10px}
+.dg .dg-once{border:2px dashed #b9c6d3;border-radius:16px;padding:18px 22px;margin-bottom:22px;background:var(--gray)}
+.dg .dg-once>.dg-tag{font-weight:800;color:var(--acc);font-size:17px;margin-bottom:12px}
+.dg .dg-row{display:flex;align-items:stretch;gap:0}
+.dg .dg-mini{flex:1;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.dg .dg-mini b{display:block;font-size:16px;margin-bottom:4px}
+.dg .dg-mini span{color:var(--ink2);font-size:14px;line-height:1.5}
+.dg .dg-harr{display:flex;align-items:center;padding:0 8px;color:#8aa0b5;font-size:26px;font-weight:700}
+.dg .dg-flow{position:relative}
+.dg .dg-step{display:grid;grid-template-columns:64px 1fr 300px;gap:18px;align-items:center;background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:16px 20px}
+.dg .dg-num{width:52px;height:52px;border-radius:50%;background:var(--acc);color:#fff;display:grid;place-items:center;font-size:24px;font-weight:800}
+.dg .dg-step h3{margin:0 0 4px;font-size:21px}
+.dg .dg-step p{margin:0;color:var(--ink2);font-size:15.5px;line-height:1.6}
+.dg .dg-click{justify-self:end;text-align:right}
+.dg .dg-click small{display:block;color:var(--ink2);font-size:13px;margin-bottom:5px}
+.dg .dg-btn{display:inline-block;border:1.5px solid var(--acc);color:var(--acc);background:#fff;border-radius:8px;padding:5px 11px;font-size:14.5px;font-weight:700;margin:2px 0 2px 4px;white-space:nowrap}
+.dg .dg-btn.dg-solid{background:var(--acc);color:#fff}
+.dg .dg-down{height:30px;display:flex;justify-content:center;align-items:center;color:#8aa0b5;font-size:24px;line-height:1}
+.dg .dg-step.dg-need{border-color:#e3c46b;background:var(--warns)}
+.dg .dg-step.dg-need .dg-num{background:var(--warn)}
+.dg .dg-step.dg-end{border-color:#9cc9ad;background:var(--goods)}
+.dg .dg-step.dg-end .dg-num{background:var(--good)}
+.dg .dg-badge{display:inline-block;font-size:13px;font-weight:700;border-radius:6px;padding:2px 8px;margin-left:8px;vertical-align:3px}
+.dg .dg-badge.dg-w{background:#f3dc95;color:#6b4a00}
+.dg .dg-badge.o{background:var(--accs);color:var(--acc)}
+.dg .dg-sub-flow{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.dg .dg-chip{background:var(--gray);border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:14px;color:var(--ink)}
+.dg .dg-chip+.dg-ar{color:#8aa0b5;font-weight:700}
+.dg .dg-tips{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px}
+.dg .dg-tip{border-radius:14px;padding:14px 16px;background:var(--accs);font-size:15px;line-height:1.6}
+.dg .dg-tip b{display:block;font-size:16px;margin-bottom:4px;color:var(--acc)}
+.dg .dg-tip.dg-w{background:var(--warns)}
+.dg .dg-tip.dg-w b{color:#6b4a00}
+.dg .dg-legend{display:flex;gap:18px;margin:-10px 0 18px;font-size:14px;color:var(--ink2)}
+.dg .dg-legend i{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px}
+.dg .dg-branch{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:4px}
+.dg .dg-bcard{border:1.5px solid var(--line);border-radius:16px;padding:16px 18px;background:#fff}
+.dg .dg-bcard h4{margin:0 0 6px;font-size:19px}
+.dg .dg-bcard p{margin:0 0 10px;color:var(--ink2);font-size:15px;line-height:1.6}
+.dg .dg-dec{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dg .dg-ok,.dg .dg-no{border-radius:10px;padding:10px 12px;font-size:14.5px;line-height:1.5}
+.dg .dg-ok{background:var(--goods)}
+.dg .dg-ok b{color:var(--good)}
+.dg .dg-no{background:var(--bads)}
+.dg .dg-no b{color:var(--bad)}
+.dg .dg-order{display:flex;gap:10px;align-items:center;background:var(--warns);border:1.5px solid #e3c46b;border-radius:14px;padding:12px 16px;font-size:16px;margin:0 0 4px}
+.dg .dg-order b{color:#6b4a00}
+.dg *{box-sizing:border-box}
+.dg{font-family:inherit;overflow-x:auto}
+.dg .dg-sheet{padding:24px 28px}
+@media (max-width:900px){.dg .dg-step{grid-template-columns:52px 1fr}.dg .dg-click{grid-column:1/-1;justify-self:start;text-align:left}.dg .dg-row{flex-direction:column}.dg .dg-harr{transform:rotate(90deg);justify-content:center}.dg .dg-tips,.dg .dg-branch{grid-template-columns:1fr}}
+@media print{.dg{overflow:visible}}
 .welcome{max-width:880px;margin:24px auto}
 .welcome h1{margin:0 0 4px}
 .welcome .lead{font-size:1.15rem;margin:0 0 16px}
@@ -4601,8 +4659,14 @@ if (typeof module !== 'undefined') module.exports = PT;
     var parts = rest.split('<h2>').slice(1).map(function (seg) { var k = seg.indexOf('</h2>'); return innerFold('help-' + seg.slice(0, k), seg.slice(0, k), seg.slice(k + 5), false); });
     return html.slice(0, qi) + parts.join('') + '</section>';
   }
+  /* 使用說明的流程圖：承辦、審核主管（docs/使用說明.docx 另有「網站怎麼運作」） */
+  var HELP_DIAGRAMS = [
+    { title: "流程圖：薪資承辦每個月怎麼用", sum: "照 1 → 8 的順序做，每一步寫出要按的按鈕", html: "<div class=\"dg\"><section class=\"dg-sheet\"><div class=\"dg-who\">薪資承辦</div>\n  <h2 class=\"dg-title\">承辦每個月怎麼用</h2>\n  <p class=\"dg-sub\">照 1 → 8 的順序做。藍色框是畫面上要按的按鈕。</p>\n  <div class=\"dg-legend\"><span><i style=\"background:#fff;border:1.5px solid #dce2e8\"></i>自己完成</span><span><i style=\"background:#fff6dc;border:1.5px solid #e3c46b\"></i>送出後要等審核主管核准</span><span><i style=\"background:#e5f4ea;border:1.5px solid #9cc9ad\"></i>收尾</span></div>\n\n  <div class=\"dg-once\">\n    <div class=\"dg-tag\">只有第一次：用主管給的臨時密碼登入</div>\n    <div class=\"dg-row\">\n      <div class=\"dg-mini\"><b>① 輸入帳號＋臨時密碼</b><span>帳號和臨時密碼由審核主管提供</span></div>\n      <div class=\"dg-harr\">→</div>\n      <div class=\"dg-mini\"><b>② 設定自己的密碼</b><span>至少 8 碼，要有英文和數字</span></div>\n      <div class=\"dg-harr\">→</div>\n      <div class=\"dg-mini\"><b>③ 保存復原碼</b><span>印出來或抄下來；忘記密碼時靠它重設</span></div>\n    </div>\n  </div>\n\n  <div class=\"dg-flow\">\n    <div class=\"dg-step\"><div class=\"dg-num\">1</div><div><h3>打開網站、登入</h3><p>選上次用的資料檔，輸入自己的帳號密碼。</p></div>\n      <div class=\"dg-click\"><small>按這裡</small><span class=\"dg-btn dg-solid\">繼續使用上次的資料檔</span></div></div>\n    <div class=\"dg-down\">↓</div>\n    <div class=\"dg-step\"><div class=\"dg-num\">2</div><div><h3>匯入這個月的班表和打卡</h3><p>把兩個 Excel 一起拖進框裡，系統會自動認出來並算好。</p></div>\n      <div class=\"dg-click\"><small>按這裡</small><span class=\"dg-btn\">匯入 Excel</span></div></div>\n    <div class=\"dg-down\">↓</div>\n    <div class=\"dg-step\"><div class=\"dg-num\">3</div><div><h3>處理「待處理」（缺卡補登）</h3><p>系統列出缺卡、早退的人，這些天先不計薪。</p>\n      <div class=\"dg-sub-flow\"><span class=\"dg-chip\">寄出補登通知</span><span class=\"dg-ar\">→</span><span class=\"dg-chip\">同仁回覆時間</span><span class=\"dg-ar\">→</span><span class=\"dg-chip\">按「補登」填上下班時間</span><span class=\"dg-ar\">→</span><span class=\"dg-chip\">確認金額</span></div></div>\n      <div class=\"dg-click\"><small>左側選單</small><span class=\"dg-btn\">待處理</span><br><span class=\"dg-btn\">補登</span></div></div>\n    <div class=\"dg-down\">↓</div>\n    <div class=\"dg-step\"><div class=\"dg-num\">4</div><div><h3>有獎金或扣款？加在薪資單上</h3><p>例如全勤獎金、勞健保自付額。沒有就跳過這步。</p></div>\n      <div class=\"dg-click\"><small>左側選單</small><span class=\"dg-btn\">薪資明細</span><br><span class=\"dg-btn\">管理加扣項</span></div></div>\n    <div class=\"dg-down\">↓</div>\n    <div class=\"dg-step dg-need\"><div class=\"dg-num\">5</div><div><h3>要改規則？送給主管審核<span class=\"dg-badge dg-w\">需要時才做</span></h3><p>例如時薪調整。改完按「完成編輯」→「送出審核」，<b>主管核准前照舊規則算</b>。</p></div>\n      <div class=\"dg-click\"><small>左側選單</small><span class=\"dg-btn\">規則設定</span><br><span class=\"dg-btn\">編輯規則</span><span class=\"dg-btn\">送出審核</span></div></div>\n    <div class=\"dg-down\">↓</div>\n    <div class=\"dg-step\"><div class=\"dg-num\">6</div><div><h3>印出報表</h3><p>一次產出：每人一頁的薪資單（給同仁）＋主管月報。</p></div>\n      <div class=\"dg-click\"><small>總覽頁</small><span class=\"dg-btn dg-solid\">一鍵產出本月報表</span></div></div>\n    <div class=\"dg-down\">↓</div>\n    <div class=\"dg-step dg-need\"><div class=\"dg-num\">7</div><div><h3>發薪後，申請關帳</h3><p>送出後由主管核准。還有待處理沒補完時，畫面會先提醒你。</p></div>\n      <div class=\"dg-click\"><small>薪資明細頁</small><span class=\"dg-btn\">關帳</span><span class=\"dg-btn\">送出申請</span></div></div>\n    <div class=\"dg-down\">↓</div>\n    <div class=\"dg-step dg-end\"><div class=\"dg-num\">8</div><div><h3>做完，退出檔案</h3><p>一定要退出，其他人才能接著編輯。</p></div>\n      <div class=\"dg-click\"><small>右上角</small><span class=\"dg-btn\">退出檔案</span></div></div>\n  </div>\n\n  <div class=\"dg-tips\">\n    <div class=\"dg-tip\"><b>同一時間只有一個人能改</b>別人正在用時，你打開會是「唯讀」，只能看不能改。</div>\n    <div class=\"dg-tip dg-w\"><b>這兩件事要主管核准</b>① 修改規則（例如時薪）<br>② 關帳</div>\n    <div class=\"dg-tip\"><b>忘記密碼</b>登入畫面按「忘記密碼？」，用復原碼重設；沒有復原碼請找主管。</div>\n  </div></section></div>" },
+    { title: "流程圖：審核主管怎麼用", sum: "第一次建立資料檔與帳號；之後照順序審核申請", html: "<div class=\"dg\"><section class=\"dg-sheet\"><div class=\"dg-who\">審核主管</div>\n  <h2 class=\"dg-title\">審核主管怎麼用</h2>\n  <p class=\"dg-sub\">第一次要先把資料檔和帳號建好；之後主要的工作是「審核」承辦送來的申請。</p>\n\n  <div class=\"dg-once\">\n    <div class=\"dg-tag\">只有第一次：建立資料檔、開帳號給承辦</div>\n    <div class=\"dg-row\">\n      <div class=\"dg-mini\"><b>① 打開網站</b><span>按「第一次使用：建立資料檔」</span></div>\n      <div class=\"dg-harr\">→</div>\n      <div class=\"dg-mini\"><b>② 照畫面 4 步驟</b><span>選存放位置 → 建立帳號 → 保存復原碼 → 匯入班表打卡</span></div>\n      <div class=\"dg-harr\">→</div>\n      <div class=\"dg-mini\"><b>③ 開帳號給承辦</b><span>「帳號管理」→「新增人員」，設臨時密碼交給承辦</span></div>\n      <div class=\"dg-harr\">→</div>\n      <div class=\"dg-mini\"><b>④ 退出檔案</b><span>承辦才能開始使用</span></div>\n    </div>\n  </div>\n\n  <div class=\"dg-flow\">\n    <div class=\"dg-step\"><div class=\"dg-num\">1</div><div><h3>打開網站、登入</h3><p>和承辦一樣，用自己的帳號密碼登入。</p></div>\n      <div class=\"dg-click\"><small>按這裡</small><span class=\"dg-btn dg-solid\">繼續使用上次的資料檔</span></div></div>\n    <div class=\"dg-down\">↓</div>\n    <div class=\"dg-step\"><div class=\"dg-num\">2</div><div><h3>看首頁最上方的「待審核」</h3><p>承辦送來的申請都列在這裡。沒有申請時，這一塊不會出現。</p></div>\n      <div class=\"dg-click\"><small>總覽頁</small><span class=\"dg-btn\">待審核</span><span class=\"dg-btn dg-solid\">審核</span></div></div>\n    <div class=\"dg-down\">↓</div>\n    <div class=\"dg-order\">⚠️ <span><b>由上往下照順序審核</b>（先送的排上面）。如果同時有「規則修改」和「關帳」，<b>先審規則修改</b>，不然差額會變成補發。</span></div>\n    <div class=\"dg-down\">↓</div>\n    <div class=\"dg-branch\">\n      <div class=\"dg-bcard\"><h4>📋 規則修改（例如時薪）</h4><p>畫面會列出「目前 → 修改後」，以及每個月人力成本會差多少錢。</p>\n        <div class=\"dg-dec\"><div class=\"dg-ok\"><b>核准</b>：新規則馬上生效，全部重新計算</div><div class=\"dg-no\"><b>退回</b>：維持原規則，可以寫原因給承辦</div></div></div>\n      <div class=\"dg-bcard\"><h4>🔒 關帳</h4><p>畫面會顯示本月人數，以及還有沒有待處理。</p>\n        <div class=\"dg-dec\"><div class=\"dg-ok\"><b>核准</b>：記下每個人的實發金額；之後再改就列為補發／扣回</div><div class=\"dg-no\"><b>退回</b>：先不關帳，請承辦處理完再申請</div></div></div>\n    </div>\n    <div class=\"dg-down\">↓</div>\n    <div class=\"dg-step\"><div class=\"dg-num\">3</div><div><h3>想看細節？隨時可以查</h3><p>人力成本：各專案每月花多少錢。變更紀錄：誰在什麼時候改了什麼、金額變多少。</p></div>\n      <div class=\"dg-click\"><small>左側選單</small><span class=\"dg-btn\">人力成本</span><span class=\"dg-btn\">變更紀錄</span></div></div>\n    <div class=\"dg-down\">↓</div>\n    <div class=\"dg-step dg-end\"><div class=\"dg-num\">4</div><div><h3>做完，退出檔案</h3><p>其他人才能接著編輯。</p></div>\n      <div class=\"dg-click\"><small>右上角</small><span class=\"dg-btn\">退出檔案</span></div></div>\n  </div>\n\n  <div class=\"dg-tips\">\n    <div class=\"dg-tip\"><b>承辦忘記密碼又沒有復原碼</b>「帳號管理」→ 那個人的「重設密碼」，給他新的臨時密碼。</div>\n    <div class=\"dg-tip dg-w\"><b>打開時是「唯讀」？</b>代表承辦正在編輯。等對方退出，或按「開始編輯」接手後再審核。</div>\n    <div class=\"dg-tip\"><b>建議至少 2 位審核主管</b>主管只有一位時，這位主管忘記密碼又沒有復原碼，就沒人能重設。</div>\n  </div></section></div>" }
+  ];
+  function helpDiagrams() { return HELP_DIAGRAMS.map(function (d) { return fold(d.title, d.sum, d.html, { key: 'help-' + d.title }); }).join(''); }
   function viewHelpRaw() {
-    return pageHead('使用說明', '', '') + '<section class="card help">' +
+    return pageHead('使用說明', '', '') + helpDiagrams() + '<section class="card help">' +
       '<div class="quick"><h2>每月作業</h2><ol>' +
       '<li><b>匯入</b>：於「匯入資料」上傳班表與打卡紀錄（.xlsx、.xls、.csv）。</li>' +
       '<li><b>待處理</b>：發送補登通知並標記已通知。同仁回覆後，按缺卡那一列的「補登」填上下班時間；也可以只匯入有更正的打卡紀錄，系統依員編與日期更新。</li>' +
