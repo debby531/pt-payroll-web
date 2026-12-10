@@ -131,6 +131,45 @@ test('薪資單可新增項目並列印，跨日打卡標示實際日期', async
   await expect(page.locator('#printArea article.simple')).toContainText('測試獎金');
 });
 
+test('人力成本切換單月與期間，各專案使用相同範圍的統計', async ({ page }) => {
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  const dir = path.resolve(__dirname, '../testdata');
+  await page.locator('#hiddenFile').setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
+  await page.locator('#nav [data-tab=boss]').click();
+
+  const month = page.locator('#topMonth select');
+  const monthly = page.locator('table.costsum');
+  const costs = page.locator('table.costbar');
+  const metrics = page.locator('details[data-fold="boss-schedule-metrics"]');
+  const observations = page.locator('.box').filter({ has: page.getByRole('heading', { name: '排班觀察', exact: true }) });
+  for (const [value, label] of [['2026-07', '7 月'], ['2026-08', '8 月'], ['2026-09', '9 月']]) {
+    await month.selectOption(value);
+    await expect(monthly.locator('th.cur')).toHaveText(label);
+    await expect(monthly.locator('xpath=ancestor::section[1]')).toContainText('另有 4 天待處理尚未計入');
+    await expect(costs.locator('thead th')).toHaveText(['專案', '本月成本', '較上月', '薪資', '津貼', '加班費', '人數']);
+    await expect(costs.locator('tbody .hbar b')).toHaveText(await monthly.locator('tbody td.cur').allTextContents());
+  }
+  await month.selectOption('全部');
+  await expect(monthly.locator('th.cur')).toHaveCount(0);
+  await expect(monthly.locator('xpath=ancestor::section[1]')).toContainText('另有 12 天待處理尚未計入');
+  await expect(page.getByRole('heading', { name: '2026 年 7–9 月各專案', exact: true })).toBeVisible();
+  await expect(costs.locator('thead th')).toHaveText(['專案', '期間成本', '佔比', '期間薪資', '期間津貼', '期間加班費']);
+  await expect(costs.locator('tbody .hbar b')).toHaveText(await monthly.locator('tbody td:last-child').allTextContents());
+
+  const more = observations.locator('details');
+  await expect(more.locator('summary')).toContainText(/顯示全部 \d+ 條觀察/);
+  await expect(more.locator('ul')).toBeHidden();
+  await more.locator('summary').click();
+  await expect(more.locator('ul')).toBeVisible();
+  await expect(observations).not.toContainText(/建議|可評估/);
+  await expect(metrics.locator('table')).toBeHidden();
+  await metrics.locator('summary').click();
+  await expect(metrics.locator('table')).toBeVisible();
+  await expect(metrics.locator('thead')).toContainText('加班天數');
+  await expect(metrics.locator('thead')).not.toContainText('加班費占比');
+  await expect(page.getByText('各專案每月人力成本明細', { exact: true })).toHaveCount(0);
+});
+
 test('主管報表：全部月份印總表＋各月月報；單月不顯示累計；薪資單沒有含明細版', async ({ page }) => {
   await page.addInitScript(() => { window.print = () => {}; });
   await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
