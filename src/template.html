@@ -413,6 +413,28 @@ label.radio input{width:18px;height:18px;vertical-align:-3px}
 .small-list li{margin:3px 0}
 td.small{font-size:.85rem}
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.welcome{max-width:880px;margin:24px auto}
+.welcome h1{margin:0 0 4px}
+.welcome .lead{font-size:1.15rem;margin:0 0 16px}
+.wel-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.wel-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;padding:20px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--text);font:inherit;cursor:pointer}
+.wel-card:hover,.wel-card:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.wel-card b{font-size:1.15rem}
+.wel-card span{color:var(--text-2);font-size:.92rem;line-height:1.5}
+.wel-card.primary{background:var(--accent-soft);border-color:var(--accent)}
+.wel-card .wel-ico{color:var(--accent)}
+.wel-last{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 14px;padding:16px 20px;border:2px solid var(--accent);border-radius:var(--radius);background:var(--surface);color:var(--text);font:inherit;font-size:1.05rem;text-align:left;cursor:pointer}
+.wel-last b{display:block;font-size:1.1rem}
+.wel-last .wel-go{margin-left:auto;font-weight:700;color:var(--accent)}
+.wel-note{margin-top:16px}
+@media (max-width:760px){.wel-grid{grid-template-columns:1fr}}
+ol.stepbar{display:flex;gap:6px;list-style:none;padding:0;margin:0 0 12px;flex-wrap:wrap}
+ol.stepbar li{display:flex;align-items:center;gap:6px;font-size:.85rem;color:var(--text-2);padding:4px 10px 4px 4px;border-radius:999px;background:var(--surface-2)}
+ol.stepbar li span{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--line);font-weight:700;font-size:.8rem}
+ol.stepbar li.cur{color:var(--text);font-weight:700;background:var(--accent-soft)}
+ol.stepbar li.cur span{background:var(--accent);color:#fff}
+ol.stepbar li.done span{background:var(--accent-soft);color:var(--accent)}
+.setup-last{max-width:880px;margin:0 0 12px}
 .fixrow{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0}
 .fixrow label,.fixnote{display:flex;flex-direction:column;gap:4px;font-weight:600}
 .fixrow input{font-size:1.1rem;padding:6px 8px}

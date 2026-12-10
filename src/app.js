@@ -742,7 +742,8 @@
   function accountDialog(title, msg, opt) {
     opt = opt || {};
     return new Promise(function (resolve) {
-      openModal('<div class="confirm pwbox"><h2>' + esc(title) + '</h2><p>' + msg + '</p><div class="form col">' +
+      var sb = /^<ol class="stepbar">.*?<\/ol>/.exec(msg), sbh = sb ? sb[0] : ''; if (sb) msg = msg.slice(sbh.length);
+      openModal('<div class="confirm pwbox">' + sbh + '<h2>' + esc(title) + '</h2><p>' + msg + '</p><div class="form col">' +
         '<label>帳號<input type="text" id="acAcct" autocomplete="off" maxlength="30"></label>' +
         '<label>姓名<input type="text" id="acName" maxlength="20"></label>' +
         (opt.role ? '<label>身分<select id="acRole">' + ROLE_ORDER.map(function (r) { return '<option value="' + r + '"' + (r === 'clerk' ? ' selected' : '') + '>' + roleName(r) + '</option>'; }).join('') + '</select><span class="muted small" id="acRoleNote"></span></label>' : '') +
@@ -765,9 +766,9 @@
     });
   }
   /* 顯示復原碼：只出現這一次 */
-  function showRecoveryCode(rc, who) {
+  function showRecoveryCode(rc, who, step) {
     return new Promise(function (resolve) {
-      openModal('<div class="confirm"><h2>復原碼</h2><p>' + esc(who) + ' 的復原碼（只會顯示這一次）：</p><p class="rcode">' + rc + '</p>' +
+      openModal('<div class="confirm">' + (step ? stepBar(step) : '') + '<h2>復原碼</h2><p>' + esc(who) + ' 的復原碼（只會顯示這一次）：</p><p class="rcode">' + rc + '</p>' +
         '<ul><li>忘記密碼時，用帳號與復原碼重設。</li><li>請抄下並妥善保管，不要存在電腦中。</li><li>使用一次後失效，系統會產生新的一組。</li></ul>' +
         '<label class="chk"><input type="checkbox" id="rcChk"> 我已經列印或抄下復原碼</label>' +
         '<div class="row"><button class="btn ghost" id="rcPrint">列印復原碼</button><button class="btn" id="rcOk" disabled>完成</button></div></div>');
@@ -786,8 +787,13 @@
       return rc;
     });
   }
-  function firstAdminDialog(why) {
-    return accountDialog('建立第一位審核主管帳號', why + '<br>第一位帳號為審核主管，其他人員可在「帳號管理」新增。');
+  function firstAdminDialog(why, step) {
+    return accountDialog('建立第一位審核主管帳號', (step ? stepBar(step) : '') + why + '<br>第一位帳號為審核主管，其他人員可在「帳號管理」新增。');
+  }
+  // 建立資料檔的步驟列
+  var SETUP_STEPS = ['選存放位置', '建立你的帳號', '保存復原碼', '匯入班表與打卡'];
+  function stepBar(n) {
+    return '<ol class="stepbar">' + SETUP_STEPS.map(function (t, i) { return '<li class="' + (i + 1 < n ? 'done' : i + 1 === n ? 'cur' : '') + '"><span>' + (i + 1 < n ? '✓' : i + 1) + '</span>' + t + '</li>'; }).join('') + '</ol>';
   }
 
   /* 登入（第 2 版資料檔） */
@@ -1244,25 +1250,38 @@
   // 關閉時不另外寫檔（瀏覽器常來不及寫完，會留下 .crswap 暫存檔）；留下的「使用中」由同帳號重開或 3 分鐘逾時處理
   window.addEventListener('beforeunload', function (e) { if (FILE.key && (FILE.dirty || FILE.saving || rulesPendingApproval()) && !FILE.readonly) { e.preventDefault(); e.returnValue = ''; } });
   ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { if (!document.body.classList.contains('locked')) resetLockTimer(); }, { passive: true }); });
-  function createDataFile() {
+  function createWizard() { // 歡迎畫面「第一次使用」：先說明，再一步一步建立
     if (!CRYPTO_OK) { toast('此瀏覽器不支援加密，請改用 Chrome 或 Edge'); return; }
+    openModal('<div class="confirm">' + stepBar(1) + '<h2>建立資料檔</h2>' +
+      '<p><b>資料檔</b>（.ptdata）就像一個上鎖的保險箱檔案：所有月份的班表、打卡、補登、加扣項和設定都存在裡面，<b>只有輸入帳號密碼才打得開</b>，資料不會上傳到任何地方。</p>' +
+      '<p>接下來會依序：</p><ol><li><b>選存放位置</b>：建議公司指定、有權限控管的資料夾。</li><li><b>建立你的帳號</b>：之後用這組帳號密碼登入。</li><li><b>保存復原碼</b>：忘記密碼時用，請印出或抄下。</li><li><b>匯入班表與打卡</b>。</li></ol>' +
+      (FS_OK ? '' : '<p class="muted small">這個瀏覽器不能自動存檔，建立後會下載資料檔，之後每次修改請按「下載資料檔」。建議改用 Chrome 或 Edge。</p>') +
+      '<div class="row"><button class="btn" id="wzGo">' + (FS_OK ? '選擇存放位置' : '開始') + '</button><button class="btn ghost" id="wzNo">取消</button></div></div>');
+    $('#wzNo').onclick = closeModal;
+    $('#wzGo').onclick = function () { closeModal(); createDataFile(true); };
+  }
+  function createDataFile(wizard) {
+    if (!CRYPTO_OK) { toast('此瀏覽器不支援加密，請改用 Chrome 或 Edge'); return; }
+    wizard = wizard === true;
     var pick = FS_OK ? window.showSaveFilePicker({ suggestedName: 'PT薪資資料.ptdata', types: [{ description: 'PT 薪資資料檔', accept: { 'application/json': ['.ptdata'] } }] }) : Promise.resolve(null);
     pick.then(function (handle) {
-      return firstAdminDialog('之後以個人帳號密碼登入。').then(function (u) {
+      if (handle) rememberFile(handle);
+      return firstAdminDialog('之後以個人帳號密碼登入。', wizard ? 2 : 0).then(function (u) {
         if (!u) return;
         return releaseLock().then(function () { return setupV2(u); }).then(function (rc) {
           FILE.handle = handle; FILE.canAuto = !!handle; FILE.name = handle ? handle.name : 'PT薪資資料.ptdata'; FILE.readonly = false; FILE.lockId = null;
           LOG.unshift({ t: Date.now(), label: '建立薪資資料檔', extra: '第一位審核主管：' + u.acct + ' ' + u.name, by: meText(), added: 0, removed: 0, changes: [], delta: 0 });
-          return showRecoveryCode(rc, u.acct).then(function () {
-            if (handle) return takeLock().then(function () { toast('已建立資料檔'); render(); });
-            downloadDataFile(); render();
+          return showRecoveryCode(rc, u.acct, wizard ? 3 : 0).then(function () {
+            if (handle) return takeLock().then(function () { toast('已建立資料檔'); if (wizard) go('home'); else render(); });
+            downloadDataFile(); if (wizard) go('home'); else render();
           });
         });
       });
     }, function (e) { if (e && e.name !== 'AbortError') toast('無法建立檔案：' + e.message); });
   }
-  function openDataFile() {
+  function openDataFile(h0) {
     if (!CRYPTO_OK) { toast('此瀏覽器不支援解密，請改用 Chrome 或 Edge'); return; }
+    h0 = h0 && h0.getFile ? h0 : null;
     var go2 = function (text, handle, name) {
       var ver = 0; try { var oo = JSON.parse(text); if (oo['格式'] === 'PT兼職薪資資料檔') ver = oo['版本'] || 1; } catch (e) { /* 不是資料檔 */ }
       if (ver >= 2) return releaseLock().then(function () { ME = null; FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; openV2(text, handle, name); });
@@ -1282,9 +1301,10 @@
       });
     };
     var start = function () {
+      if (h0) { h0.getFile().then(function (f) { return f.text(); }).then(function (t) { return go2(t, h0, h0.name); }, function () { forgetFile(); toast('找不到上次的資料檔（可能已搬移或改名），請按「開啟資料檔」重新選擇'); render(); }); return; }
       if (FS_OK) {
         window.showOpenFilePicker({ types: [{ description: 'PT 薪資資料檔', accept: { 'application/json': ['.ptdata'] } }] }).then(function (hs) {
-          var h = hs[0]; return h.getFile().then(function (f) { return f.text(); }).then(function (t) { return go2(t, h, h.name); });
+          var h = hs[0]; rememberFile(h); return h.getFile().then(function (f) { return f.text(); }).then(function (t) { return go2(t, h, h.name); });
         }, function (e) { if (e && e.name !== 'AbortError') toast('無法開啟：' + e.message); });
       } else {
         var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.ptdata,application/json';
@@ -1293,6 +1313,50 @@
       }
     };
     if (DB.imports.length && (!FILE.key || FILE.dirty)) confirmBox('開啟其他資料檔？', '目前畫面上的資料<b>尚未存檔</b>，開啟後會被取代。', '仍要開啟', start); else start();
+  }
+  var LAST_DB = 'pt-payroll', LAST_STORE = 'files';
+  function lastDB() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('no idb')); return; }
+      var rq = indexedDB.open(LAST_DB, 1);
+      rq.onupgradeneeded = function () { rq.result.createObjectStore(LAST_STORE); };
+      rq.onsuccess = function () { resolve(rq.result); }; rq.onerror = function () { reject(rq.error); };
+    });
+  }
+  function lastTx(mode, fn) {
+    return lastDB().then(function (db) { return new Promise(function (resolve, reject) { var tx = db.transaction(LAST_STORE, mode), st = tx.objectStore(LAST_STORE), rq = fn(st); tx.oncomplete = function () { resolve(rq && rq.result); }; tx.onerror = function () { reject(tx.error); }; }); });
+  }
+  function rememberFile(h) { if (h && FS_OK) lastTx('readwrite', function (st) { return st.put(h, 'last'); }).then(null, function () { /* 不支援就不記 */ }); }
+  function forgetFile() { lastTx('readwrite', function (st) { return st.delete('last'); }).then(null, function () { /* 略過 */ }); }
+  function getLastFile() { return FS_OK ? lastTx('readonly', function (st) { return st.get('last'); }).then(function (h) { return h && h.getFile ? h : null; }, function () { return null; }) : Promise.resolve(null); }
+  function openLastFile() {
+    getLastFile().then(function (h) {
+      if (!h) { openDataFile(); return; }
+      var ask = h.requestPermission ? h.requestPermission({ mode: 'readwrite' }) : Promise.resolve('granted');
+      ask.then(function (p) { if (p === 'granted') openDataFile(h); else toast('需要允許存取資料檔才能開啟'); }, function () { openDataFile(); });
+    });
+  }
+  // 歡迎畫面：一打開網站先選要做什麼
+  function welcomeHTML() {
+    var card = function (act, icon, title, desc, primary) {
+      return '<button class="wel-card' + (primary ? ' primary' : '') + '" data-wel="' + act + '"><span class="wel-ico">' + ico(icon) + '</span><b>' + title + '</b><span>' + desc + '</span></button>';
+    };
+    return '<section class="welcome"><h1>PT 兼職薪資核算</h1><p class="lead">要做什麼？</p>' +
+      '<div id="welLast"></div>' +
+      '<div class="wel-grid">' +
+      card('open', 'lock', '開啟資料檔並登入', '平常每月使用。選擇資料檔（.ptdata），再用你的帳號密碼登入。', true) +
+      card('new', 'save', '第一次使用：建立資料檔', '設定存放位置、建立帳號、保存復原碼，再匯入班表與打卡。') +
+      card('trial', 'upload', '只試算，不存檔', '不用登入，直接匯入 Excel 試算。關閉網頁後資料會清除。') +
+      '</div>' +
+      '<p class="muted small wel-note">' + ico('lock') + ' 所有計算都在這台電腦的瀏覽器裡完成，資料不會上傳。資料檔有加密，只有輸入帳號密碼才打得開。<button class="link" data-goto="help">看使用說明</button></p></section>';
+  }
+  function fillWelcomeLast() {
+    var box = $('#welLast'); if (!box) return;
+    getLastFile().then(function (h) {
+      if (!h || !$('#welLast')) return;
+      $('#welLast').innerHTML = '<button class="wel-last" data-wel="last">' + ico('lock') + ' <span>繼續使用上次的資料檔<b>' + esc(h.name) + '</b></span><span class="wel-go">登入 →</span></button>';
+      $('#welLast [data-wel]').onclick = openLastFile;
+    });
   }
   function changePassword() {
     askPassword('變更資料檔密碼：先輸入目前的密碼', '為了安全，請先輸入<b>目前</b>的密碼。', false, { hint: FILE.hint }).then(function (cur) {
@@ -1677,7 +1741,10 @@
     var h = '';
     if (!has) {
       if (!can('edit')) return pageHead('總覽', '', '') + '<p class="muted">無可檢視的薪資資料。</p>';
-      h = '<section class="home-start"><h1>總覽</h1><p class="lead">匯入班表與打卡紀錄（原始 Excel 不需修改）。</p>' +
+      if (!FILE.key && !UI.trial && !DB.imports.length) return welcomeHTML();
+      h = (FILE.key ? '<div class="setup-last">' + stepBar(4) + '<p>資料檔已建立，最後一步：把班表和打卡紀錄拖進下面的框。之後每次修改都會' + (FILE.canAuto ? '自動存檔' : '需要按「下載資料檔」保存') + '。</p></div>' : '') +
+        (UI.trial ? '<p class="alert warn-bg">' + ico('alert') + ' 試算模式：沒有建立資料檔，關閉或重新整理網頁後資料會清除。要保存請按右上角「建立新資料檔」。<button class="link" data-wel="back">回到開始畫面</button></p>' : '') +
+        '<section class="home-start"><h1>總覽</h1><p class="lead">匯入班表與打卡紀錄（原始 Excel 不需修改）。</p>' +
         dropZone(true) + '<p class="muted small">範本請至<button class="link" data-goto="import">匯入資料</button>下載。</p></section>';
       h += dataFileCard();
       if (!FILE.key) h += '<p class="home-privacy muted small">' + ico('lock') + ' 資料只在本機計算，未建立資料檔時關閉頁面會清除。</p>';
@@ -3007,12 +3074,17 @@
     return pageHead('使用說明', '', '') + '<section class="card help">' +
       '<div class="quick"><h2>每月作業</h2><ol>' +
       '<li><b>匯入</b>：於「匯入資料」上傳班表與打卡紀錄（.xlsx、.xls、.csv）。</li>' +
-      '<li><b>待處理</b>：發送補登通知並標記已通知。補登後可只匯入有更正的紀錄，系統依員編與日期更新。</li>' +
+      '<li><b>待處理</b>：發送補登通知並標記已通知。同仁回覆後，按缺卡那一列的「補登」填上下班時間；也可以只匯入有更正的打卡紀錄，系統依員編與日期更新。</li>' +
       '<li><b>薪資明細</b>：核對並列印薪資單（每日算式可在個人薪資明細畫面查看）；發薪後關帳。</li>' +
       '<li><b>人力成本</b>：查看各專案成本並列印主管月報。</li></ol></div>' +
+      '<h2>開始使用與登入</h2><p>打開網站會先看到開始畫面，有三個選擇：</p><ul>' +
+      '<li><b>開啟資料檔並登入</b>（平常每月）：選擇資料檔（.ptdata），輸入你的帳號密碼。用過一次後，Chrome／Edge 會記住，下次直接按「繼續使用上次的資料檔」。</li>' +
+      '<li><b>第一次使用：建立資料檔</b>：照畫面上方的 4 個步驟做：① 選存放位置 → ② 建立你的帳號（第一位是審核主管）→ ③ 保存復原碼 → ④ 匯入班表與打卡。</li>' +
+      '<li><b>只試算，不存檔</b>：不用登入，關閉網頁後資料會清除。之後想保存，可按右上角「建立新資料檔」。</li>' +
+      '<li>忘記密碼：登入畫面按「忘記密碼？」，用帳號與復原碼重設；沒有復原碼請洽審核主管。</li></ul>' +
       '<h2>資料檔</h2><ul>' +
-      '<li>首次使用：匯入後於右上角資料檔選單「建立新資料檔」，設定第一位審核主管。</li>' +
-      '<li>之後：「開啟資料檔」並以個人帳號登入。Chrome／Edge 會自動存檔。</li>' +
+      '<li>資料檔就像上鎖的保險箱檔案：所有月份的資料和設定都在裡面，有加密，只有輸入帳號密碼才打得開。</li>' +
+      '<li>Chrome／Edge 會自動存檔；其他瀏覽器每次修改後請按「下載資料檔」。</li>' +
       '<li>原始 Excel 與資料檔請存放於有權限控管的資料夾。</li></ul>' +
       '<h2>編輯權</h2><ul>' +
       '<li>同一時間僅一人可編輯，其他人為唯讀並自動更新畫面。</li>' +
@@ -3070,6 +3142,10 @@
       b.onclick = f; b.onkeydown = function (e) { if (e.target === r && e.key === 'Enter') f(); };
     });
     var bb = $('#bundleBtn'); if (bb) bb.onclick = bundleDialog;
+    $$('#view [data-wel]').forEach(function (b) { var a = b.dataset.wel; if (a === 'last') return; b.onclick = function () {
+      if (a === 'open') openDataFile(); else if (a === 'new') createWizard(); else if (a === 'trial') { UI.trial = true; render(); } else if (a === 'back') { UI.trial = false; render(); }
+    }; });
+    fillWelcomeLast();
     document.querySelectorAll('[data-paytab]').forEach(function (b) { b.onclick = function () { UI.payTab = b.dataset.paytab; UI.dPage = 0; render(); }; });
     document.querySelectorAll('[data-pick]').forEach(function (b) { b.onclick = function () { selectPayPerson(b.dataset.pick, true); }; });
     var msl = $('#msList'); if (msl) { msl.scrollTop = UI.msScroll || 0; var on = msl.querySelector('.on'); if (on && (on.offsetTop < msl.scrollTop || on.offsetTop > msl.scrollTop + msl.clientHeight - 30)) on.scrollIntoView({ block: 'nearest' }); msl.onscroll = function () { UI.msScroll = msl.scrollTop; }; }
