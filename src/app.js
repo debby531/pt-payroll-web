@@ -1449,35 +1449,49 @@
     return Object.keys(DB.punch).map(function (k) { return DB.punch[k]; }).filter(function (r) { return isFix(r) && (!m || m === '全部' || r.date.slice(0, 7) === m); })
       .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.eid < b.eid ? -1 : 1; });
   }
-  function fixT(sec) { if (sec == null) return '—'; var d = Math.floor(sec / 86400), r = sec - d * 86400; return pad(Math.floor(r / 3600)) + ':' + pad(Math.floor(r % 3600 / 60)) + (d > 0 ? '（隔天）' : ''); }
+  function fixT(sec) {
+    if (sec == null) return '—';
+    var day = Math.floor(sec / 86400), time = sec - day * 86400;
+    var offset = day === 1 ? '（隔天）' : day > 1 ? '（+' + day + ' 天）' : day < 0 ? '（前 ' + (-day) + ' 天）' : '';
+    return pad(Math.floor(time / 3600)) + ':' + pad(Math.floor(time % 3600 / 60)) + offset;
+  }
+  function fixDate(date, sec) { return serialToParts(isoToDay(date) + Math.floor(sec / 86400)).iso; }
   function fixLine(r) { return shortDate(r.date) + ' ' + esc(r.eid) + ' ' + esc(mask(r.name)) + '：上班 ' + fixT(r.inSec) + '、下班 ' + fixT(r.outSec) + (r.fix && r.fix.note ? '（' + esc(r.fix.note) + '）' : ''); }
-  function fixDialog(eid, date) {
+  function fixDialog(eid, date, draft) {
     if (!need('edit', '補登打卡')) return;
     var k = eid + '|' + date, d = R.days.find(function (x) { return x.eid === eid && x.date === date; }); if (!d) return;
     var old = DB.punch[k], tIn = d.punchIn != null ? fixT(d.punchIn % 86400).slice(0, 5) : '', tOut = d.punchOut != null ? fixT(d.punchOut % 86400).slice(0, 5) : '';
+    draft = draft || { inDate: fixDate(date, d.punchIn ?? 0), outDate: fixDate(date, d.punchOut ?? (d.shiftEnd || 0) * 60), inTime: tIn, outTime: tOut, note: '' };
     openModal('<div class="confirm fixbox"><h2>補登打卡</h2><p><b>' + esc(mask(d.name)) + '</b> ' + esc(d.eid) + '・' + shortDate(d.date) + '（' + d.wk + '）・班表 ' + esc(shiftText(d.raw)) + '</p>' +
       '<p class="muted small">目前打卡：上班 ' + (d.punchIn != null ? PT.secText(d.punchIn, d.date) : '—') + '、下班 ' + (d.punchOut != null ? PT.secText(d.punchOut, d.date) : '—') + '</p>' +
-      '<div class="fixrow"><label>上班打卡<input type="time" id="fxIn" value="' + tIn + '"></label><label>下班打卡<input type="time" id="fxOut" value="' + tOut + '"></label></div>' +
-      '<label class="fixnote">補登依據（選填）<input type="text" id="fxNote" maxlength="60" placeholder="例如：同仁 LINE 回覆、主管確認"></label>' +
-      '<p class="muted small">下班時間早於上班時間，視為隔天（跨日班）。補登會記入變更紀錄；原始打卡檔不會被修改。</p><p class="bad small" id="fxErr"></p>' +
+      '<div class="fixrow"><label>上班日期<input type="date" id="fxInDate" value="' + esc(draft.inDate) + '"></label><label>上班打卡<input type="time" id="fxIn" value="' + esc(draft.inTime) + '"></label>' +
+      '<label>下班日期<input type="date" id="fxOutDate" value="' + esc(draft.outDate) + '"></label><label>下班打卡<input type="time" id="fxOut" value="' + esc(draft.outTime) + '"></label></div>' +
+      '<label class="fixnote">補登依據（選填）<input type="text" id="fxNote" maxlength="60" value="' + esc(draft.note) + '" placeholder="例如：同仁 LINE 回覆、主管確認"></label>' +
+      '<p class="muted small">補登會記入變更紀錄；原始打卡檔不會被修改。</p><p class="bad small" id="fxErr" role="alert"></p>' +
       '<div class="row"><button class="btn" id="fxNext">下一步</button><button class="btn ghost" id="fxNo">取消</button></div></div>');
     $('#fxNo').onclick = closeModal;
-    var toSec = function (v, keep, keepSec) { if (!v) return null; if (v === keep && keepSec != null) return keepSec % 86400; var x = v.split(':'); return (+x[0]) * 3600 + (+x[1]) * 60; };
+    var toSec = function (day, time, originalTime, originalSec) {
+      var offset = (isoToDay(day) - isoToDay(date)) * 86400;
+      if (time === originalTime && originalSec != null) return offset + originalSec - Math.floor(originalSec / 86400) * 86400;
+      var parts = time.split(':');
+      return offset + (+parts[0]) * 3600 + (+parts[1]) * 60;
+    };
     $('#fxNext').onclick = function () {
-      var vi = $('#fxIn').value, vo = $('#fxOut').value, note = $('#fxNote').value.trim();
-      if (!vi || !vo) { $('#fxErr').textContent = '請填上班和下班時間。'; return; }
-      var inSec = toSec(vi, tIn, d.punchIn), outSec = toSec(vo, tOut, d.punchOut);
-      if (outSec <= inSec) outSec += 86400;
+      var next = { inDate: $('#fxInDate').value, outDate: $('#fxOutDate').value, inTime: $('#fxIn').value, outTime: $('#fxOut').value, note: $('#fxNote').value.trim() };
+      if (!next.inDate || !next.outDate || !next.inTime || !next.outTime) { $('#fxErr').textContent = '請填上班和下班的日期與時間。'; return; }
+      var inSec = toSec(next.inDate, next.inTime, tIn, d.punchIn), outSec = toSec(next.outDate, next.outTime, tOut, d.punchOut), note = next.note;
+      if (!Number.isFinite(inSec) || !Number.isFinite(outSec)) { $('#fxErr').textContent = '請確認上班和下班的日期與時間。'; return; }
+      if (outSec <= inSec) { $('#fxErr').textContent = '下班的日期與時間必須晚於上班。'; return; }
       var rec = { eid: eid, name: (old && old.name) || d.name, proj: (old && old.proj) || d.home, date: date, inSec: inSec, outSec: outSec, src: FIX_SRC,
         fix: { at: Date.now(), by: meText(), note: note, prevIn: old ? old.inSec : null, prevOut: old ? old.outSec : null, prevSrc: old ? old.src : '' } };
       var p2 = Object.assign({}, DB.punch); p2[k] = rec;
       var d2 = PT.computeAll(DB.sched, p2, S).days.find(function (x) { return x.eid === eid && x.date === date; });
       var res = d2 && d2.status === 'ok' ? '這天會改為<b>計薪 ' + money(d2.wage + d2.allowance + d2.otPay) + ' 元</b>（薪資＋津貼＋加班費）。' : '補登後這天仍是「' + esc(d2 ? PT.STATUS[d2.status].label : '待處理') + '」' + (d2 && d2.reason ? '：' + esc(d2.reason) : '') + '，不會計薪。';
-      openModal('<div class="confirm fixbox"><h2>確認補卡時間</h2><p class="fixconfirm">上班 <b>' + fixT(inSec) + '</b>　下班 <b>' + fixT(outSec) + '</b></p>' +
+      openModal('<div class="confirm fixbox"><h2>確認補卡時間</h2><p class="fixconfirm">上班 <b>' + esc(next.inDate) + ' ' + fixT(inSec) + '</b><br>下班 <b>' + esc(next.outDate) + ' ' + fixT(outSec) + '</b></p>' +
         '<p>' + esc(mask(d.name)) + ' ' + esc(d.eid) + '・' + shortDate(d.date) + '（' + d.wk + '）・班表 ' + esc(shiftText(d.raw)) + (note ? '<br>補登依據：' + esc(note) : '') + '</p><p>' + res + '</p>' +
         '<div class="row"><button class="btn" id="fxOk">確定補登</button><button class="btn ghost" id="fxBack">返回修改</button><button class="btn ghost" id="fxNo2">取消</button></div></div>');
       $('#fxNo2').onclick = closeModal;
-      $('#fxBack').onclick = function () { fixDialog(eid, date); };
+      $('#fxBack').onclick = function () { fixDialog(eid, date, next); };
       $('#fxOk').onclick = function () {
         DB.punch[k] = rec;
         commit('手動補登', eid + ' ' + rec.name + ' ' + shortDate(date) + '：上班 ' + fixT(inSec) + '、下班 ' + fixT(outSec) + (note ? '（' + note + '）' : ''));
@@ -1973,8 +1987,7 @@
     var oneAct = acts.length === 1 && !items.some(function (d) { return d.unknownNotes && d.unknownNotes.length === 1; });
     var desc = isMiss ? (items.length ? '<b>處理方式：</b><b>手動輸入</b>補登資料或<b>重新匯入</b>補登打卡檔案' : '') :
       (oneAct ? g.desc + ' <b>處理方式：</b>' + esc(acts[0]) : g.desc);
-    var nSent = items.filter(function (d) { return UI.notified[d.eid + '|' + d.date]; }).length;
-    var bt = g.title, bs = items.length ? items.length + ' 筆' + (isMiss ? '・已通知 ' + nSent + '／' + items.length : '') : '';
+    var bt = g.title, bs = !isMiss && items.length ? items.length + ' 筆' : '';
     var body = desc ? '<p class="muted small box-desc">' + desc + '</p>' : '';
     if (g.st[0] === 'badcell' && editable) body += '<p class="row"><button class="btn ghost sm" id="copyPM">' + ico('copy') + ' 複製「班表問題」給專案主管</button>' + tip('依專案整理，方便專案主管確認或修正班表。') + '</p>';
     if (!items.length) return '<section class="pending-page">' + h + box(bt, bs, body + '<p class="muted">無符合資料。</p>') + fixBox(UI.month) + '</section>';

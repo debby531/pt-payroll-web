@@ -143,17 +143,29 @@ test('缺卡按「補登」：確認時間與金額、列印前再確認、可�
   await expect(kpi.filter({ hasText: '待補登' })).toContainText('12 筆');
   await page.locator('#topMonth select').selectOption('2026-09');
   await page.locator('#nav [data-tab=pending]').click();
+  await expect(page.locator('.pending-page .box-head').filter({ hasText: '缺卡' }).locator('.box-sum')).toHaveCount(0);
   // P0012 9/3 班表 19:30–24 缺上班卡；補登 19:30、24:00
   await page.locator('[data-fixadd="P0012|2026-09-03"]').click();
   const modal = page.locator('#modalBody');
+  await expect(modal.locator('#fxInDate')).toHaveValue('2026-09-03');
+  await expect(modal.locator('#fxOutDate')).toHaveValue('2026-09-04');
   await expect(modal.locator('#fxOut')).toHaveValue('00:00'); // 已有的下班卡先帶入
   await modal.locator('#fxIn').fill('19:30');
   await modal.locator('#fxNote').fill('同仁 LINE 回覆');
+  await modal.locator('#fxOutDate').fill('2026-09-03');
+  await modal.locator('#fxNext').click();
+  await expect(modal.locator('#fxErr')).toHaveText('下班的日期與時間必須晚於上班。');
+  await modal.locator('#fxOutDate').fill('2026-09-04');
+  await modal.locator('#fxNext').click();
+  await modal.locator('#fxBack').click();
+  await expect(modal.locator('#fxIn')).toHaveValue('19:30');
+  await expect(modal.locator('#fxOutDate')).toHaveValue('2026-09-04');
+  await expect(modal.locator('#fxNote')).toHaveValue('同仁 LINE 回覆');
   await modal.locator('#fxNext').click();
   // 第一次確認：先確認補卡時間，再顯示金額
   // 手算：休 19:30–20:00；薪資 196×1 + 200×3 = 796；津貼 20×2 + 30×2 = 100；無加班 → 896 元
-  await expect(modal.locator('.fixconfirm')).toContainText('上班 19:30');
-  await expect(modal.locator('.fixconfirm')).toContainText('下班 00:00（隔天）');
+  await expect(modal.locator('.fixconfirm')).toContainText('上班 2026-09-03 19:30');
+  await expect(modal.locator('.fixconfirm')).toContainText('下班 2026-09-04 00:00（隔天）');
   await expect(modal).toContainText('計薪 896 元');
   await modal.locator('#fxOk').click();
   await expect(page.locator('[data-fixadd="P0012|2026-09-03"]')).toHaveCount(0);

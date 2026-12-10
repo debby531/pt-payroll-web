@@ -497,9 +497,9 @@ ol.stepbar li.cur{color:var(--text);font-weight:700;background:var(--accent-soft
 ol.stepbar li.cur span{background:var(--accent);color:#fff}
 ol.stepbar li.done span{background:var(--accent-soft);color:var(--accent)}
 .setup-last{max-width:880px;margin:0 0 12px}
-.fixrow{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0}
+.fixrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:8px 0}
 .fixrow label,.fixnote{display:flex;flex-direction:column;gap:4px;font-weight:600}
-.fixrow input{font-size:1.1rem;padding:6px 8px}
+.fixrow input{width:100%;min-width:0;font-size:1.1rem;padding:6px 8px}
 .fixnote{margin:6px 0}
 .fixnote input{font-weight:400;padding:6px 8px}
 .fixconfirm{font-size:1.25rem;background:var(--accent-soft);border-radius:10px;padding:10px 14px}
