@@ -1973,8 +1973,7 @@
       (showNotice ? '<select data-filtersel="pendStatus" aria-label="通知狀態"><option value="">所有通知狀態</option><option value="pending"' + (UI.pendStatus === 'pending' ? ' selected' : '') + '>待通知</option><option value="sent"' + (UI.pendStatus === 'sent' ? ' selected' : '') + '>已通知</option></select>' : '') +
       (showNotice && editable ? '<button class="btn" data-sendnotice="' + esc(UI.month) + '"' + (un ? '' : ' disabled') + '>' + ico('mail') + ' 查看補登通知' + (un ? '（' + un + ' 筆）' : '') + '</button>' +
         '<button class="btn ghost" id="copyNotice"' + (un ? '' : ' disabled') + '>' + ico('copy') + ' 複製整份名單</button>' : '') +
-      (can('export') ? '<button class="btn ghost" data-export="1">匯出 Excel</button>' : '') +
-      (showNotice ? (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : (can('rules') ? '<button class="btn ghost" data-goto="rules" data-rsec="發薪日與補登通知">設定發薪日</button>' : '')) : '') +
+      (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : '') +
       (editable ? tip('同仁回覆後，按缺卡那一列的「補登」填上下班時間；也可以重新匯入更新後的打卡檔。通知傳送後標記已通知。') : '');
     var h = pageHead('待處理', '', tools);
     if (!gs.length) return '<section class="pending-page">' + h + '<p class="muted">無待處理資料。</p>' + fixBox(UI.month) + '</section>';
