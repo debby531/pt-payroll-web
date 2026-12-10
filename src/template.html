@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
-<title>PT 薪資核算</title>
+<title>PT薪資核算</title>
 <style>
 :root{
   color-scheme: light;
@@ -471,21 +471,25 @@ td.small{font-size:.85rem}
 .dg .dg-sheet{padding:24px 28px}
 @media (max-width:900px){.dg .dg-step{grid-template-columns:52px 1fr}.dg .dg-click{grid-column:1/-1;justify-self:start;text-align:left}.dg .dg-row{flex-direction:column}.dg .dg-harr{transform:rotate(90deg);justify-content:center}.dg .dg-tips,.dg .dg-branch{grid-template-columns:1fr}}
 @media print{.dg{overflow:visible}}
-.welcome{max-width:880px;margin:24px auto}
-.welcome h1{margin:0 0 4px}
-.welcome .lead{font-size:1.15rem;margin:0 0 16px}
-.wel-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
-.wel-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;padding:20px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--text);font:inherit;cursor:pointer}
-.wel-card:hover,.wel-card:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-.wel-card b{font-size:1.15rem}
-.wel-card span{color:var(--text-2);font-size:.92rem;line-height:1.5}
-.wel-card.primary{background:var(--accent-soft);border-color:var(--accent)}
-.wel-card .wel-ico{color:var(--accent)}
-.wel-last{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 14px;padding:16px 20px;border:2px solid var(--accent);border-radius:var(--radius);background:var(--surface);color:var(--text);font:inherit;font-size:1.05rem;text-align:left;cursor:pointer}
-.wel-last b{display:block;font-size:1.1rem}
-.wel-last .wel-go{margin-left:auto;font-weight:700;color:var(--accent)}
-.wel-note{margin-top:16px}
-@media (max-width:760px){.wel-grid{grid-template-columns:1fr}}
+.welcome{width:100%;max-width:640px;margin:auto}
+.welcome h1{margin:0 0 28px;text-align:left;font-size:28px;font-weight:700}
+.wel-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.wel-card{display:grid;grid-template-columns:48px minmax(0,1fr) 14px;grid-template-rows:auto auto;align-items:center;gap:4px 14px;min-width:0;padding:24px 28px;text-align:left;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;cursor:pointer;transition:background-color .15s ease}
+.wel-card.primary{border-color:var(--accent)}
+.wel-card::after{content:"";grid-area:1 / 3 / span 2;justify-self:center;width:10px;height:10px;color:var(--text-2);border-top:2px solid currentColor;border-right:2px solid currentColor;transform:rotate(45deg)}
+.wel-card:hover{background:var(--surface-2)}
+.wel-card:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.wel-card b{grid-area:1 / 2;font-size:17px;font-weight:700}
+.wel-card span:last-child{grid-area:2 / 2;color:var(--text-2);font-size:14px;line-height:1.5}
+.wel-card .wel-ico{grid-area:1 / 1 / span 2;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:var(--surface-2);color:var(--accent);font-size:1.25rem}
+.wel-card.primary .wel-ico{background:light-dark(var(--accent),var(--accent-soft));color:light-dark(var(--accent-ink),var(--text))}
+.welcome .wel-note.small{display:flex;align-items:baseline;gap:.35em;width:100%;margin:24px 0 0;font-size:13px;color:var(--text-2)}
+.app:has(#view .welcome){grid-template-columns:minmax(0,1fr);background:var(--surface-2)}
+.app:has(#view .welcome) :is(#sidebar,.topbar){display:none}
+#view:has(> .welcome){display:flex;flex:1 0 auto;padding-block:24px}
+@media (min-width:681px){.wel-card br{display:none}}
+@media (max-width:480px){.wel-card{padding-inline:16px;column-gap:10px}}
+@media (prefers-reduced-motion:reduce){.wel-card{transition:none}}
 ol.stepbar{display:flex;gap:6px;list-style:none;padding:0;margin:0 0 12px;flex-wrap:wrap}
 ol.stepbar li{display:flex;align-items:center;gap:6px;font-size:.85rem;color:var(--text-2);padding:4px 10px 4px 4px;border-radius:999px;background:var(--surface-2)}
 ol.stepbar li span{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--line);font-weight:700;font-size:.8rem}
@@ -493,9 +497,9 @@ ol.stepbar li.cur{color:var(--text);font-weight:700;background:var(--accent-soft
 ol.stepbar li.cur span{background:var(--accent);color:#fff}
 ol.stepbar li.done span{background:var(--accent-soft);color:var(--accent)}
 .setup-last{max-width:880px;margin:0 0 12px}
-.fixrow{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0}
+.fixrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:8px 0}
 .fixrow label,.fixnote{display:flex;flex-direction:column;gap:4px;font-weight:600}
-.fixrow input{font-size:1.1rem;padding:6px 8px}
+.fixrow input{width:100%;min-width:0;font-size:1.1rem;padding:6px 8px}
 .fixnote{margin:6px 0}
 .fixnote input{font-weight:400;padding:6px 8px}
 .fixconfirm{font-size:1.25rem;background:var(--accent-soft);border-radius:10px;padding:10px 14px}
@@ -554,11 +558,9 @@ table.days-s td,table.days-s th{padding:4px 6px}
   .rules2 h3{margin:4px 0}
   .rate-tbl td,.rate-tbl th{padding:1px 6px}
   .alert{padding:5px 10px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .slip.simple{font-size:10pt}
   .legend-line,.status-line{-webkit-print-color-adjust:exact;print-color-adjust:exact;padding:3px 8px}
   .slip.detail h3.pb{page-break-before:always}
   tfoot{display:table-row-group}
-  .slip.simple h3{margin:8px 0 4px}
   .two-col{grid-template-columns:1fr 1fr;gap:8px}
   table.days-s td,table.days-s th{padding:2px 5px;font-size:8.5pt}
   .card{border:0;box-shadow:none;padding:0;margin:0}
@@ -571,21 +573,6 @@ table.days-s td,table.days-s th{padding:4px 6px}
   .slip .mtile{padding:6px 10px}
   .slip .mtile b{font-size:14pt}
   .slip table td,.slip table th{padding:3px 6px}
-  .boss{font-size:8.5pt}
-  .boss+.boss{page-break-before:always}
-  .boss .status-line{font-size:8.5pt;margin:4px 0}
-  .boss .tbl-wrap{margin:3px 0}
-  .boss p.muted.small{margin:2px 0}
-  .boss .tiles.small{grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0}
-  .boss .mtile{padding:6px 10px}
-  .boss .mtile b{font-size:13pt}
-  .boss-hero{padding:10px 14px;margin:0 0 6px}
-  .boss h3{margin:8px 0 4px;font-size:10.5pt}
-  .boss .rk-row{padding:2px 0}
-  .boss .rk-bar{height:10px}
-  .boss table td,.boss table th{padding:1px 6px}
-  .boss .insight{font-size:10pt;padding:5px 10px;margin:4px 0}
-  .boss .note{padding:5px 10px}
   .appendix ul{margin:2px 0 6px;padding-left:18px}
   .ap-day{page-break-inside:avoid}
   .tbl-wrap{overflow:visible;border:0}
@@ -594,7 +581,6 @@ table.days-s td,table.days-s th{padding:4px 6px}
   tr{page-break-inside:avoid}
   .tile,.mtile,.boss-hero,.insight,.note,.slip-rules{box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .tr-bar b,.rk-bar b,.tag{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .boss h3{margin-top:10px}
   .hero-num{font-size:26pt}
   button{display:none!important}
 }
@@ -663,7 +649,7 @@ details.fold .f-body{padding:10px 16px 14px}
 .menu-list{display:flex;flex-direction:column;gap:2px;width:220px;padding:8px}
 #setMenu .fm-panel{width:220px}
 .badge[hidden]{display:none}
-@media screen and (max-width:640px){#importBtn{order:2}#setMenu.filechip{order:2;flex-basis:auto}}
+@media screen and (max-width:640px){#setMenu.filechip{order:2;flex-basis:auto}.topbar .tb-more{order:3}}
 /* ==== 第 2 批：表格 ==== */
 .tbl-wrap.tall{max-height:72vh;overflow:auto}
 .pay td.num,.daily td.num{font-variant-numeric:tabular-nums}
@@ -699,12 +685,11 @@ table.pend tr.done td .bad{color:var(--text-2)}
 html{font-size:14px}
 body{background:var(--bg)}
 .app{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100vh}
-body.side-mini .app{grid-template-columns:56px minmax(0,1fr)}
 #sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:var(--surface-2);border-right:1px solid var(--line);overflow-y:auto}
 .sb-brand{padding:14px 16px 10px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
 .sb-brand b{font-size:1.05rem}
-.sb-brand .ver{font-size:.75rem;color:var(--text-2);background:none;padding:0}
-#sidebar nav#nav{display:flex;flex-direction:column;gap:1px;padding:8px;max-width:none;margin:0;overflow:visible}
+#sidebar nav#nav{display:flex;flex:1 0 auto;flex-direction:column;gap:1px;padding:8px;max-width:none;margin:0;overflow:visible}
+#sidebar .sb-settings{display:flex;flex-direction:column;gap:1px;margin-top:auto}
 .sb-group{font-size:.75rem;color:var(--text-2);padding:12px 10px 4px;letter-spacing:.05em}
 #sidebar nav#nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;border-left:3px solid transparent;border-radius:4px;background:none;padding:8px 10px;font-size:.95rem;color:var(--text);cursor:pointer;white-space:nowrap}
 #sidebar nav#nav button:hover:not(:disabled){background:var(--surface-2)}
@@ -713,15 +698,6 @@ body.side-mini .app{grid-template-columns:56px minmax(0,1fr)}
 #sidebar nav#nav button .ico{opacity:.8}
 #sidebar .badge{margin-left:auto}
 .sb-st{margin-left:auto;color:var(--good);font-weight:700}
-.sb-foot{margin-top:auto;padding:8px;border-top:1px solid var(--line)}
-.sb-foot p{margin:4px 8px 8px}
-.sb-arrow{display:inline-block;width:1.2em;text-align:center}
-body.side-mini .lbl,body.side-mini .sb-foot p{display:none}
-body.side-mini #sidebar nav#nav button{justify-content:center;padding:10px 0}
-body.side-mini .sb-arrow{transform:rotate(180deg)}
-body.side-mini #sidebar .badge{position:absolute;margin:-14px 0 0 18px;transform:scale(.8)}
-body.side-mini .sb-brand{padding:14px 0;align-items:center}
-body.side-mini .sb-brand::before{content:"PT";font-weight:800}
 .app-main{min-width:0;display:flex;flex-direction:column}
 .topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 20px;background:var(--surface);border-bottom:1px solid var(--line)}
 .tb-gap{flex:1}
@@ -736,6 +712,11 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
 .ph-sum{color:var(--text-2)}
 .ph-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ph-tools input[type=search]{min-width:240px}
+.app:has(.trial-start) #fileChip{display:none}
+.trial-start .trial-templates{margin-block:10px 24px;gap:16px}
+.trial-start .trial-save h2{margin:0}
+.trial-start .trial-save p{margin:4px 0 10px}
+.trial-start .home-privacy{max-width:none;margin-top:24px}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-bottom:12px}
 .panel h2:first-child{margin-top:0}
 .panel.flush-top{border-top-left-radius:0}
@@ -746,6 +727,42 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
 .stat span{color:var(--text-2);font-size:.85rem}
 .stat b{font-size:1.35rem;font-variant-numeric:tabular-nums}
 .stat.warn b{color:var(--bad)}
+.stat.stat-primary b{font-size:clamp(1.5rem,3vw,2rem);line-height:1.2}
+.stat.stat-zero :is(span,b){color:var(--text-2);opacity:.85}
+.stat .stat-change{color:var(--text);font-weight:600}
+.home-cost-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.home-cost > p,.home-project-cost > p{margin:0}
+.home-cost-layout{display:grid;grid-template-columns:11.25rem max-content;align-items:center;gap:12px}
+.home-cost-ring{display:grid;place-items:center;inline-size:11.25rem;max-inline-size:100%}
+.home-cost-ring > *{grid-area:1/1}
+.home-cost-ring svg{display:block;width:100%;fill:none;stroke-width:16;transform:rotate(-90deg)}
+.home-cost-total{text-align:center;font-variant-numeric:tabular-nums}
+.home-cost-total span{display:block;color:var(--text-2);font-size:.85rem}
+.home-cost-total strong{display:block;color:var(--text);font-size:1.25rem}
+.home-cost-details{display:grid;grid-template-columns:repeat(3,max-content);gap:6px 8px;margin:0}
+.home-cost-details > div{display:contents}
+.home-cost-details dt::before{content:"";display:inline-block;width:.7em;height:.7em;margin-inline-end:.5em;border-radius:2px}
+.home-cost-ring circle:nth-child(1){stroke:var(--s1)}
+.home-cost-ring circle:nth-child(2){stroke:var(--s2)}
+.home-cost-ring circle:nth-child(3){stroke:var(--s3)}
+.home-cost-details > :nth-child(1) dt::before{background:var(--s1)}
+.home-cost-details > :nth-child(2) dt::before{background:var(--s2)}
+.home-cost-details > :nth-child(3) dt::before{background:var(--s3)}
+.home-cost-details dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.home-cost-details dd:last-child{color:var(--text-2)}
+.home-project-ranking{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;align-items:center;gap:8px 10px;list-style:none;margin:0;padding:0}
+.home-project-ranking li{display:contents}
+.home-project-track{display:block;overflow:hidden;height:10px;border-radius:4px;background:var(--surface-2)}
+.home-project-track > span{display:block;height:100%}
+.home-project-amount{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.home-project-more{margin-top:10px}
+@media screen and (max-width:1050px){
+  .home-cost-row{grid-template-columns:minmax(0,1fr);gap:0}
+}
+@media screen and (max-width:600px){
+  .home-cost-layout{grid-template-columns:minmax(0,1fr);gap:12px}
+  .home-cost-ring,.home-cost-details{justify-self:center}
+}
 /* 次分頁 */
 .subtabs{display:flex;gap:20px;border-bottom:1px solid var(--line);margin:0;overflow-x:auto}
 .subtabs button{border:0;border-bottom:3px solid transparent;background:none;padding:9px 2px;cursor:pointer;color:var(--text-2);white-space:nowrap}
@@ -756,7 +773,7 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
 .drop{padding:14px}
 .drop.big{padding:36px 16px}
 /* 小螢幕：側欄自動變窄條（不另外設計手機版） */
-@media screen and (max-width:900px){.app{grid-template-columns:56px minmax(0,1fr)}#sidebar .lbl,#sidebar .sb-foot p{display:none}#sidebar nav#nav button{justify-content:center;padding:10px 0}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media screen and (max-width:900px){.app{grid-template-columns:56px minmax(0,1fr)}#sidebar .lbl{display:none}#sidebar nav#nav button{justify-content:center;padding:10px 0}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media print{#sidebar,.topbar,.page-head,.subtabs{display:none!important}.app{display:block}}
 /* ==== 薪資明細：左右兩欄 ==== */
 .md{display:grid;grid-template-columns:clamp(210px,24%,300px) minmax(0,1fr);gap:20px;align-items:start;margin-top:12px}
@@ -846,7 +863,7 @@ body.side-mini .sb-brand::before{content:"PT";font-weight:800}
   .stat:nth-child(-n+2){border-bottom:1px solid var(--line)}
 }
 @media screen and (max-width:1150px){.md-list{position:static;max-height:calc(100vh - 180px)}}
-@media screen and (min-width:901px) and (max-width:1150px){body:not(.side-mini) .app{grid-template-columns:176px minmax(0,1fr)}}
+@media screen and (min-width:901px) and (max-width:1150px){.app{grid-template-columns:176px minmax(0,1fr)}}
 @media screen and (max-width:760px){
   #view,.topbar{padding-inline:12px}
   #modal{padding:12px 8px}
@@ -909,6 +926,13 @@ h2.grp{border-left-color:var(--line)}
 .box-body>.tbl-wrap:first-child{margin-top:-12px}
 .box-desc{margin:0 0 10px}
 .box-body>.tbl-wrap table{margin:0}
+.import-months .box-head{padding-inline-start:8px}
+.import-months .import-hold{padding-inline:0;color:var(--bad);text-decoration:none}
+@media screen and (min-width:641px){
+  .import-months table{table-layout:fixed}
+  .import-months thead th:first-child{width:24%}
+  .import-months .num{text-align:center}
+}
 /* ==== 薪資單：實發一行＋應發明細 ==== */
 .paybox2{margin:6px 0 12px}
 .pb-netline{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 8px;padding:10px 0;border-bottom:2px solid var(--text)}
@@ -942,7 +966,8 @@ table.costbar td small{color:var(--text-2)}
 .stat small{color:var(--text-2);font-size:.78rem}
 .tb-more{position:relative}
 .tb-more>summary{min-width:36px;text-align:center;font-weight:700;letter-spacing:.1em}
-.tb-more .fm-panel{right:0;width:220px}
+.tb-more .fm-panel{right:0;left:auto;width:220px}
+@media screen and (max-width:760px){.topbar .tb-more{margin-inline-start:auto}}
 .progcard .box-body{padding:4px 16px}
 /* ==== 企業系統整理：小圓角、清楚的按鈕、規則設定 ==== */
 :root{--radius:3px}
@@ -1002,7 +1027,7 @@ table.rtable tr.off td{color:var(--text-2)}
 .pwbox input[type=password],.pwbox input[type=text]{width:100%;min-height:38px;padding:6px 10px;border:1px solid var(--line);border-radius:3px;background:var(--surface);color:var(--text);font:inherit}
 .pwbox input:focus{outline:2px solid var(--accent);outline-offset:0}
 /* ==== 右上角選單與退出檔案 ==== */
-#userChip[hidden],#exitBtn[hidden],#editBtn[hidden]{display:none!important}
+#userChip[hidden]{display:none!important}
 .user-chip{display:inline-flex;align-items:center;gap:6px}
 .fm-info{display:flex;flex-direction:column;gap:2px;padding:0 0 10px;margin:0 0 10px;border-bottom:1px solid var(--line);font-size:.85rem;color:var(--text-2)}
 .fm-info b{color:var(--text);font-size:.95rem}
@@ -1034,7 +1059,7 @@ table.rtable tr.off td{color:var(--text-2)}
   /* 次要文字 */
   .small,td.small,.muted.small,.box-sum,.rs-sec .box-sum,.stat span,.t-label,.t-sub,.mtile span,.mtile em,.side-lab,.legend-line,.legend span,.fm-info,.qtip-box,.pwrules,.uc-role,.ro-bar,.pending-page table.pend small,.rs-item .rs-v,.rs-item small,.pb-col li small,.att span,.fm-panel .att span,.tb-names,.cal-w{font-size:var(--fs-sm)}
   /* 標籤、徽章、分組名稱 */
-  .tag,.badge,.dot,.chip,.ver,.sb-brand .ver,.sb-group,.rs-grp,.rs-nav .rs-grp,.subtabs .count,.stat small,.slip-kind{font-size:var(--fs-xs)}
+  .tag,.badge,.dot,.chip,.ver,.sb-group,.rs-grp,.rs-nav .rs-grp,.subtabs .count,.stat small,.slip-kind{font-size:var(--fs-xs)}
   /* 按鈕、輸入欄、選單：同一字級 */
   .btn,.menu button,#moreBtn,input,select,textarea,table.rtbl input,table.rtbl select,.ms-item,.side-link{font-size:var(--fs-md)}
   .btn.sm,#modal.drawer .slip-head .btn{font-size:var(--fs-sm)}
@@ -1087,39 +1112,77 @@ table.log-tbl .log-d table{margin:6px 0 0}
   .adjustments .exform{grid-template-columns:repeat(2,minmax(0,1fr))}
   .adjustments .exform button{grid-column:auto;justify-self:start}
 }
+@media print{
+  @page cost-report{size:A4;margin:0}
+  .boss{page:cost-report;background:#fff;color:#000;padding:13mm 14mm;font-size:9.5pt;line-height:1.35}
+  .boss+.boss{break-before:page}
+  .boss .report-heading{text-align:center;break-after:avoid}
+  .boss h1{font-size:19pt;margin:0 0 1mm}
+  .boss .report-period{font-size:11pt;margin:0 0 3mm}
+  .boss .report-meta{display:flex;justify-content:space-between;border-bottom:1.5pt solid #000;padding:0 0 2mm;font-size:9pt}
+  .boss section{margin-top:3mm}
+  .boss h2{font-size:11pt;margin:0 0 1mm;break-after:avoid}
+  .boss p,.boss ol{margin:1mm 0 0}
+  .boss .report-table{font-size:9pt;break-inside:avoid}
+  .boss .report-table th,.boss .report-table td{background:#fff;color:#000;border-bottom:.35pt solid #777;padding:1.05mm 2mm;vertical-align:middle}
+  .boss .report-table thead th{border-block:.75pt solid #000}
+  .boss .report-table tbody th{font-weight:400}
+  .boss .report-table tfoot th,.boss .report-table tfoot td{border-top:1pt solid #000;border-bottom:3pt double #000;font-weight:700}
+  .boss .report-table .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .boss-sum .report-table th,.boss-sum .report-table td{padding-inline:1mm}
+  .boss .report-notes{break-inside:avoid}
+  .boss .report-notes ol{padding-inline-start:5mm}
+  .boss .report-small,.boss footer{font-size:8pt}
+  .boss footer{margin-top:4mm;border-top:.5pt solid #000;padding-top:1.5mm}
+}
+@media print{
+  /* 薪資單自行留白，避免瀏覽器在紙張邊緣印上頁首與頁尾。 */
+  @page payslip{size:A4;margin:0}
+  .slip.simple{page:payslip;padding:19mm 19mm 16mm;font-size:11pt}
+  .slip.simple .slip-head{border-bottom:1px solid var(--line);padding-bottom:5mm;margin-bottom:8mm;break-after:avoid}
+  .slip.simple .slip-head h2{font-size:20pt;margin:2mm 0 1mm}
+  .slip.simple .slip-head small{font-size:11pt}
+  .slip.simple .slip-head .muted{margin:0}
+  .slip.simple table.pay-simple{max-width:none;margin:0 0 8mm;font-size:11pt}
+  .slip.simple .pay-simple td{padding:3mm 4mm;overflow-wrap:anywhere}
+  .slip.simple .pay-simple tr.sum{break-after:avoid}
+  .slip.simple .pay-simple tr.net td{padding-block:4mm}
+  .slip.simple .attendance-summary{gap:3mm 8mm;margin:0 0 6mm;padding:4mm;break-inside:avoid}
+  .slip.simple .attendance-summary div{flex:1 0 auto;display:block}
+  .slip.simple .attendance-summary dd{margin-top:1mm}
+  .slip.simple .attendance-hold{padding:2mm 4mm;margin:0 0 3mm;break-inside:avoid}
+  .slip.simple > .small{font-size:9.5pt;margin:0 0 3mm}
+}
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol><symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18.5 14.8c2 .7 3.5 2.4 3.5 5.2"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M8 17v-5"/><path d="M13 17V8"/><path d="M18 17v-8"/></symbol><symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol><symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 3v5h7V3"/><path d="M7 21v-7h10v7"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.5v.7"/><path d="M12 17h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 21h16"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol><symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.3 1 2.2h5.2c0-.9.4-1.7 1-2.2A6 6 0 0 0 12 3z"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol><symbol id="i-auto" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol></svg>
 <div class="app">
 <aside id="sidebar" aria-label="導覽">
-  <div class="sb-brand"><b class="lbl">PT 兼職薪資核算</b><span class="ver lbl">第12版</span></div>
+  <div class="sb-brand"><b class="lbl">PT薪資核算</b></div>
   <nav id="nav" aria-label="功能">
-    <div class="sb-group lbl">每月作業</div>
       <button data-tab="home" title="總覽"><svg class="ico" aria-hidden="true"><use href="#i-home"/></svg><span class="lbl">總覽</span></button>
       <button data-tab="import" title="匯入資料"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg><span class="lbl">匯入資料</span><span class="sb-st" id="navImp"></span></button>
       <button data-tab="pending" title="待處理"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg><span class="lbl">待處理</span><span class="badge" id="navPend" hidden></span></button>
       <button data-tab="pay" title="薪資明細"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span class="lbl">薪資明細</span></button>
       <button data-tab="boss" title="人力成本"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span class="lbl">人力成本</span></button>
-    <div class="sb-group lbl">設定</div>
+    <div class="sb-settings">
+      <div class="sb-group lbl">設定</div>
       <button data-tab="rules" title="規則設定"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg><span class="lbl">規則設定</span></button>
       <button data-tab="users" title="帳號管理" hidden><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><span class="lbl">帳號管理</span></button>
       <button data-tab="log" title="變更紀錄"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg><span class="lbl">變更紀錄</span></button>
       <button data-tab="help" title="使用說明"><svg class="ico" aria-hidden="true"><use href="#i-help"/></svg><span class="lbl">使用說明</span></button>
+    </div>
   </nav>
-  <div class="sb-foot"><p class="muted small lbl"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> 資料只在本機計算</p><button type="button" id="sbToggle" class="side-link" title="收合／展開側欄"><span class="sb-arrow">«</span><span class="lbl"> 收合側欄</span></button></div>
 </aside>
 <div class="app-main">
   <header class="topbar">
     <div id="topMonth" class="gmonth"></div>
-    <div id="gsearch" class="gsearch" hidden><input type="search" placeholder="搜尋同仁（員編或姓名）  /" aria-label="搜尋同仁"><div class="gs-res fm-panel menu-list" hidden></div></div>
+    <div id="gsearch" class="gsearch" hidden><input type="search" placeholder="搜尋同仁（員編或姓名）" aria-label="搜尋同仁"><div class="gs-res fm-panel menu-list" hidden></div></div>
     <span class="tb-gap"></span>
-    <button type="button" id="importBtn" class="btn ghost sm"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg> 匯入 Excel</button>
     <button type="button" id="exportBtn" class="btn ghost sm" hidden><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> 下載 Excel</button>
-    <span id="userChip" class="filechip" hidden></span>
     <span id="fileChip" class="chip off"></span>
-    <button type="button" id="editBtn" class="btn sm" hidden></button>
-    <button type="button" id="exitBtn" class="btn sm exit-btn" hidden><svg class="ico" aria-hidden="true"><use href="#i-logout"/></svg> 退出檔案</button>
+    <span id="userChip" class="filechip" hidden></span>
     <details class="filemenu tb-more"><summary class="chip off" aria-label="更多設定" title="更多設定">⋯</summary><div class="fm-panel menu-list"><button type="button" id="themeBtn" class="side-link" title="切換深色／淺色"></button><label class="chk side-chk"><input type="checkbox" id="nameToggle"> 顯示完整姓名</label></div></details>
     <input type="file" id="hiddenFile" multiple accept=".xlsx,.xls,.xlsm,.csv" hidden>
   </header>
