@@ -261,3 +261,28 @@ test('搜尋框可用注音輸入：選字期間不重畫，選字完成後才�
   await expect(page.locator('.md-list')).toContainText('陳');
   await expect(page.locator('.md-list')).not.toContainText('P0002'); // 林小晴被篩掉
 });
+
+test('打開網站先看到開始畫面：開啟資料檔、第一次使用（分步驟）、只試算', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  await expect(page.locator('.welcome')).toBeVisible();
+  await expect(page.locator('[data-wel="open"]')).toContainText('開啟資料檔並登入');
+  await expect(page.locator('[data-wel="new"]')).toContainText('第一次使用');
+  await expect(page.locator('[data-wel="trial"]')).toContainText('只試算');
+  // 第一次使用：先說明，並顯示 4 個步驟
+  await page.click('[data-wel="new"]');
+  await expect(page.locator('#modal .stepbar li')).toHaveCount(4);
+  await expect(page.locator('#modal .stepbar li.cur')).toContainText('選存放位置');
+  await page.click('#wzNo');
+  // 只試算：出現匯入框與「關閉後會清除」提醒，可回到開始畫面
+  await page.click('[data-wel="trial"]');
+  await expect(page.locator('#view')).toContainText('試算模式');
+  await expect(page.locator('#drop')).toBeVisible();
+  await page.click('[data-wel="back"]');
+  await expect(page.locator('.welcome')).toBeVisible();
+  // 直接匯入也照常可用
+  const dir = path.resolve(__dirname, '../testdata');
+  await page.locator('#hiddenFile').setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
+  await expect(page.locator('#view .stat').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
