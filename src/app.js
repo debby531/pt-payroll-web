@@ -3390,9 +3390,6 @@
       if (b.disabled) return;
       go(b.dataset.tab);
     }; });
-    // 側欄可收合（記在這台電腦）
-    try { if (localStorage.getItem('pt-side-mini') === '1') document.body.classList.add('side-mini'); } catch (e) { /* 忽略 */ }
-    $('#sbToggle').onclick = function () { var on = document.body.classList.toggle('side-mini'); try { localStorage.setItem('pt-side-mini', on ? '1' : '0'); } catch (e) { /* 忽略 */ } };
     $('#exportBtn').onclick = exportConfirm;
     // 深色／淺色：跟系統 → 淺色 → 深色 輪流切換，記在這台電腦
     var THEMES = { system: ['auto', '跟系統'], light: ['sun', '淺色'], dark: ['moon', '深色'] }, themePref = 'system';
