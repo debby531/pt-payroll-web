@@ -573,21 +573,6 @@ table.days-s td,table.days-s th{padding:4px 6px}
   .slip .mtile{padding:6px 10px}
   .slip .mtile b{font-size:14pt}
   .slip table td,.slip table th{padding:3px 6px}
-  .boss{font-size:8.5pt}
-  .boss+.boss{page-break-before:always}
-  .boss .status-line{font-size:8.5pt;margin:4px 0}
-  .boss .tbl-wrap{margin:3px 0}
-  .boss p.muted.small{margin:2px 0}
-  .boss .tiles.small{grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0}
-  .boss .mtile{padding:6px 10px}
-  .boss .mtile b{font-size:13pt}
-  .boss-hero{padding:10px 14px;margin:0 0 6px}
-  .boss h3{margin:8px 0 4px;font-size:10.5pt}
-  .boss .rk-row{padding:2px 0}
-  .boss .rk-bar{height:10px}
-  .boss table td,.boss table th{padding:1px 6px}
-  .boss .insight{font-size:10pt;padding:5px 10px;margin:4px 0}
-  .boss .note{padding:5px 10px}
   .appendix ul{margin:2px 0 6px;padding-left:18px}
   .ap-day{page-break-inside:avoid}
   .tbl-wrap{overflow:visible;border:0}
@@ -596,7 +581,6 @@ table.days-s td,table.days-s th{padding:4px 6px}
   tr{page-break-inside:avoid}
   .tile,.mtile,.boss-hero,.insight,.note,.slip-rules{box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .tr-bar b,.rk-bar b,.tag{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .boss h3{margin-top:10px}
   .hero-num{font-size:26pt}
   button{display:none!important}
 }
@@ -1122,6 +1106,29 @@ table.log-tbl .log-d table{margin:6px 0 0}
 @media screen and (max-width:640px){
   .adjustments .exform{grid-template-columns:repeat(2,minmax(0,1fr))}
   .adjustments .exform button{grid-column:auto;justify-self:start}
+}
+@media print{
+  @page cost-report{size:A4;margin:0}
+  .boss{page:cost-report;background:#fff;color:#000;padding:13mm 14mm;font-size:9.5pt;line-height:1.35}
+  .boss+.boss{break-before:page}
+  .boss .report-heading{text-align:center;break-after:avoid}
+  .boss h1{font-size:19pt;margin:0 0 1mm}
+  .boss .report-period{font-size:11pt;margin:0 0 3mm}
+  .boss .report-meta{display:flex;justify-content:space-between;border-bottom:1.5pt solid #000;padding:0 0 2mm;font-size:9pt}
+  .boss section{margin-top:3mm}
+  .boss h2{font-size:11pt;margin:0 0 1mm;break-after:avoid}
+  .boss p,.boss ol{margin:1mm 0 0}
+  .boss .report-table{font-size:9pt;break-inside:avoid}
+  .boss .report-table th,.boss .report-table td{background:#fff;color:#000;border-bottom:.35pt solid #777;padding:1.05mm 2mm;vertical-align:middle}
+  .boss .report-table thead th{border-block:.75pt solid #000}
+  .boss .report-table tbody th{font-weight:400}
+  .boss .report-table tfoot th,.boss .report-table tfoot td{border-top:1pt solid #000;border-bottom:3pt double #000;font-weight:700}
+  .boss .report-table .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .boss-sum .report-table th,.boss-sum .report-table td{padding-inline:1mm}
+  .boss .report-notes{break-inside:avoid}
+  .boss .report-notes ol{padding-inline-start:5mm}
+  .boss .report-small,.boss footer{font-size:8pt}
+  .boss footer{margin-top:4mm;border-top:.5pt solid #000;padding-top:1.5mm}
 }
 @media print{
   /* 薪資單自行留白，避免瀏覽器在紙張邊緣印上頁首與頁尾。 */

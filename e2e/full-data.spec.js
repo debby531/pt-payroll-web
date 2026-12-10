@@ -184,7 +184,8 @@ test('主管報表：全部月份印總表＋各月月報；單月不顯示累�
   // 單一月份：只印該月月報，不再有「累計」
   await page.locator('#printBoss').click();
   await expect(page.locator('#printArea article.boss')).toHaveCount(1);
-  await expect(page.locator('#printArea')).toContainText('2026 年 9 月 兼職人力成本');
+  await expect(page.locator('#printArea h1')).toHaveText('兼職人力成本月報');
+  await expect(page.locator('#printArea .report-period')).toHaveText('2026 年 9 月');
   await expect(page.locator('#printArea')).not.toContainText('累計');
   // 全部月份：第一頁是總表（月份寫成 7–9 月），後面依序是 7、8、9 月月報
   await page.locator('#topMonth select').selectOption('全部');
@@ -192,10 +193,16 @@ test('主管報表：全部月份印總表＋各月月報；單月不顯示累�
   await page.locator('#printBoss').click();
   const arts = page.locator('#printArea article.boss');
   await expect(arts).toHaveCount(4);
-  await expect(arts.nth(0)).toContainText('2026 年 7–9 月 兼職人力成本合計');
+  await expect(arts.nth(0).locator('h1')).toHaveText('兼職人力成本報表');
+  await expect(arts.nth(0).locator('.report-period')).toHaveText('2026 年 7–9 月');
   await expect(arts.nth(0)).toContainText('3,272,203');
-  await expect(arts.nth(1)).toContainText('2026 年 7 月 兼職人力成本');
-  await expect(arts.nth(3)).toContainText('2026 年 9 月 兼職人力成本');
+  await expect(arts.locator('.report-period')).toHaveText(['2026 年 7–9 月', '2026 年 7 月', '2026 年 8 月', '2026 年 9 月']);
+  await expect(arts.nth(0).locator('table thead th')).toHaveText(['專案', '2026/07', '2026/08', '2026/09', '合計', '佔比']);
+  for (const monthly of (await arts.all()).slice(1)) {
+    await expect(monthly.locator('h2')).toHaveText(['一、成本彙總', '二、各專案成本', '三、增減原因', '四、備註']);
+    const delta = await monthly.locator('.report-summary tfoot td').nth(2).textContent();
+    await expect(monthly.locator('.report-reasons tfoot td')).toHaveText(delta);
+  }
   // 總覽的「一鍵產出」選全部月份時，也印總表＋各月月報，人力成本卡顯示全部月份合計
   await page.locator('#nav [data-tab=home]').click();
   await expect(page.locator('#view .ph-sum')).toHaveCount(0);
@@ -205,7 +212,8 @@ test('主管報表：全部月份印總表＋各月月報；單月不顯示累�
   await expect(page.locator('#bxSlip')).toBeDisabled();
   await page.locator('#bxOk').click();
   await expect(arts).toHaveCount(4);
-  await expect(arts.nth(0)).toContainText('2026 年 7–9 月 兼職人力成本合計');
+  await expect(arts.nth(0).locator('h1')).toHaveText('兼職人力成本報表');
+  await expect(arts.nth(0).locator('.report-period')).toHaveText('2026 年 7–9 月');
   // 薪資單只剩一種列印方式
   await page.locator('#nav [data-tab=pay]').click();
   await expect(page.getByRole('button', { name: '列印含明細薪資單' })).toHaveCount(0);

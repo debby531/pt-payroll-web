@@ -2683,10 +2683,9 @@
   }
   /* ---------- 主管摘要 ---------- */
   function monthAgg(m) {
-    var a = { total: 0, wage: 0, base: 0, holidayPremium: 0, allowance: 0, otPay: 0, normalMin: 0, otMin: 0, people: {}, pendDays: 0, pendSchedMin: 0, byProj: {} };
+    var a = { total: 0, wage: 0, base: 0, holidayPremium: 0, allowance: 0, otPay: 0, normalMin: 0, otMin: 0, people: {}, byProj: {} };
     Object.keys(R.cost).forEach(function (k) {
       var c = R.cost[k]; if (c.month !== m) return;
-      a.pendDays += c.pendDays; a.pendSchedMin += c.pendSchedMin;
       if (!c.days) return;
       a.total += c.total; a.wage += c.wage; a.holidayPremium += c.holidayPremium; a.base += c.wage - c.holidayPremium; a.allowance += c.allowance; a.otPay += c.otPay; a.normalMin += c.normalMin; a.otMin += c.otMin;
       Object.keys(c.people).forEach(function (e) { a.people[e] = 1; });
@@ -2695,84 +2694,96 @@
     a.headcount = Object.keys(a.people).length;
     return a;
   }
-  function bossReport(m) {
-    var ms = monthsList(), i = ms.indexOf(m), cur = monthAgg(m), prev = i > 0 ? monthAgg(ms[i - 1]) : null, ps = costProjList();
-    var h = '<article class="boss">';
-    h += '<div class="boss-hero"><div><span class="t-label">' + monthLabel(m) + ' 兼職人力成本</span><span class="hero-num">' + money(cur.total) + ' <small>元</small></span>' +
-      (prev ? '<span class="hero-sub">比上月 ' + signed(cur.total - prev.total) + ' 元 ' + chg(cur.total, prev.total) + '</span>' : '') + '</div></div>';
-    var hrs = (cur.normalMin + cur.otMin) / 60;
-    h += '<div class="tiles small">' + miniTile('薪資', cur.wage, false, pct(cur.wage, cur.total).toFixed(1) + '%') + miniTile('津貼', cur.allowance, false, pct(cur.allowance, cur.total).toFixed(1) + '%') + miniTile('加班費', cur.otPay, false, pct(cur.otPay, cur.total).toFixed(1) + '%') +
-      '<div class="mtile"><span>兼職人數／計薪工時</span><b>' + cur.headcount + '</b><small>人</small><em>' + hm(cur.normalMin + cur.otMin) + ' 小時，平均每小時 ' + money(hrs ? cur.total / hrs : 0) + ' 元</em></div></div>';
-    // 專案排名
-    var rank = ps.map(function (p) { return { p: p, c: cur.byProj[p], pc: prev && prev.byProj[p] }; }).filter(function (x) { return x.c; }).sort(function (a, b) { return b.c.total - a.c.total; });
-    var max = rank.length ? rank[0].c.total : 1;
-    h += '<h3>各專案成本</h3><div class="rank">' + rank.map(function (x) {
-      var j = ps.indexOf(x.p);
-      return '<div class="rk-row"><span class="rk-name">' + x.p + '專案</span><span class="rk-bar"><b style="width:' + Math.max(x.c.total / max * 100, 0.8) + '%;background:' + COLORS[j % 8] + '"></b></span><span class="rk-v">' + money(x.c.total) + ' 元<small>' + pct(x.c.total, cur.total).toFixed(1) + '%</small></span><span class="rk-c">' + (x.pc ? chg(x.c.total, x.pc.total) : '') + '</span></div>';
-    }).join('') + '</div>';
-    // 變化原因
-    if (prev) {
-      var d = { base: cur.base - prev.base, hol: cur.holidayPremium - prev.holidayPremium, al: cur.allowance - prev.allowance, ot: cur.otPay - prev.otPay };
-      var dh = (cur.normalMin - prev.normalMin);
-      var reasons = [['一般薪資（工時增減）', d.base, '正常工時 ' + hm(prev.normalMin) + ' → ' + hm(cur.normalMin) + '（' + (dh >= 0 ? '+' : '−') + hm(Math.abs(dh)) + '）'], ['國定假日加給', d.hol, '國定假日薪資多出的部分'], ['津貼', d.al, '晚班時段工時變化'], ['加班費', d.ot, '加班 ' + hm(prev.otMin) + ' → ' + hm(cur.otMin)]];
-      var top = reasons.slice().sort(function (a, b) { return Math.abs(b[1]) - Math.abs(a[1]); })[0];
-      h += '<h3>較上月' + (cur.total >= prev.total ? '增加 ' : '減少 ') + money(Math.abs(cur.total - prev.total)) + ' 元</h3>';
-      h += '<p class="insight">主要來自「' + top[0] + '」' + signed(top[1]) + ' 元。</p>';
-      h += '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>項目</th><th class="num">影響金額</th><th>說明</th></tr></thead><tbody>' +
-        reasons.map(function (r) { return '<tr>' + td('項目', r[0]) + td('影響金額', signed(r[1]) + ' 元', 'num') + td('說明', esc(r[2])) + '</tr>'; }).join('') +
-        '</tbody><tfoot><tr>' + td('', '合計') + td('影響金額', signed(cur.total - prev.total) + ' 元', 'num strong') + td('', '') + '</tr></tfoot></table></div>';
-      h += '<h3>各專案變化</h3><div class="tbl-wrap"><table class="rtable"><thead><tr><th>專案</th><th class="num">上月</th><th class="num">本月</th><th class="num">差額</th><th class="num">人數</th><th class="num">正常工時</th><th class="num">國定假日加給</th><th class="num">加班費</th></tr></thead><tbody>' +
-        ps.map(function (p) {
-          var c = cur.byProj[p], q = prev.byProj[p]; if (!c && !q) return '';
-          c = c || { total: 0, headcount: 0, normalMin: 0, holidayPremium: 0, otPay: 0 }; q = q || { total: 0, headcount: 0, normalMin: 0, holidayPremium: 0, otPay: 0 };
-          return '<tr>' + td('專案', p + '專案', 'nowrap') + td('上月', money(q.total), 'num') + td('本月', money(c.total), 'num') + td('差額', signed(c.total - q.total), 'num strong') + td('人數', q.headcount + ' → ' + c.headcount, 'num') + td('正常工時', hm(q.normalMin) + ' → ' + hm(c.normalMin), 'num') + td('國定假日加給', money(c.holidayPremium), 'num') + td('加班費', money(q.otPay) + ' → ' + money(c.otPay), 'num') + '</tr>';
-        }).join('') + '</tbody></table></div>';
-    }
-    var ins = scheduleFacts([m], projStats([m])).slice(0, 3);
-    if (ins.length) h += '<h3>排班觀察</h3><ul class="insights small-ins">' + ins.map(function (x) { return '<li><b>【' + x.label + '】</b>' + esc(x.text) + '</li>'; }).join('') + '</ul>';
-    var exm = extrasMonthTotal(m);
-    if (exm.add) h += '<p class="note">另列（不含在上方人力成本，逐字稿未定義）：本月其他加項（獎金等）共 <b>' + money(exm.add) + ' 元</b>。</p>';
-    var cd = closedDiff(m), cds = cd.reduce(function (a, x) { return a + x.diff; }, 0);
-    h += '<p class="status-line">資料狀態：' + (CLOSED[m] ? '' + ico('lock') + ' 已於 ' + new Date(CLOSED[m].at).toLocaleDateString('zh-TW') + ' 關帳' + (cd.length ? '，關帳後 ' + cd.length + ' 人需補發／扣回，合計 ' + signed(cds) + ' 元' : '，關帳後無變動') : '尚未關帳（金額可能因補登而變動）') + '；待處理 ' + cur.pendDays + ' 天' + (FILE.lastSaved ? '；資料最後存檔 ' + FILE.lastSaved.toLocaleString('zh-TW') : '') + '。</p>';
-    if (cur.pendDays) h += '<p class="note">' + ico('alert') + ' 本月另有 <b>' + cur.pendDays + ' 天</b>（班表共 ' + hm(cur.pendSchedMin) + ' 小時）因缺卡等原因尚未計入上述金額，補登後金額會增加。</p>';
-    h += '<p class="muted small">資料來源：班表與打卡紀錄；人力成本 = 薪資 + 津貼 + 加班費。產出時間：' + new Date().toLocaleString('zh-TW') + '</p>';
-    return h + '</article>';
+  function reportAmount(value) {
+    return value == null ? '—' : (value < 0 ? '−' : '') + money(Math.abs(value));
   }
-  // 全部月份的總表（列印時放第一頁，後面接各月月報）
+  function reportRate(value, base) {
+    return value == null || !base ? '—' : (value < 0 ? '−' : '') + pct(Math.abs(value), base).toFixed(1) + '%';
+  }
+  function reportTable(columns, rows, total, kind) {
+    var row = function (cells) {
+      return '<tr><th scope="row">' + esc(cells[0]) + '</th>' + cells.slice(1).map(function (v) { return '<td class="num">' + esc(v) + '</td>'; }).join('') + '</tr>';
+    };
+    return '<table class="report-table ' + kind + '"><thead><tr>' +
+      columns.map(function (label, i) { return '<th scope="col"' + (i ? ' class="num"' : '') + '>' + esc(label) + '</th>'; }).join('') +
+      '</tr></thead><tbody>' + rows.map(row).join('') + '</tbody><tfoot>' + row(total) + '</tfoot></table>';
+  }
+  function reportHeader(title, period) {
+    var date = new Date().toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' }).split('/');
+    return '<div class="report-heading"><h1>' + title + '</h1><p class="report-period">' + esc(period) + '</p>' +
+      '<div class="report-meta"><span>單位：新台幣元</span><span>產出日期：' + date[0] + ' 年 ' + (+date[1]) + ' 月 ' + (+date[2]) + ' 日</span></div></div>';
+  }
+  function reportFooter(ms) {
+    var closed = ms.filter(function (m) { return CLOSED[m]; });
+    var status = !closed.length ? '尚未關帳' : closed.length === ms.length ? '已關帳' :
+      monthsText(closed) + '已關帳、' + monthsText(ms.filter(function (m) { return !CLOSED[m]; })) + '尚未關帳';
+    return '<footer>資料狀態：' + esc(status) + '｜資料來源：班表與打卡紀錄｜人力成本 = 薪資 + 津貼 + 加班費</footer>';
+  }
+  function reportMissingPunches(month, label) {
+    var days = pending().filter(function (d) { return d.status === 'missing' && d.date.slice(0, 7) === month; });
+    var minutes = days.reduce(function (sum, d) { return sum + (d.schedMin || 0); }, 0);
+    return days.length ? label + '有 ' + days.length + ' 天缺卡，班表共 ' + PT.fmtDur(minutes) + '未計入。' : '';
+  }
+  function reportNotes(title, notes) {
+    return '<section class="report-notes"><h2>' + title + '</h2>' + (notes.length ?
+      '<ol>' + notes.map(function (note) { return '<li>' + esc(note) + '</li>'; }).join('') + '</ol>' : '<p>—</p>') + '</section>';
+  }
+  function bossReport(m) {
+    var ms = monthsList(), prior = ms[ms.indexOf(m) - 1], cur = monthAgg(m);
+    var prev = prior && isNextMonth(prior, m) ? monthAgg(prior) : null;
+    var comparison = function (label, now, before, last) {
+      var delta = now == null || before == null ? null : now - before;
+      return [label, reportAmount(now), reportAmount(before), reportAmount(delta), reportRate(delta, before), last];
+    };
+    var summaryRow = function (label, key) {
+      return comparison(label, cur[key], prev?.[key], reportRate(cur[key], cur.total));
+    };
+    var h = '<article class="boss">' + reportHeader('兼職人力成本月報', monthLabel(m));
+    h += '<section><h2>一、成本彙總</h2>' + reportTable(['項目', '本月', '上月', '增減', '增減率', '佔比'],
+      [summaryRow('薪資', 'wage'), summaryRow('津貼', 'allowance'), summaryRow('加班費', 'otPay')], summaryRow('合計', 'total'), 'report-summary') +
+      '<p class="report-small">兼職人數：' + money(cur.headcount) + ' 人　計薪工時：' + hm(cur.normalMin + cur.otMin) + ' 小時</p></section>';
+    var projects = costProjList().filter(function (p) { return cur.byProj[p] || prev?.byProj[p]; }).map(function (p) {
+      var current = cur.byProj[p], previous = prev?.byProj[p];
+      return comparison(p + '專案', current?.total, previous?.total, reportAmount(current?.headcount));
+    });
+    h += '<section><h2>二、各專案成本</h2>' + reportTable(['專案', '本月', '上月', '增減', '增減率', '人數'],
+      projects, comparison('合計', cur.total, prev?.total, reportAmount(cur.headcount)), 'report-projects') + '</section>';
+    var reasons = [['一般薪資', 'base'], ['國定假日加給', 'holidayPremium'], ['津貼', 'allowance'], ['加班費', 'otPay']].map(function (item) {
+      return [item[0], prev ? cur[item[1]] - prev[item[1]] : null];
+    });
+    var impact = prev ? reasons.reduce(function (sum, r) { return sum + r[1]; }, 0) : null;
+    h += '<section><h2>三、增減原因</h2>' + reportTable(['項目', '影響金額'],
+      reasons.map(function (r) { return [r[0], reportAmount(r[1])]; }), ['合計', reportAmount(impact)], 'report-reasons') + '</section>';
+    var notes = scheduleFacts([m], projStats([m]), false, true).slice(0, 3).map(function (x) { return x.text; });
+    var hold = reportMissingPunches(m, '本月');
+    if (hold) notes.push(hold);
+    return h + reportNotes('四、備註', notes) + reportFooter([m]) + '</article>';
+  }
   function isNextMonth(a, b) { var y = +a.slice(0, 4), m = +a.slice(5) + 1; if (m > 12) { m = 1; y++; } return b === y + '-' + pad(m); }
   function bossSummary(ms) {
-    var ps = costProjList(), aggs = ms.map(monthAgg), T = { total: 0, wage: 0, allowance: 0, otPay: 0, normalMin: 0, otMin: 0, pendDays: 0, people: {} };
-    aggs.forEach(function (a) { ['total', 'wage', 'allowance', 'otPay', 'normalMin', 'otMin', 'pendDays'].forEach(function (k) { T[k] += a[k]; }); Object.keys(a.people).forEach(function (e) { T.people[e] = 1; }); });
-    var heads = Object.keys(T.people).length, hrs = (T.normalMin + T.otMin) / 60, range = monthsText(ms);
-    var h = '<article class="boss boss-sum">';
-    h += '<div class="boss-hero"><div><span class="t-label">' + range + ' 兼職人力成本合計</span><span class="hero-num">' + money(T.total) + ' <small>元</small></span>' +
-      '<span class="hero-sub">共 ' + ms.length + ' 個月，平均每月 ' + money(ms.length ? T.total / ms.length : 0) + ' 元</span></div></div>';
-    h += '<div class="tiles small">' + miniTile('薪資', T.wage, false, pct(T.wage, T.total).toFixed(1) + '%') + miniTile('津貼', T.allowance, false, pct(T.allowance, T.total).toFixed(1) + '%') + miniTile('加班費', T.otPay, false, pct(T.otPay, T.total).toFixed(1) + '%') +
-      '<div class="mtile"><span>兼職人數／計薪工時</span><b>' + heads + '</b><small>人</small><em>' + hm(T.normalMin + T.otMin) + ' 小時，平均每小時 ' + money(hrs ? T.total / hrs : 0) + ' 元</em></div></div>';
-    // 各月份
-    h += '<h3>各月份人力成本</h3><div class="tbl-wrap"><table class="rtable"><thead><tr><th>月份</th><th class="num">人力成本</th><th class="num">較上月</th><th class="num">薪資</th><th class="num">津貼</th><th class="num">加班費</th><th class="num">人數</th><th class="num">待處理</th></tr></thead><tbody>' +
-      ms.map(function (m, i) {
-        var a = aggs[i], pv = i > 0 && isNextMonth(ms[i - 1], m) ? aggs[i - 1] : null;
-        return '<tr>' + td('月份', monthLabel(m), 'nowrap') + td('人力成本', money(a.total), 'num strong') + td('較上月', pv ? chg(a.total, pv.total) : '—', 'num') + td('薪資', money(a.wage), 'num') + td('津貼', money(a.allowance), 'num') + td('加班費', money(a.otPay), 'num') + td('人數', a.headcount, 'num') + td('待處理', a.pendDays ? a.pendDays + ' 天' : '—', 'num') + '</tr>';
-      }).join('') + '</tbody><tfoot><tr>' + td('', '合計', 'nowrap') + td('人力成本', money(T.total), 'num strong') + td('', '') + td('薪資', money(T.wage), 'num') + td('津貼', money(T.allowance), 'num') + td('加班費', money(T.otPay), 'num') + td('人數', heads, 'num') + td('待處理', T.pendDays ? T.pendDays + ' 天' : '—', 'num') + '</tr></tfoot></table></div>';
-    // 各專案合計
-    var rank = ps.map(function (p) { var t = 0; ms.forEach(function (m) { var c = getCost(m, p); if (c) t += c.total; }); return { p: p, t: t }; }).filter(function (x) { return x.t; }).sort(function (a, b) { return b.t - a.t; });
-    var max = rank.length ? rank[0].t : 1;
-    h += '<h3>各專案合計</h3><div class="rank">' + rank.map(function (x) {
-      return '<div class="rk-row"><span class="rk-name">' + x.p + '專案</span><span class="rk-bar"><b style="width:' + Math.max(x.t / max * 100, 0.8) + '%;background:' + COLORS[ps.indexOf(x.p) % 8] + '"></b></span><span class="rk-v">' + money(x.t) + ' 元<small>' + pct(x.t, T.total).toFixed(1) + '%</small></span><span class="rk-c"></span></div>';
-    }).join('') + '</div>';
-    if (ms.length <= 6) { // 月份不多時，加上「專案 × 月份」表
-      h += '<h3>各專案每月</h3><div class="tbl-wrap"><table class="rtable"><thead><tr><th>專案</th>' + ms.map(function (m) { return '<th class="num">' + (+m.slice(5)) + ' 月</th>'; }).join('') + '<th class="num">合計</th></tr></thead><tbody>' +
-        rank.map(function (x) { return '<tr>' + td('專案', x.p + '專案', 'nowrap') + ms.map(function (m) { var c = getCost(m, x.p); return td((+m.slice(5)) + ' 月', c ? money(c.total) : '—', 'num'); }).join('') + td('合計', money(x.t), 'num strong') + '</tr>'; }).join('') + '</tbody></table></div>';
+    var aggs = ms.map(monthAgg), totals = aggs.map(function (a) { return a.total; });
+    var total = totals.reduce(function (sum, n) { return sum + n; }, 0);
+    var rows = costProjList().filter(function (p) { return aggs.some(function (a) { return a.byProj[p]; }); }).map(function (p) {
+      var values = aggs.map(function (a) { return a.byProj[p]?.total; });
+      var sum = values.reduce(function (s, n) { return s + (n || 0); }, 0);
+      return [p + '專案'].concat(values.map(reportAmount), reportAmount(sum), reportRate(sum, total));
+    });
+    var columns = ['專案'].concat(ms.map(function (m) { return m.slice(0, 4) + '/' + m.slice(5); }), '合計', '佔比');
+    var h = '<article class="boss boss-sum">' + reportHeader('兼職人力成本報表', monthsText(ms)) +
+      '<section><h2>一、各專案成本</h2>' + reportTable(columns, rows, ['合計'].concat(totals.map(reportAmount), reportAmount(total), reportRate(total, total)), 'report-projects') + '</section>';
+    var notes = [];
+    if (ms.length > 1) {
+      var delta = totals[totals.length - 1] - totals[0];
+      notes.push(monthLabel(ms[0]) + '至' + monthLabel(ms[ms.length - 1]) + '人力成本' +
+        (delta ? (delta > 0 ? '增加 ' : '減少 ') + reportAmount(Math.abs(delta)) + ' 元（' + reportRate(Math.abs(delta), totals[0]) + '）。' : '增減 0 元。'));
     }
-    var exAdd = 0; ms.forEach(function (m) { exAdd += extrasMonthTotal(m).add; });
-    if (exAdd) h += '<p class="note">另列（不含在上方人力成本，逐字稿未定義）：其他加項（獎金等）共 <b>' + money(exAdd) + ' 元</b>。</p>';
-    var closed = ms.filter(function (m) { return CLOSED[m]; });
-    h += '<p class="status-line">資料狀態：' + (closed.length === ms.length ? '全部月份都已關帳' : closed.length ? monthsText(closed) + ' 已關帳，其餘尚未關帳（金額可能因補登而變動）' : '尚未關帳（金額可能因補登而變動）') + '；待處理 ' + T.pendDays + ' 天' + (FILE.lastSaved ? '；資料最後存檔 ' + FILE.lastSaved.toLocaleString('zh-TW') : '') + '。</p>';
-    h += '<p class="muted small">資料來源：班表與打卡紀錄；人力成本 = 薪資 + 津貼 + 加班費。' + (ms.length > 1 ? '列印時，下一頁起依序為各月份月報。' : '') + '產出時間：' + new Date().toLocaleString('zh-TW') + '</p>';
-    return h + '</article>';
+    ms.forEach(function (m) {
+      var hold = reportMissingPunches(m, monthLabel(m));
+      if (hold) notes.push(hold);
+    });
+    return h + reportNotes('二、備註', notes) + reportFooter(ms) + '</article>';
   }
-  function bossPrintHTML() { // 選「全部月份」：總表＋各月月報；選單一月份：該月月報
+  function bossPrintHTML() {
     if (UI.month !== '全部') return bossReport(curMonth());
     var ms = monthsList();
     return bossSummary(ms) + ms.map(bossReport).join('');
@@ -2787,7 +2798,7 @@
     });
     return st;
   }
-  function scheduleFacts(months, st, period) {
+  function scheduleFacts(months, st, period, report) {
     var last = months[months.length - 1], available = monthsList();
     var first = period ? months[0] : available[available.indexOf(last) - 1];
     var ps = costProjList().filter(function (p) { return st[p]; }), facts = [];
@@ -2804,11 +2815,11 @@
     }
     ps.forEach(function (p) {
       var x = st[p], share = pct(x.allow, x.total);
-      if (share > 10 && x.allow > 10000) add('津貼', p + '專案津貼 ' + money(x.allow) + ' 元，佔成本 ' + share.toFixed(1) + '%。');
+      if (share > 10 && (report || x.allow > 10000)) add('津貼', p + '專案津貼 ' + money(x.allow) + ' 元，佔成本 ' + share.toFixed(1) + '%。');
     });
     ps.forEach(function (p) {
       var x = st[p], share = pct(x.ot, x.total);
-      if (share > 1 && x.ot > 5000) add('加班', p + '專案加班 ' + x.otDays + ' 天、加班費 ' + money(x.ot) + ' 元，佔成本 ' + share.toFixed(1) + '%。');
+      if (share > 1 && (report || x.ot > 5000)) add('加班', p + '專案加班 ' + x.otDays + ' 天、加班費 ' + money(x.ot) + ' 元，佔成本 ' + share.toFixed(1) + '%。');
     });
     return facts;
   }
