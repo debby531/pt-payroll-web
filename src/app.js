@@ -2060,18 +2060,18 @@
     list.forEach(function (d) { if (!by[d.eid]) { by[d.eid] = []; order.push(d.eid); } by[d.eid].push(d); });
     order.sort();
     var pi = m !== '全部' ? payInfo(m) : null;
-    openModal('<div class="confirm wide"><h2>確認補登通知</h2>' +
+    openModal('<div class="confirm wide"><h2>補登通知</h2>' +
       '<p>' + (m === '全部' ? '全部月份' : monthLabel(m)) + (pi ? '（發薪日 ' + payDateText(pi) + '）' : '') + '：共 <b>' + order.length + ' 位</b>同仁、' + list.length + ' 天缺卡未通知。</p>' +
       '<div class="sn-list">' + order.map(function (eid) {
         var l = by[eid];
         return '<div class="notice"><label class="notice-top"><input type="checkbox" class="big-chk" data-snon="' + esc(eid) + '" checked> <b>' + esc(eid) + ' ' + esc(mask(l[0].name)) + '</b><span class="muted small">' + esc(l[0].home) + '專案・' + l.length + ' 天</span></label>' +
           '<textarea class="notice-msg" rows="4" data-snmsg="' + esc(eid) + '" aria-label="' + esc(eid) + ' 的通知內容">' + esc(noticeMsg(l[0].name, l)) + '</textarea></div>';
       }).join('') + '</div>' +
-      '<h3>寄出方式</h3><label class="radio"><input type="radio" name="snway" value="copy" checked> <b>逐則複製</b>：下一步每位同仁一個「複製」按鈕，貼到 LINE、簡訊或 Email</label>' +
-      '<label class="radio"><input type="radio" name="snway" value="xlsx"> <b>下載通知清單（Excel）</b>：員編、姓名、缺卡日期、訊息，可用 Outlook 合併列印一次寄出</label>' +
+      '<label class="radio"><input type="radio" name="snway" value="copy" checked> <b>逐則複製</b></label>' +
+      '<label class="radio"><input type="radio" name="snway" value="xlsx"> <b>下載通知清單（Excel）</b></label>' +
       '<p class="muted small">訊息含同仁完整姓名，請確認傳送對象。</p>' +
-      '<div class="row"><button class="btn" id="snOk">確認，下一步</button><button class="btn ghost" id="snNo">取消</button></div></div>');
-    var upd = function () { var n = $$('#modal [data-snon]').filter(function (c) { return c.checked; }).length; $('#snOk').textContent = n ? '準備通知（' + n + ' 人）' : '請至少勾選 1 位'; $('#snOk').disabled = !n; };
+      '<div class="row"><button class="btn" id="snOk">確認</button><button class="btn ghost" id="snNo">取消</button></div></div>');
+    var upd = function () { var selected = $$('#modal [data-snon]').some(function (c) { return c.checked; }); $('#snOk').textContent = selected ? '確認' : '請至少勾選 1 位'; $('#snOk').disabled = !selected; };
     $$('#modal [data-snon]').forEach(function (c) { c.onchange = upd; }); upd();
     $('#snNo').onclick = closeModal;
     $('#snOk').onclick = function () {
