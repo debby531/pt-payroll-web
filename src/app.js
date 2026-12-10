@@ -1328,7 +1328,7 @@
       card('new', 'save', '建立資料檔', '首次使用時，建立帳號與資料檔，以便保存每月薪資資料。') +
       card('trial', 'upload', '僅試算（不存檔）', '免登入，匯入 Excel 即可試算。<br>關閉頁面後，試算資料會清除。') +
       '</div></div>' +
-      '<p class="muted small wel-note">' + ico('lock') + '<span>所有計算在電腦的瀏覽器裡完成，資料不會上傳。資料檔案經過加密，輸入帳號密碼才能開啟。<button class="link" data-goto="help">使用說明</button></span></p></section>';
+      '<p class="muted small wel-note">' + ico('lock') + '<span>所有計算在電腦的瀏覽器裡完成，資料不會上傳。資料檔案經過加密，輸入帳號密碼才能開啟。</span></p></section>';
   }
   function changePassword() {
     askPassword('變更資料檔密碼：先輸入目前的密碼', '為了安全，請先輸入<b>目前</b>的密碼。', false, { hint: FILE.hint }).then(function (cur) {

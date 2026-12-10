@@ -270,6 +270,8 @@ test('打開網站先看到開始畫面：開啟資料檔、第一次使用（�
   await expect(page.locator('#fileChip')).toBeHidden();
   await expect(page.locator('#sidebar')).toBeHidden();
   await expect(page.locator('.welcome .wel-card')).toHaveCount(3);
+  await expect(page.locator('.wel-note')).toContainText('資料檔案經過加密');
+  await expect(page.locator('.wel-note').getByText('使用說明', { exact: true })).toHaveCount(0);
   await expect(page.locator('[data-wel="open"] b')).toHaveText('開啟資料檔');
   await expect(page.locator('[data-wel="new"] b')).toHaveText('建立資料檔');
   await expect(page.locator('[data-wel="trial"] b')).toHaveText('僅試算（不存檔）');
@@ -283,14 +285,14 @@ test('打開網站先看到開始畫面：開啟資料檔、第一次使用（�
   await expect(page.locator('#sidebar')).toBeVisible();
   await expect(page.locator('#view')).toContainText('試算模式');
   await expect(page.locator('#drop')).toBeVisible();
-  await page.click('[data-wel="back"]');
-  await expect(page.locator('.welcome')).toBeVisible();
   // 使用說明頁有承辦、審核主管兩張流程圖
-  await page.click('.wel-note [data-goto="help"]');
+  await page.click('#nav [data-tab="help"]');
   await expect(page.locator('#view details.fold .dg')).toHaveCount(2);
   await page.locator('#view details.fold summary', { hasText: '流程圖：薪資承辦' }).click();
   await expect(page.locator('#view .dg').first()).toContainText('繼續使用上次的資料檔');
   await page.click('#nav [data-tab="home"]');
+  await page.click('[data-wel="back"]');
+  await expect(page.locator('.welcome')).toBeVisible();
   // 直接匯入也照常可用
   const dir = path.resolve(__dirname, '../testdata');
   await page.locator('#hiddenFile').setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
