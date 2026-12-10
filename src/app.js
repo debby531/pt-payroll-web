@@ -1824,13 +1824,19 @@
       { name: '津貼', amount: costs.allowance },
       { name: '加班費', amount: costs.otPay },
     ];
-    var bar = '<div class="home-cost-bar" aria-hidden="true">' + parts.map(function (part) {
-      return '<span style="width:' + pct(part.amount, costs.total) + '%"></span>';
-    }).join('') + '</div>';
+    var offset = 0;
+    var segments = parts.map(function (part) {
+      var share = pct(part.amount, costs.total);
+      var segment = '<circle cx="90" cy="90" r="79" pathLength="100" stroke-dasharray="' + share + ' 100" stroke-dashoffset="' + (-offset) + '"/>';
+      offset += share;
+      return segment;
+    }).join('');
+    var ring = '<div class="home-cost-ring"><svg viewBox="0 0 180 180" aria-hidden="true">' + segments + '</svg>' +
+      '<div class="home-cost-total"><span>人力成本</span><strong>' + money(costs.total) + ' 元</strong></div></div>';
     var details = '<dl class="home-cost-details">' + parts.map(function (part) {
       return '<div><dt>' + part.name + '</dt><dd>' + money(part.amount) + ' 元</dd><dd>' + pct(part.amount, costs.total).toFixed(1) + '%</dd></div>';
     }).join('') + '</dl>';
-    return card('金額組成', bar + details, 'home-cost');
+    return card('金額組成', '<div class="home-cost-layout">' + ring + details + '</div>', 'home-cost');
   }
   var HOME_BLOCKS = [
     { id: 'progress', name: '本月工作進度', desc: '匯入 → 待處理 → 薪資單 → 月報 → 關帳', show: true },

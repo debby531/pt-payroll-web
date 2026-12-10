@@ -736,15 +736,28 @@ body{background:var(--bg)}
 .stat b{font-size:1.35rem;font-variant-numeric:tabular-nums}
 .stat.warn b{color:var(--bad)}
 .home-cost > p{margin:0}
-.home-cost-bar{display:flex;height:14px;overflow:hidden;border-radius:4px}
-.home-cost-details{margin:10px 0 0}
+.home-cost-layout{display:grid;grid-template-columns:11.25rem minmax(0,1fr);align-items:center;gap:20px}
+.home-cost-ring{display:grid;place-items:center;inline-size:11.25rem;max-inline-size:100%}
+.home-cost-ring > *{grid-area:1/1}
+.home-cost-ring svg{display:block;width:100%;fill:none;stroke-width:16;transform:rotate(-90deg)}
+.home-cost-total{text-align:center;font-variant-numeric:tabular-nums}
+.home-cost-total span{display:block;color:var(--text-2);font-size:.85rem}
+.home-cost-total strong{display:block;color:var(--text);font-size:1.25rem}
+.home-cost-details{margin:0}
 .home-cost-details > div{display:grid;grid-template-columns:1fr max-content 7ch;gap:8px;align-items:baseline;padding-block:3px}
 .home-cost-details dt::before{content:"";display:inline-block;width:.7em;height:.7em;margin-inline-end:.5em;border-radius:2px}
-.home-cost-bar > :nth-child(1),.home-cost-details > :nth-child(1) dt::before{background:var(--s1)}
-.home-cost-bar > :nth-child(2),.home-cost-details > :nth-child(2) dt::before{background:var(--s2)}
-.home-cost-bar > :nth-child(3),.home-cost-details > :nth-child(3) dt::before{background:var(--s3)}
+.home-cost-ring circle:nth-child(1){stroke:var(--s1)}
+.home-cost-ring circle:nth-child(2){stroke:var(--s2)}
+.home-cost-ring circle:nth-child(3){stroke:var(--s3)}
+.home-cost-details > :nth-child(1) dt::before{background:var(--s1)}
+.home-cost-details > :nth-child(2) dt::before{background:var(--s2)}
+.home-cost-details > :nth-child(3) dt::before{background:var(--s3)}
 .home-cost-details dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .home-cost-details dd:last-child{color:var(--text-2)}
+@media screen and (max-width:600px){
+  .home-cost-layout{grid-template-columns:minmax(0,1fr);gap:12px}
+  .home-cost-ring{justify-self:center}
+}
 /* 次分頁 */
 .subtabs{display:flex;gap:20px;border-bottom:1px solid var(--line);margin:0;overflow-x:auto}
 .subtabs button{border:0;border-bottom:3px solid transparent;background:none;padding:9px 2px;cursor:pointer;color:var(--text-2);white-space:nowrap}
