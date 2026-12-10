@@ -2088,12 +2088,11 @@
       }
       var sent = {};
       openModal('<div class="confirm wide"><h2>逐則複製補登通知</h2><p>按「複製」後貼到 LINE、簡訊或 Email 傳送。</p><div class="sn-list">' +
-        picked.map(function (p, i) { return '<div class="notice" data-snrow="' + i + '"><div class="notice-top"><b>' + esc(p.eid) + ' ' + esc(mask(p.days[0].name)) + '</b><span class="muted small">' + p.days.length + ' 天</span><span class="tag good" hidden>已複製</span><button class="btn sm" data-sncopy="' + i + '">' + ico('copy') + ' 複製</button></div><pre class="notice-msg">' + esc(p.msg) + '</pre></div>'; }).join('') +
-        '</div><p class="muted small" id="snProg">已複製 0／' + picked.length + ' 人</p><div class="row"><button class="btn" id="snDone">完成</button></div></div>');
+        picked.map(function (p, i) { return '<div class="notice"><div class="notice-top"><b>' + esc(p.eid) + ' ' + esc(mask(p.days[0].name)) + '</b><span class="muted small">' + p.days.length + ' 天</span><button class="btn sm" data-sncopy="' + i + '">' + ico('copy') + ' 複製</button></div><pre class="notice-msg">' + esc(p.msg) + '</pre></div>'; }).join('') +
+        '</div><div class="row"><button class="btn" id="snDone">完成</button></div></div>');
       $$('#modal [data-sncopy]').forEach(function (b) { b.onclick = function () {
         var i = +b.dataset.sncopy, p = picked[i]; copyText(p.msg); sent[i] = 1;
-        var row = document.querySelector('#modal [data-snrow="' + i + '"]'); row.classList.add('done'); row.querySelector('.tag').hidden = false; b.classList.add('ghost');
-        $('#snProg').textContent = '已複製 ' + Object.keys(sent).length + '／' + picked.length + ' 人';
+        b.closest('.notice').classList.add('done'); b.classList.add('ghost');
       }; });
       $('#snDone').onclick = function () { var ps = picked.filter(function (p, i) { return sent[i]; }); if (ps.length) logIt(ps, '逐則複製'); closeModal(); render(); if (ps.length < picked.length) toast('還有 ' + (picked.length - ps.length) + ' 人的通知尚未複製'); };
     };
