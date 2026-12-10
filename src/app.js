@@ -46,6 +46,7 @@
     if (o.rateNight != null && !o.rateBands) o.rateBands = [{ from: 1260, to: 0, rate: o.rateNight }];
     if (Array.isArray(o.allow) && !o.allowBands) o.allowBands = [{ from: 1140, to: 1320, amt: o.allow[0] }, { from: 1320, to: 120, amt: o.allow[1] }, { from: 120, to: 480, amt: o.allow[2] }];
     if (o.supportRates) Object.keys(o.supportRates).forEach(function (L) { var r = o.supportRates[L]; if (Array.isArray(r)) o.supportRates[L] = { base: r[0], bands: [{ from: 1140, to: 1260, rate: r[1] }, { from: 1260, to: 1320, rate: r[2] }, { from: 1320, to: 480, rate: r[3] }] }; });
+    if (Array.isArray(o.minWage)) o.minWage.forEach(function (m) { if (m.note === '勞動部 2026 年 9 月決定，待行政院核定') m.note = ''; }); // 205 元已核定公告
     if (Array.isArray(o.ignoreNotes) && !o.noteRules) o.noteRules = o.ignoreNotes.map(function (n) { return { text: n, type: 'ignore' }; });
     return o;
   }
@@ -2337,7 +2338,7 @@
     if (c.bad.length) h += '<p class="alert bad-bg">✕ ' + c.bad.map(function (x) { return (+x.m.slice(5)) + '月'; }).join('、') + '：目前最低的時薪設定 ' + c.low + ' 元，<b>低於當時每小時最低工資 ' + c.bad[0].mw.hourly + ' 元</b>。請到「規則設定」確認時薪。</p>';
     if (c.ok.length) h += '<p class="alert good-bg">✓ ' + c.ok.map(function (x) { return (+x.m.slice(5)) + '月'; }).join('、') + '：時薪最低 ' + c.low + ' 元，符合當時每小時最低工資 ' + c.ok[0].mw.hourly + ' 元。</p>';
     if (c.upcoming) h += '<p class="alert warn-bg">' + ico('alert') + ' ' + c.upcoming.from.replace(/-/g, '/') + ' 起每小時最低工資為 <b>' + c.upcoming.hourly + ' 元</b>' + (c.upcoming.note ? '（' + esc(c.upcoming.note) + '）' : '') + '，目前時薪設定 ' + c.low + ' 元，屆時請到「規則設定」調整時薪。</p>';
-    h += '<p class="muted small">最低工資表內建於系統，可在「規則設定」更新。<a href="https://www.mol.gov.tw/" target="_blank" rel="noopener noreferrer">前往勞動部官網查最新公告 ↗</a>（只開啟網頁，不會傳送任何資料）</p>';
+    h += '<p class="muted small">最低工資表內建於系統，可在「規則設定」更新。<a href="https://www.mol.gov.tw/1607/28690/87756/87780/87783/lpsimplelist" target="_blank" rel="noopener noreferrer">查勞動部「歷年最低工資」公告 ↗</a>（只開啟網頁，不會傳送任何資料）</p>';
     return fold('最低時薪檢查', c.bad.length ? '<span class="tag warn">時薪低於最低工資</span>' : (c.upcoming ? '✓ 目前符合；' + ico('alert') + ' ' + c.upcoming.from.replace(/-/g, '/') + ' 起最低 ' + c.upcoming.hourly + ' 元' : '✓ 符合'), h, { open: c.bad.length > 0 });
   }
   function extrasListCard() {
@@ -3050,7 +3051,7 @@
     h += fold('最低工資表', ruleSum(['minWage'], (function () { var m = (S.minWage || []).slice().sort(function (a, b) { return a.from < b.from ? -1 : 1; }).pop(); return m ? '最新：' + (m.from || '').replace(/-/g, '/') + ' 起每小時 ' + m.hourly + ' 元' : '未設定'; })()), '<p class="muted">時薪低於最低工資時提醒，不自動調整。</p>' +
       '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>生效日</th><th>每小時最低工資</th><th>備註</th><th></th></tr></thead><tbody>' +
       (S.minWage || []).map(function (m, i) { return '<tr>' + td('生效日', '<input type="date" data-mwd="' + i + '" value="' + m.from + '">') + td('每小時最低工資', '<input type="number" data-mwh="' + i + '" value="' + m.hourly + '" step="1">') + td('備註', '<input type="text" data-mwn="' + i + '" value="' + esc(m.note || '') + '">') + td('', '<button class="btn ghost sm" data-mwdel="' + i + '">刪除</button>') + '</tr>'; }).join('') +
-      '</tbody></table></div><p class="row"><button class="btn ghost" id="mwAdd">＋新增一列</button><a class="btn ghost" href="https://www.mol.gov.tw/" target="_blank" rel="noopener noreferrer">勞動部官網 ↗</a><a class="btn ghost" href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030001" target="_blank" rel="noopener noreferrer">勞動基準法全文 ↗</a></p><p class="muted small">按鈕只會另開官方網頁，本系統不會傳送任何資料。</p>');
+      '</tbody></table></div><p class="row"><button class="btn ghost" id="mwAdd">＋新增一列</button><a class="btn ghost" href="https://www.mol.gov.tw/1607/28690/87756/87780/87783/lpsimplelist" target="_blank" rel="noopener noreferrer">勞動部歷年最低工資 ↗</a><a class="btn ghost" href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030001" target="_blank" rel="noopener noreferrer">勞動基準法全文 ↗</a></p><p class="muted small">按鈕只會另開官方網頁，本系統不會傳送任何資料。</p>');
     var P = S.payday || {};
     h += fold('發薪日與補登通知', ruleSum(['payday'], P.day > 0 ? '每月 ' + P.day + ' 日發放' + (P.nextMonth ? '上個月' : '當月') + '薪資，發薪前 ' + P.remindDays + ' 天提醒' : '未設定'),
       '<p class="muted">發薪前提醒通知缺卡同仁補登，不影響薪資計算。</p>' +
