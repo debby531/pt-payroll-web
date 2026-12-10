@@ -80,6 +80,30 @@ test('待處理的員工抽屜直接顯示每日明細，保留關閉按鈕', as
   }
 });
 
+test('薪資明細切換員工與月份時直接顯示每日明細', async ({ page }) => {
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  const dir = path.resolve(__dirname, '../testdata');
+  await page.locator('#hiddenFile').setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
+  await page.locator('#nav [data-tab=pay]').click();
+  const detail = page.locator('.md-detail');
+  const heading = detail.locator('.slip-head + h3');
+  await expect(heading).toHaveText('每日明細');
+  await expect(detail.locator('.paybox2, .slip-kind')).toHaveCount(0);
+  await page.locator('#msList button').nth(1).click();
+  await expect(detail.locator('h2')).toContainText('P0002');
+  await expect(heading).toHaveText('每日明細');
+  await detail.getByRole('button', { name: '管理加扣項' }).click();
+  await expect(page.locator('#exToggle')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('#topMonth select').selectOption('全部');
+  await expect(heading).toHaveText(['每日明細', '每日明細', '每日明細']);
+  await expect(detail.locator('.paybox2, .slip-kind')).toHaveCount(0);
+  await page.getByRole('button', { name: '名單總表', exact: true }).click();
+  await page.locator('[data-person="P0001"]').press('Enter');
+  await expect(detail.locator('h2').first()).toContainText('P0001');
+  await expect(heading).toHaveCount(3);
+});
+
 test('薪資單可新增項目並列印，跨日打卡標示實際日期', async ({ page }) => {
   await page.addInitScript(() => { window.print = () => {}; });
   await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
