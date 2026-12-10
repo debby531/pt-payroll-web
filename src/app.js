@@ -447,9 +447,9 @@
           '<button type="button" id="editBtn" class="btn sm' + (FILE.readonly ? '' : ' ghost') + '" data-um="edit">' + (FILE.readonly ? '開始編輯' : '結束編輯') + '</button>' : '';
         uc.innerHTML = '<details class="filemenu"' + (uopen ? ' open' : '') + '><summary class="chip user-chip">' + ico('user') + ' ' + esc(ME.name) + '<span class="uc-role">' + esc(roleName(ME.role)) + (FILE.readonly ? '・唯讀' : '') + '</span> ▾</summary><div class="fm-panel">' +
           '<div class="fm-info"><b>' + esc(ME.name) + '</b><span>帳號 ' + esc(ME.acct) + '・' + esc(roleName(ME.role)) + '</span><span>' + esc(ROLES[ME.role].note) + '</span></div><div class="fm-btns col">' +
-          '<button class="btn ghost sm" data-um="pw">變更密碼</button><button class="btn ghost sm" data-um="lock">' + ico('lock') + ' 鎖定畫面</button>' + (can('admin') ? '<button class="btn ghost sm" data-um="users">' + ico('users') + ' 帳號管理</button>' : '') +
+          '<button class="btn ghost sm" data-um="pw">變更密碼</button><button class="btn ghost sm" data-um="lock">' + ico('lock') + ' 鎖定畫面</button>' +
           editAction + exitAction + '</div></div></details>';
-        var uacts = { pw: changeMyPw, users: function () { go('users'); }, lock: function () { lockApp(); }, edit: FILE.readonly ? startEdit : endEdit };
+        var uacts = { pw: changeMyPw, lock: function () { lockApp(); }, edit: FILE.readonly ? startEdit : endEdit };
         uc.querySelectorAll('[data-um]').forEach(function (b) { b.onclick = function () { uc.querySelector('details').open = false; uacts[b.dataset.um](); }; });
       } else {
         uc.innerHTML = '';

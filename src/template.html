@@ -702,7 +702,8 @@ body{background:var(--bg)}
 #sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:var(--surface-2);border-right:1px solid var(--line);overflow-y:auto}
 .sb-brand{padding:14px 16px 10px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
 .sb-brand b{font-size:1.05rem}
-#sidebar nav#nav{display:flex;flex-direction:column;gap:1px;padding:8px;max-width:none;margin:0;overflow:visible}
+#sidebar nav#nav{display:flex;flex:1 0 auto;flex-direction:column;gap:1px;padding:8px;max-width:none;margin:0;overflow:visible}
+#sidebar .sb-settings{display:flex;flex-direction:column;gap:1px;margin-top:auto}
 .sb-group{font-size:.75rem;color:var(--text-2);padding:12px 10px 4px;letter-spacing:.05em}
 #sidebar nav#nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;border-left:3px solid transparent;border-radius:4px;background:none;padding:8px 10px;font-size:.95rem;color:var(--text);cursor:pointer;white-space:nowrap}
 #sidebar nav#nav button:hover:not(:disabled){background:var(--surface-2)}
@@ -1123,11 +1124,13 @@ table.log-tbl .log-d table{margin:6px 0 0}
       <button data-tab="pending" title="待處理"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg><span class="lbl">待處理</span><span class="badge" id="navPend" hidden></span></button>
       <button data-tab="pay" title="薪資明細"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span class="lbl">薪資明細</span></button>
       <button data-tab="boss" title="人力成本"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span class="lbl">人力成本</span></button>
-    <div class="sb-group lbl">設定</div>
+    <div class="sb-settings">
+      <div class="sb-group lbl">設定</div>
       <button data-tab="rules" title="規則設定"><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg><span class="lbl">規則設定</span></button>
       <button data-tab="users" title="帳號管理" hidden><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><span class="lbl">帳號管理</span></button>
       <button data-tab="log" title="變更紀錄"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg><span class="lbl">變更紀錄</span></button>
       <button data-tab="help" title="使用說明"><svg class="ico" aria-hidden="true"><use href="#i-help"/></svg><span class="lbl">使用說明</span></button>
+    </div>
   </nav>
 </aside>
 <div class="app-main">
