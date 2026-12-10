@@ -2576,7 +2576,7 @@
         (change ? '<small class="stat-change">' + change + '</small>' : '') + (sub ? '<small>' + sub + '</small>' : '') + '</button>';
     };
     var holdN = pd.filter(function (d) { return PT.STATUS[d.status].kind === 'hold'; }).length;
-    return '<div class="stats">' + st('人力成本', money(total) + ' 元', 'boss', 'stat-primary', holdN ? '不含待處理 ' + holdN + ' 天' : '薪資＋津貼＋加班費', comparison) +
+    return '<div class="stats">' + st('人力成本', money(total) + ' 元', 'boss', 'stat-primary', holdN ? '不含待處理 ' + holdN + ' 天' : '', comparison) +
       st('計薪人數', Object.keys(ppl).length + ' 人', 'pay') + st('待補登', miss + ' 筆', 'pending', miss ? 'warn' : 'stat-zero') +
       st('其他異常', abn + ' 筆', 'pending', abn ? 'warn' : 'stat-zero') + '</div>';
   }
