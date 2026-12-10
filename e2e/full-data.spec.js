@@ -46,7 +46,7 @@ test('7–9 月：人力成本 3,272,203 元、55 人、待補登 12 筆', async
   expect(errors).toEqual([]);
 });
 
-test('待處理開啟薪資單時，抽屜內捲動並保留關閉按鈕', async ({ page }) => {
+test('待處理的員工抽屜直接顯示每日明細，保留關閉按鈕', async ({ page }) => {
   await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
   const dir = path.resolve(__dirname, '../testdata');
   const files = fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f));
@@ -59,6 +59,9 @@ test('待處理開啟薪資單時，抽屜內捲動並保留關閉按鈕', async
     await page.keyboard.press('Enter');
 
     const drawer = page.locator('#modal.drawer #modalBody');
+    await expect(drawer.locator('.slip-head + h3')).toHaveText('每日明細');
+    await expect(drawer.getByRole('button', { name: '新增項目' })).toHaveCount(0);
+    await expect(drawer.getByText('計薪規則（時段表、休息、加班、國定假日）', { exact: true })).toHaveCount(0);
     await expect(drawer.locator('.focusday')).toBeInViewport();
     // 「這天怎麼算」改成點列展開（不再用 details）：從待處理打開時，當天那一列要自動展開
     await expect(drawer.locator('.focusday + tr.exp')).toHaveClass(/open/);
@@ -66,9 +69,8 @@ test('待處理開啟薪資單時，抽屜內捲動並保留關閉按鈕', async
     expect(await drawer.evaluate(panel => ({
       top: panel.getBoundingClientRect().top,
       height: panel.clientHeight,
-      scrolled: panel.scrollTop > 0,
       overlayScroll: panel.parentElement.scrollTop,
-    }))).toEqual({ top: 0, height: 840, scrolled: true, overlayScroll: 0 });
+    }))).toEqual({ top: 0, height: 840, overlayScroll: 0 });
 
     await page.keyboard.press('Escape');
     await expect(page.locator('#modal')).toBeHidden();
@@ -82,9 +84,17 @@ test('薪資單可新增項目並列印，跨日打卡標示實際日期', async
   const dir = path.resolve(__dirname, '../testdata');
   await page.locator('#hiddenFile').setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
   await page.locator('#nav [data-tab=pending]').click();
-  await page.locator('.pend tbody tr').first().click();
+  const pendingRow = page.locator('.pend tbody tr').first();
+  const [eid] = (await pendingRow.getAttribute('data-dday')).split('|');
+  await pendingRow.click();
   const drawer = page.locator('#modalBody');
   await expect(drawer.locator('tr[data-date="2026-09-09"]')).toContainText('9/10 00:03:13');
+  await drawer.getByRole('button', { name: '列印薪資單', exact: true }).click();
+  await expect(page.locator('#printArea article.simple').first()).toBeAttached();
+  await drawer.getByRole('button', { name: '關閉' }).click();
+  await page.locator('#nav [data-tab=home]').click();
+  await page.locator('#gsearch input').fill(eid);
+  await page.locator('[data-gs="' + eid + '"]').click();
   await expect(drawer.locator('#exForm')).toBeHidden();
   await drawer.getByRole('button', { name: '新增項目' }).click();
   await drawer.getByLabel('項目名稱').fill('測試獎金');

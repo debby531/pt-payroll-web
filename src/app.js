@@ -2268,15 +2268,17 @@
     h += '<div class="slip-head"><div><p class="slip-kind">薪資單</p><h2>' + esc(p.name) + '　<small>' + esc(p.eid) + '・' + esc(p.home) + '專案</small></h2><p class="muted">' + monthLabel(p.month) + '</p></div>';
     if (nav) h += '<div class="screen-only row"><button class="btn ghost" id="prevP" ' + (nav.prev ? '' : 'disabled') + '>← 上一位</button><button class="btn ghost" id="nextP" ' + (nav.next ? '' : 'disabled') + '>下一位 →</button><button class="btn ghost" id="printSimple">列印薪資單</button><button class="btn ghost" id="closeModal">關閉</button></div>';
     h += '</div>';
-    h += payBox(p) + (inlineTools || '') + closedNote(p) + attStrip(p);
-    if (nav) h += '<div class="screen-only">' + extrasEditor(p) + '</div>';
-    var rulesHtml = '<div class="rules2"><div><h3>計薪時段表（A～D 專案）</h3>' + rateTable(p) + '</div><div><h3>其他規則</h3><ul class="small-list">' +
-      '<li><b>休息</b>：' + restTierText() + '。休息時間不計薪資與津貼。</li>' +
-      '<li><b>遲到</b>：晚幾分鐘扣幾分鐘（秒數不算），遲到不扣津貼。</li>' +
-      '<li><b>加班</b>：一天超過 8 小時的部分；前 2 小時 ×' + S.ot1 + '，之後 ×' + S.ot2 + '。加班時薪 = 時段時薪 + 當月平均每小時津貼' + (t.otMin ? '（本月 ' + p.aph + ' 元 = 津貼 ' + money(p.allowTotal) + ' ÷ ' + PT.fmtDur(p.normalTotal) + '，進位）' : '') + '。</li>' +
-      '<li><b>國定假日</b>：薪資 ×' + S.holidayMult + '，津貼不加倍；超過 8 小時以加班時薪 ×' + S.otHolidayMult + '。</li>' +
-      '<li><b>進位</b>：薪資、加班費無條件進位到元。晚走未備註不算加班。</li></ul></div></div>';
-    h += nav || inlineTools ? innerFold('slip-rules', '計薪規則（時段表、休息、加班、國定假日）', rulesHtml, false) : rulesHtml;
+    if (!nav?.dailyOnly) {
+      h += payBox(p) + (inlineTools || '') + closedNote(p) + attStrip(p);
+      if (nav) h += '<div class="screen-only">' + extrasEditor(p) + '</div>';
+      var rulesHtml = '<div class="rules2"><div><h3>計薪時段表（A～D 專案）</h3>' + rateTable(p) + '</div><div><h3>其他規則</h3><ul class="small-list">' +
+        '<li><b>休息</b>：' + restTierText() + '。休息時間不計薪資與津貼。</li>' +
+        '<li><b>遲到</b>：晚幾分鐘扣幾分鐘（秒數不算），遲到不扣津貼。</li>' +
+        '<li><b>加班</b>：一天超過 8 小時的部分；前 2 小時 ×' + S.ot1 + '，之後 ×' + S.ot2 + '。加班時薪 = 時段時薪 + 當月平均每小時津貼' + (t.otMin ? '（本月 ' + p.aph + ' 元 = 津貼 ' + money(p.allowTotal) + ' ÷ ' + PT.fmtDur(p.normalTotal) + '，進位）' : '') + '。</li>' +
+        '<li><b>國定假日</b>：薪資 ×' + S.holidayMult + '，津貼不加倍；超過 8 小時以加班時薪 ×' + S.otHolidayMult + '。</li>' +
+        '<li><b>進位</b>：薪資、加班費無條件進位到元。晚走未備註不算加班。</li></ul></div></div>';
+      h += nav || inlineTools ? innerFold('slip-rules', '計薪規則（時段表、休息、加班、國定假日）', rulesHtml, false) : rulesHtml;
+    }
     h += '<h3 class="pb">每日明細</h3><div class="tbl-wrap"><table class="days rtable"><thead><tr><th>日期</th><th>班表</th><th>打卡</th><th class="num">扣休息</th><th class="num">扣遲到</th><th class="num">計薪工時</th><th class="num">加班</th><th class="num">薪資</th><th class="num">津貼</th><th class="num">加班費</th><th class="num">小計</th></tr></thead><tbody>';
     p.days.forEach(function (d) {
       var ok = d.status === 'ok';
@@ -2303,7 +2305,7 @@
     var list = month === UI.month ? personList() : R.people.filter(function (x) { return x.month === month; }).sort(function (a, b) { return a.eid < b.eid ? -1 : 1; });
     var i = list.findIndex(function (x) { return x.eid === eid; });
     var scroll = $('#modalBody').scrollTop;
-    openModal(slipHTML(p, { prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : null }), 'drawer');
+    openModal(slipHTML(p, { prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : null, dailyOnly: UI.tab === 'pending' }), 'drawer');
     if (personModal._keep) { $('#modalBody').scrollTop = scroll; personModal._keep = false; }
     if (focusDate) {
       var body = $('#modalBody'), row = body.querySelector('tr[data-date="' + focusDate + '"]');
