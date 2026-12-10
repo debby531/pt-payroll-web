@@ -156,10 +156,15 @@ test('人力成本切換單月與期間，各專案使用相同範圍的統計',
   await expect(costs.locator('tbody .hbar b')).toHaveText(await monthly.locator('tbody td:last-child').allTextContents());
 
   const observations = page.locator('.box').filter({ has: page.getByRole('heading', { name: '排班觀察', exact: true }) });
-  const trend = /^A專案人力成本 2026 年 7 月至2026 年 9 月增加 [\d,]+ 元（47\.\d%）。$/;
-  await expect(observations.locator('li')).toHaveText([trend, /^C專案晚班津貼 149,[\d]+ 元，佔成本 11\.9%。$/]);
+  await expect(observations.locator('li')).toHaveText([
+    'A專案人力成本 2026 年 7 月至2026 年 9 月增加 69,252 元（47.0%）。',
+    'C專案津貼 149,010 元，佔成本 11.9%。',
+  ]);
   await month.selectOption('2026-09');
-  await expect(observations.locator('li')).toHaveText([trend, /^C專案晚班津貼 51,[\d]+ 元，佔成本 11\.5%。$/]);
+  await expect(observations.locator('li')).toHaveText([
+    'B專案人力成本較上月增加 58,150 元（25.1%）。',
+    'C專案津貼 51,510 元，佔成本 11.5%。',
+  ]);
   await expect(page.getByText(/顯示全部 \d+ 條觀察/)).toHaveCount(0);
   await expect(metrics.locator('table')).toBeHidden();
   await metrics.locator('summary').click();
