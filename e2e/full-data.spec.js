@@ -141,7 +141,6 @@ test('人力成本切換單月與期間，各專案使用相同範圍的統計',
   const monthly = page.locator('table.costsum');
   const costs = page.locator('table.costbar');
   const metrics = page.locator('details[data-fold="boss-schedule-metrics"]');
-  const observations = page.locator('.box').filter({ has: page.getByRole('heading', { name: '排班觀察', exact: true }) });
   for (const [value, label] of [['2026-07', '7 月'], ['2026-08', '8 月'], ['2026-09', '9 月']]) {
     await month.selectOption(value);
     await expect(monthly.locator('th.cur')).toHaveText(label);
@@ -156,12 +155,12 @@ test('人力成本切換單月與期間，各專案使用相同範圍的統計',
   await expect(costs.locator('thead th')).toHaveText(['專案', '期間成本', '佔比', '期間薪資', '期間津貼', '期間加班費']);
   await expect(costs.locator('tbody .hbar b')).toHaveText(await monthly.locator('tbody td:last-child').allTextContents());
 
-  const more = observations.locator('details');
-  await expect(more.locator('summary')).toContainText(/顯示全部 \d+ 條觀察/);
-  await expect(more.locator('ul')).toBeHidden();
-  await more.locator('summary').click();
-  await expect(more.locator('ul')).toBeVisible();
-  await expect(observations).not.toContainText(/建議|可評估/);
+  const observations = page.locator('.box').filter({ has: page.getByRole('heading', { name: '排班觀察', exact: true }) });
+  const trend = /^A專案人力成本 2026 年 7 月至2026 年 9 月增加 [\d,]+ 元（47\.\d%）。$/;
+  await expect(observations.locator('li')).toHaveText([trend, /^C專案晚班津貼 149,[\d]+ 元，佔成本 11\.9%。$/]);
+  await month.selectOption('2026-09');
+  await expect(observations.locator('li')).toHaveText([trend, /^C專案晚班津貼 51,[\d]+ 元，佔成本 11\.5%。$/]);
+  await expect(page.getByText(/顯示全部 \d+ 條觀察/)).toHaveCount(0);
   await expect(metrics.locator('table')).toBeHidden();
   await metrics.locator('summary').click();
   await expect(metrics.locator('table')).toBeVisible();

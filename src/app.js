@@ -2728,7 +2728,7 @@
           return '<tr>' + td('專案', p + '專案', 'nowrap') + td('上月', money(q.total), 'num') + td('本月', money(c.total), 'num') + td('差額', signed(c.total - q.total), 'num strong') + td('人數', q.headcount + ' → ' + c.headcount, 'num') + td('正常工時', hm(q.normalMin) + ' → ' + hm(c.normalMin), 'num') + td('國定假日加給', money(c.holidayPremium), 'num') + td('加班費', money(q.otPay) + ' → ' + money(c.otPay), 'num') + '</tr>';
         }).join('') + '</tbody></table></div>';
     }
-    var ins = scheduleFacts([m], projStats([m]), cur.pendDays).filter(function (x) { return x.highlight; }).slice(0, 3);
+    var ins = scheduleFacts([m], projStats([m])).slice(0, 3);
     if (ins.length) h += '<h3>排班觀察</h3><ul class="insights small-ins">' + ins.map(function (x) { return '<li><b>【' + x.label + '】</b>' + esc(x.text) + '</li>'; }).join('') + '</ul>';
     var exm = extrasMonthTotal(m);
     if (exm.add) h += '<p class="note">另列（不含在上方人力成本，逐字稿未定義）：本月其他加項（獎金等）共 <b>' + money(exm.add) + ' 元</b>。</p>';
@@ -2787,37 +2787,28 @@
     });
     return st;
   }
-  function scheduleFacts(months, st, pend) {
+  function scheduleFacts(months, st) {
     var first = monthsList()[0], last = months[months.length - 1];
     var ps = costProjList().filter(function (p) { return st[p]; }), facts = [];
-    var add = function (label, text, highlight) { facts.push({ label: label, text: text, highlight: highlight }); };
+    var add = function (label, text) { facts.push({ label: label, text: text }); };
     if (first && first !== last) {
       var start = monthAgg(first).byProj, end = monthAgg(last).byProj;
       ps.forEach(function (p) {
         var a = start[p], b = end[p]; if (!a || !a.total || !b) return;
         var delta = b.total - a.total, change = Math.abs(pct(delta, a.total));
-        if (!delta) return;
+        if (change <= 20 || Math.abs(delta) <= 50000) return;
         add('趨勢', p + '專案人力成本 ' + monthLabel(first) + '至' + monthLabel(last) +
-          (delta > 0 ? '增加 ' : '減少 ') + money(Math.abs(delta)) + ' 元（' + change.toFixed(1) + '%）。',
-          change > 20 && Math.abs(delta) > 50000);
+          (delta > 0 ? '增加 ' : '減少 ') + money(Math.abs(delta)) + ' 元（' + change.toFixed(1) + '%）。');
       });
     }
     ps.forEach(function (p) {
       var x = st[p], share = pct(x.allow, x.total);
-      if (x.allow) add('夜間時段', p + '專案晚班津貼 ' + money(x.allow) + ' 元，佔成本 ' + share.toFixed(1) + '%。', share > 10);
+      if (share > 10 && x.allow > 10000) add('夜間時段', p + '專案晚班津貼 ' + money(x.allow) + ' 元，佔成本 ' + share.toFixed(1) + '%。');
     });
     ps.forEach(function (p) {
       var x = st[p], share = pct(x.ot, x.total);
-      if (x.ot) add('加班', p + '專案加班 ' + x.otDays + ' 天、加班費 ' + money(x.ot) + ' 元，佔成本 ' + share.toFixed(1) + '%。', share > 1);
+      if (share > 1 && x.ot > 5000) add('加班', p + '專案加班 ' + x.otDays + ' 天、加班費 ' + money(x.ot) + ' 元，佔成本 ' + share.toFixed(1) + '%。');
     });
-    var home = projList();
-    ps.forEach(function (p) {
-      var x = st[p];
-      if (x.hol) add('國定假日', p + '專案國定假日加給 ' + money(x.hol) + ' 元。');
-      if (x.late && x.min) add('遲到', p + '專案每百小時遲到 ' + pct(x.late * 60, x.min).toFixed(1) + ' 分鐘。');
-      if (home.indexOf(p) < 0) add('跨專案支援', p + '專案支援班次 ' + x.shifts + ' 班、成本 ' + money(x.total) + ' 元。');
-    });
-    if (pend) add('待處理', pend + ' 天待處理尚未計入成本。');
     return facts;
   }
   function scheduleFactList(facts) {
@@ -2871,13 +2862,8 @@
           (allM ? '' : td('人數', c.headcount, 'num')) + '</tr>';
       }).join('') + '</tbody></table></div>';
     h += box(allM && ms.length ? monthsText(ms) + '各專案' : '各專案', '', t2);
-    var stats = projStats(selected), facts = scheduleFacts(selected, stats, pend);
-    var highlights = facts.filter(function (x) { return x.highlight; });
-    if (highlights.length) {
-      var otherFacts = facts.filter(function (x) { return !x.highlight; });
-      var more = otherFacts.length ? fold('顯示全部 ' + facts.length + ' 條觀察', '', scheduleFactList(otherFacts), { key: 'boss-insight-all' }) : '';
-      h += box('排班觀察', '', scheduleFactList(highlights) + more);
-    }
+    var stats = projStats(selected), facts = scheduleFacts(selected, stats);
+    if (facts.length) h += box('排班觀察', '', scheduleFactList(facts));
     return h + fold('各專案排班指標', '', scheduleMetrics(stats), { key: 'boss-schedule-metrics' });
   }
 
