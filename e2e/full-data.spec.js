@@ -439,3 +439,28 @@ test('打開網站先看到開始畫面：開啟資料檔、第一次使用（�
   await expect(page.locator('#view .stat').first()).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('試算總覽在匯入前提供範本，匯入後啟用選單並顯示成本', async ({ page }) => {
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  await page.locator('[data-wel="trial"]').click();
+  const view = page.locator('#view');
+  await expect(view.locator('.page-head')).toContainText('總覽');
+  await expect(view.locator('.ph-tools').getByRole('button', { name: '建立新資料檔' })).toBeVisible();
+  await expect(view.locator('.trial-save').getByRole('button', { name: '建立新資料檔' })).toBeVisible();
+  await expect(view.locator('#drop strong')).toHaveText('拖曳班表與打卡紀錄至此');
+  await expect(view.locator('.home-cost, .home-project-cost, .datafile')).toHaveCount(0);
+  for (const tab of ['home', 'import', 'help']) await expect(page.locator('#nav [data-tab="' + tab + '"]')).toBeEnabled();
+  for (const tab of ['pending', 'pay', 'boss', 'rules', 'log']) await expect(page.locator('#nav [data-tab="' + tab + '"]')).toBeDisabled();
+  for (const [label, filename] of [['下載班表範本', 'PT班表_範本_'], ['下載打卡範本', 'PT打卡紀錄_範本_']]) {
+    const download = page.waitForEvent('download');
+    await view.getByRole('button', { name: label }).click();
+    expect((await download).suggestedFilename()).toContain(filename);
+  }
+  const dir = path.resolve(__dirname, '../testdata');
+  await view.locator('#fileIn').setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
+  await page.locator('#nav [data-tab="home"]').click();
+  for (const tab of ['pending', 'pay', 'boss', 'rules', 'log']) await expect(page.locator('#nav [data-tab="' + tab + '"]')).toBeEnabled();
+  await expect(view.locator('.stat').first()).toBeVisible();
+  await expect(view.locator('.home-cost')).toContainText('金額組成');
+  await expect(view.locator('.home-project-cost')).toContainText('各專案成本');
+});

@@ -1664,7 +1664,8 @@
     var has = R && R.days.length;
     $$('#nav button').forEach(function (b) {
       b.classList.toggle('on', b.dataset.tab === UI.tab);
-      b.disabled = !has && ['pending', 'pay', 'boss', 'daily'].indexOf(b.dataset.tab) >= 0;
+      b.disabled = !has && (UI.trial && !FILE.key ?
+        !['home', 'import', 'help'].includes(b.dataset.tab) : ['pending', 'pay', 'boss', 'daily'].includes(b.dataset.tab));
       b.hidden = !tabOK(b.dataset.tab) || (b.dataset.tab === 'users' && !(v2() && can('admin')));
     });
     if (!tabOK(UI.tab)) UI.tab = 'home';
@@ -1723,14 +1724,23 @@
   function monthTotals() {
     var byM = {}; Object.keys(R.cost).forEach(function (k) { var c = R.cost[k]; byM[c.month] = (byM[c.month] || 0) + c.total; }); return byM;
   }
+  function trialStartHTML() {
+    var create = '<button class="btn" data-create-datafile>建立新資料檔</button>';
+    return '<div class="trial-start">' + pageHead('總覽', '', create) +
+      '<p class="alert warn-bg">' + ico('alert') + ' 試算模式，關閉或重新整理後資料會清除。要保存請按右上角「建立新資料檔」。<button class="link" data-wel="back">回到開始畫面</button></p>' +
+      dropZone(true) +
+      '<div class="row trial-templates"><button class="link" id="tplSched">下載班表範本</button><button class="link" id="tplPunch">下載打卡範本</button></div>' +
+      '<section class="trial-save"><h2>保存試算結果</h2><p class="muted small">將試算資料加密存成薪資資料檔。</p>' + create + '</section>' +
+      '<p class="home-privacy muted small">' + ico('lock') + ' 資料只在本機計算，未建立資料檔時關閉頁面會清除。</p></div>';
+  }
   function viewHome() {
     var has = R && R.days.length;
     var h = '';
     if (!has) {
       if (!can('edit')) return pageHead('總覽', '', '') + '<p class="muted">無可檢視的薪資資料。</p>';
-      if (!FILE.key && !UI.trial && !DB.imports.length) return welcomeHTML();
+      if (!FILE.key && UI.trial) return trialStartHTML();
+      if (!FILE.key && !DB.imports.length) return welcomeHTML();
       h = (FILE.key ? '<div class="setup-last">' + stepBar(4) + '<p>資料檔已建立，最後一步：把班表和打卡紀錄拖進下面的框。之後每次修改都會' + (FILE.canAuto ? '自動存檔' : '需要按「下載資料檔」保存') + '。</p></div>' : '') +
-        (UI.trial ? '<p class="alert warn-bg">' + ico('alert') + ' 試算模式：沒有建立資料檔，關閉或重新整理網頁後資料會清除。要保存請按右上角「建立新資料檔」。<button class="link" data-wel="back">回到開始畫面</button></p>' : '') +
         '<section class="home-start"><h1>總覽</h1><p class="lead">匯入班表與打卡紀錄（原始 Excel 不需修改）。</p>' +
         dropZone(true) + '<p class="muted small">範本請至<button class="link" data-goto="import">匯入資料</button>下載。</p></section>';
       h += homeCostRow({ total: 0, wage: 0, allowance: 0, otPay: 0 }, []) + dataFileCard();
@@ -3213,7 +3223,7 @@
   function bindView() {
     bindApprovals();
     if (!can('edit')) { // 只能看的身分或唯讀開啟：會修改資料的按鈕一律停用
-      $$('#view #bundleBtn, #view [data-export], #view [data-ign], #view [data-notify], #view [data-pnotice], #view [data-fixadd], #view [data-fixundo], #view [data-sendnotice], #view #copyNotice, #view input[type=file], #view #closeMonth, #view #reopenMonth, #view #clearAll, #view [data-clear], #view [data-exdel], #view #rulesEdit, #view #dfNew').forEach(function (b) { b.disabled = true; b.title = '目前為檢視權限'; });
+      $$('#view #bundleBtn, #view [data-export], #view [data-ign], #view [data-notify], #view [data-pnotice], #view [data-fixadd], #view [data-fixundo], #view [data-sendnotice], #view #copyNotice, #view input[type=file], #view #closeMonth, #view #reopenMonth, #view #clearAll, #view [data-clear], #view [data-exdel], #view #rulesEdit, #view #dfNew, #view [data-create-datafile]').forEach(function (b) { b.disabled = true; b.title = '目前為檢視權限'; });
       var dz0 = $('#drop'); if (dz0) dz0.classList.add('disabled');
     }
     var fi = $('#fileIn'); if (fi) fi.onchange = function () { addFiles(fi.files); fi.value = ''; };
@@ -3283,7 +3293,7 @@
     $$('#view [data-exdel]').forEach(function (b) { b.onclick = function () { confirmBox('刪除這筆加扣項？', '刪除後無法復原（原始班表與打卡不受影響）。', '刪除', function () { var x0 = DB.extras.find(function (x) { return x.id === b.dataset.exdel; }); DB.extras = DB.extras.filter(function (x) { return x.id !== b.dataset.exdel; }); if (x0) logOnly('刪除加扣項', x0.eid + ' ' + monthLabel(x0.month) + '：' + x0.name2 + ' ' + money(x0.amount) + ' 元', x0.type === 'add' ? -x0.amount : x0.amount); render(); }); }; });
     var pb = $('#printBoss'); if (pb) pb.onclick = function () { (UI.month === '全部' ? monthsList() : [curMonth()]).forEach(function (x) { PROG[x] = PROG[x] || {}; PROG[x].report = Date.now(); }); markDirty(); printHTML(bossPrintHTML()); };
     $$('#clearAll, [data-clear]').forEach(function (b) { b.onclick = clearData; });
-    var b1 = $('#dfNew'); if (b1) b1.onclick = createDataFile;
+    $$('#dfNew, [data-create-datafile]').forEach(function (b) { b.onclick = createDataFile; });
     var b2 = $('#dfOpen'); if (b2) b2.onclick = openDataFile;
     var b3 = $('#dfSave'); if (b3) b3.onclick = function () { saveNow().then(function (ok) { if (ok) toast('已存檔'); }); };
     var b4 = $('#dfDown'); if (b4) b4.onclick = downloadDataFile;
