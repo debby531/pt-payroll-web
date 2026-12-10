@@ -60,6 +60,8 @@ test('待處理的員工抽屜直接顯示每日明細，保留關閉按鈕', as
 
     const drawer = page.locator('#modal.drawer #modalBody');
     await expect(drawer.locator('.slip-head + h3')).toHaveText('每日明細');
+    await expect(drawer.locator('.slip-kind')).toHaveCount(0);
+    await expect(drawer).not.toContainText('如對薪資有疑問');
     await expect(drawer.getByRole('button', { name: '新增項目' })).toHaveCount(0);
     await expect(drawer.getByText('計薪規則（時段表、休息、加班、國定假日）', { exact: true })).toHaveCount(0);
     await expect(drawer.locator('.focusday')).toBeInViewport();
@@ -90,7 +92,7 @@ test('薪資單可新增項目並列印，跨日打卡標示實際日期', async
   const drawer = page.locator('#modalBody');
   await expect(drawer.locator('tr[data-date="2026-09-09"]')).toContainText('9/10 00:03:13');
   await drawer.getByRole('button', { name: '列印薪資單', exact: true }).click();
-  await expect(page.locator('#printArea article.simple').first()).toBeAttached();
+  await expect(page.locator('#printArea article.simple .slip-kind').first()).toHaveText('薪資單');
   await drawer.getByRole('button', { name: '關閉' }).click();
   await page.locator('#nav [data-tab=home]').click();
   await page.locator('#gsearch input').fill(eid);
