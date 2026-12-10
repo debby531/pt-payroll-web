@@ -1865,15 +1865,13 @@
       tip('可一次選多個檔案。打卡依員編與日期逐筆更新，未列出的紀錄會保留。重新匯入同名班表仍會取代原班表。'));
     h += dropZone(!n);
     if (R && R.days.length) {
-      // 各月份資料是否齊全：一眼看出缺班表或缺打卡
       var rows = monthsList().map(function (m) {
         var ds = R.days.filter(function (d) { return d.date.slice(0, 7) === m; });
         var sch = ds.filter(function (d) { return d.raw; }).length, pun = ds.filter(function (d) { return d.hasPunchRow; }).length;
         var ok = ds.filter(function (d) { return d.status === 'ok'; }).length, hold = ds.filter(function (d) { return PT.STATUS[d.status].kind === 'hold'; }).length;
-        var st = !sch ? '<span class="tag warn">缺班表</span>' : !pun ? '<span class="tag warn">缺打卡</span>' : '<span class="tag good">齊全</span>';
-        return '<tr>' + td('月份', monthLabel(m), 'nowrap') + td('排班', sch, 'num') + td('打卡', pun, 'num') + td('已計薪', ok, 'num') + td('待處理', hold ? '<button class="link" data-goto="pending" data-month="' + m + '">' + hold + '</button>' : '0', 'num') + td('狀態', st) + '</tr>';
+        return '<tr>' + td('月份', monthLabel(m), 'nowrap') + td('排班', sch, 'num') + td('打卡', pun, 'num') + td('已計薪', ok, 'num') + td('待處理', hold ? '<button type="button" class="link import-hold" data-goto="pending" data-month="' + m + '">' + hold + '</button>' : '0', 'num') + '</tr>';
       }).join('');
-      h += box('各月份資料', '', '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>月份</th><th class="num">排班</th><th class="num">打卡</th><th class="num">已計薪</th><th class="num">待處理</th><th>狀態</th></tr></thead><tbody>' + rows + '</tbody></table></div>', '', 'import-months');
+      h += box('各月份資料', '', '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>月份</th><th class="num">排班</th><th class="num">打卡</th><th class="num">已計薪</th><th class="num">待處理</th></tr></thead><tbody>' + rows + '</tbody></table></div>', '', 'import-months');
     }
     if (n) {
       var ms = {}; DB.imports.forEach(function (x) { (x.months || []).forEach(function (m) { ms[m] = 1; }); });
