@@ -1322,12 +1322,12 @@
     var card = function (act, icon, title, desc, primary) {
       return '<button class="wel-card' + (primary ? ' primary' : '') + '" data-wel="' + act + '"><span class="wel-ico">' + ico(icon) + '</span><b>' + title + '</b><span>' + desc + '</span></button>';
     };
-    return '<section class="welcome"><h1>PT 兼職薪資核算</h1>' +
+    return '<section class="welcome"><div class="wel-panel"><h1>PT 兼職薪資核算</h1>' +
       '<div class="wel-grid">' +
       card('open', 'lock', '開啟資料檔', '選擇資料檔（.ptdata），使用帳號密碼登入', true) +
       card('new', 'save', '建立資料檔', '首次使用時，建立帳號與資料檔，以便保存每月薪資資料。') +
       card('trial', 'upload', '僅試算（不存檔）', '免登入，匯入 Excel 即可試算。<br>關閉頁面後，試算資料會清除。') +
-      '</div>' +
+      '</div></div>' +
       '<p class="muted small wel-note">' + ico('lock') + '<span>所有計算在電腦的瀏覽器裡完成，資料不會上傳。<br>資料檔案經過加密，輸入帳號密碼才能開啟。<button class="link" data-goto="help">使用說明</button></span></p></section>';
   }
   function changePassword() {
