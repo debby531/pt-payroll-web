@@ -16,6 +16,7 @@ test.beforeAll(async () => {
 test.afterAll(() => srv.close());
 
 // 檔案選擇視窗改成直接給 OPFS 裡的同一個檔案
+// 登入、建立帳號等視窗打開後約 0.03 秒才把游標移到第一格；先等游標就位再輸入，以免較慢的主機把字打進別的欄位
 const mockPicker = () => {
   const get = async () => {
     const d = await navigator.storage.getDirectory();
@@ -29,7 +30,7 @@ const editable = async p => !(await p.locator('#roBar').isVisible());
 async function login(p, acct, pw) {
   await p.goto(url);
   await p.click('#fileChip summary'); await p.click('[data-fm="open"]');
-  await p.fill('#lgAcct', acct); await p.fill('#lgPw', pw); await p.click('#lgOk');
+  await expect(p.locator('#lgAcct')).toBeFocused(); await p.fill('#lgAcct', acct); await p.fill('#lgPw', pw); await p.click('#lgOk');
   await expect(p.locator('#exitBtn')).toBeVisible({ timeout: 30000 }); // 密碼驗證較慢（CI 主機）
   await p.waitForTimeout(2500); // 等接手存檔完成
 }
@@ -46,10 +47,10 @@ test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結�
   await p.locator('#hiddenFile').setInputFiles(fs.readdirSync(DATA).filter(f => f.endsWith('.xlsx')).map(f => path.join(DATA, f)));
   await expect(p.locator('#view .stat').first()).toBeVisible();
   await p.click('#fileChip summary'); await p.click('[data-fm="new"]');
-  await p.fill('#acAcct', 'admin01'); await p.fill('#acName', '王小明'); await p.fill('#acPw1', 'Pass1234'); await p.fill('#acPw2', 'Pass1234'); await p.click('#acOk');
+  await expect(p.locator('#acAcct')).toBeFocused(); await p.fill('#acAcct', 'admin01'); await p.fill('#acName', '王小明'); await p.fill('#acPw1', 'Pass1234'); await p.fill('#acPw2', 'Pass1234'); await p.click('#acOk');
   await p.check('#rcChk'); await p.click('#rcOk');
   await p.click('#nav [data-tab="users"]'); await p.click('#uAdd');
-  await p.fill('#acAcct', 'clerk01'); await p.fill('#acName', '李承辦'); await p.selectOption('#acRole', 'clerk'); await p.fill('#acPw1', 'Temp1234'); await p.fill('#acPw2', 'Temp1234'); await p.click('#acOk');
+  await expect(p.locator('#acAcct')).toBeFocused(); await p.fill('#acAcct', 'clerk01'); await p.fill('#acName', '李承辦'); await p.selectOption('#acRole', 'clerk'); await p.fill('#acPw1', 'Temp1234'); await p.fill('#acPw2', 'Temp1234'); await p.click('#acOk');
   await p.waitForTimeout(2500);
   expect(await editable(p)).toBe(true);
 
@@ -114,9 +115,9 @@ test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結�
 async function firstLogin(p, acct, temp, pw) { // 首次登入：臨時密碼 → 設定個人密碼 → 保存復原碼
   await p.goto(url);
   await p.click('#fileChip summary'); await p.click('[data-fm="open"]');
-  await p.fill('#lgAcct', acct); await p.fill('#lgPw', temp); await p.click('#lgOk');
+  await expect(p.locator('#lgAcct')).toBeFocused(); await p.fill('#lgAcct', acct); await p.fill('#lgPw', temp); await p.click('#lgOk');
   await expect(p.locator('#pw1')).toBeVisible({ timeout: 30000 });
-  await p.fill('#pw1', pw); await p.fill('#pw2', pw); await p.click('#pwOk');
+  await expect(p.locator('#pw1')).toBeFocused(); await p.fill('#pw1', pw); await p.fill('#pw2', pw); await p.click('#pwOk');
   await p.check('#rcChk', { timeout: 30000 }); await p.click('#rcOk');
   await expect(p.locator('#exitBtn')).toBeVisible();
   await p.waitForTimeout(2500);
@@ -132,11 +133,11 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
   await p.locator('#hiddenFile').setInputFiles(fs.readdirSync(DATA).filter(f => f.endsWith('.xlsx')).map(f => path.join(DATA, f)));
   await expect(p.locator('#view .stat').first()).toBeVisible();
   await p.click('#fileChip summary'); await p.click('[data-fm="new"]');
-  await p.fill('#acAcct', 'admin01'); await p.fill('#acName', '王小明'); await p.fill('#acPw1', 'Pass1234'); await p.fill('#acPw2', 'Pass1234'); await p.click('#acOk');
+  await expect(p.locator('#acAcct')).toBeFocused(); await p.fill('#acAcct', 'admin01'); await p.fill('#acName', '王小明'); await p.fill('#acPw1', 'Pass1234'); await p.fill('#acPw2', 'Pass1234'); await p.click('#acOk');
   await p.check('#rcChk'); await p.click('#rcOk');
   for (const [a, n, r] of [['clerk01', '李承辦', 'clerk'], ['pm01', '陳專案', 'pm']]) {
     await p.click('#nav [data-tab="users"]'); await p.click('#uAdd');
-    await p.fill('#acAcct', a); await p.fill('#acName', n); await p.selectOption('#acRole', r); await p.fill('#acPw1', 'Temp1234'); await p.fill('#acPw2', 'Temp1234'); await p.click('#acOk');
+    await expect(p.locator('#acAcct')).toBeFocused(); await p.fill('#acAcct', a); await p.fill('#acName', n); await p.selectOption('#acRole', r); await p.fill('#acPw1', 'Temp1234'); await p.fill('#acPw2', 'Temp1234'); await p.click('#acOk');
     await p.waitForTimeout(800);
   }
   await p.click('#editBtn'); // 審核主管結束編輯
@@ -168,6 +169,13 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
   await c.click('#editBtn');
   await expect(c.locator('#modal h2')).toHaveText('需主管核准');
   await c.click('#apSend');
+  // 承辦申請關帳：提醒還有待處理、規則修改還在審核；總覽顯示「等待核准」
+  await c.click('#nav [data-tab="pay"]'); await c.click('#closeMonth');
+  await expect(c.locator('#modal')).toContainText('天待處理');
+  await expect(c.locator('#modal')).toContainText('還有規則修改在等待審核');
+  await c.click('#cOk');
+  await c.click('#nav [data-tab="home"]');
+  await expect(c.locator('#view')).toContainText('已申請，等待審核主管核准');
   await c.click('#editBtn');
   await expect(c.locator('#roBar')).toBeVisible();
 
@@ -176,14 +184,20 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
   await p.waitForTimeout(1500);
   if (await p.locator('#roStay').isVisible()) await p.click('#roStay');
   await p.click('#nav [data-tab="home"]');
-  await expect(p.locator('[data-apopen]')).toHaveText('審核', { timeout: 20000 });
-  await expect(p.locator('.ap-box')).toContainText('規則修改：晚班津貼、基本時薪');
-  await p.click('[data-apopen]');
+  await expect(p.locator('[data-apopen]').first()).toHaveText('審核', { timeout: 20000 });
+  // 先送的排上面：第 1 件是規則修改，第 2 件是關帳
+  await expect(p.locator('.ap-box tbody tr').first()).toContainText('規則修改：晚班津貼、基本時薪');
+  await expect(p.locator('.ap-box tbody tr').nth(1)).toContainText('關帳');
+  // 打開關帳：提醒先審核規則修改，可直接跳過去
+  await p.locator('[data-apopen]').nth(1).click();
+  await expect(p.locator('#modal')).toContainText('規則修改');
+  await p.click('#apRulesFirst');
+  await expect(p.locator('#modal h2')).toContainText('規則修改');
   await expect(p.locator('#apEdit')).toBeVisible();
   await p.click('#apEdit');
   await expect(p.locator('#apOk')).toBeVisible({ timeout: 10000 });
   await p.click('#apOk');
-  await expect(p.locator('[data-apopen]')).toHaveCount(0);
+  await expect(p.locator('[data-apopen]')).toHaveCount(1); // 剩關帳申請
   // 變更紀錄寫出改了什麼；試算過程不逐筆記錄
   await p.click('#nav [data-tab="log"]');
   const lg = p.locator('table.log-tbl');

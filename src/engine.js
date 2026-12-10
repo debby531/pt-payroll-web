@@ -29,7 +29,7 @@ var PT = (function () {
       { from: '2024-01-01', hourly: 183, note: '' },
       { from: '2025-01-01', hourly: 190, note: '' },
       { from: '2026-01-01', hourly: 196, note: '' },
-      { from: '2027-01-01', hourly: 205, note: '勞動部 2026 年 9 月決定，待行政院核定' }
+      { from: '2027-01-01', hourly: 205, note: '' }
     ],
     noteRules: [],              // 公司新增的班表備註規則：{ text, type: ignore|rest|support, value }
     backpayNote: '補登完成、重新計算後，依公司規定補發。', // 缺卡日的補發說明（顯示在薪資單）
