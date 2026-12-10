@@ -445,7 +445,10 @@ test('試算總覽在匯入前提供範本，匯入後啟用選單並顯示成�
   await page.locator('[data-wel="trial"]').click();
   const view = page.locator('#view');
   await expect(view.locator('.page-head')).toContainText('總覽');
-  await expect(view.locator('.ph-tools').getByRole('button', { name: '建立新資料檔' })).toBeVisible();
+  await expect(page.locator('#fileChip')).toBeHidden();
+  await expect(page.getByLabel('更多設定', { exact: true })).toBeVisible();
+  await expect(view.getByRole('button', { name: '建立新資料檔', exact: true })).toHaveCount(1);
+  await expect(view.locator('.alert')).toContainText('下方「建立新資料檔」');
   await expect(view.locator('.trial-save').getByRole('button', { name: '建立新資料檔' })).toBeVisible();
   await expect(view.locator('#drop strong')).toHaveText('拖曳班表與打卡紀錄至此');
   await expect(view.locator('.home-cost, .home-project-cost, .datafile')).toHaveCount(0);
@@ -460,6 +463,7 @@ test('試算總覽在匯入前提供範本，匯入後啟用選單並顯示成�
   await view.locator('#fileIn').setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
   await page.locator('#nav [data-tab="home"]').click();
   for (const tab of ['pending', 'pay', 'boss', 'rules', 'log']) await expect(page.locator('#nav [data-tab="' + tab + '"]')).toBeEnabled();
+  await expect(page.locator('#fileChip')).toBeVisible();
   await expect(view.locator('.stat').first()).toBeVisible();
   await expect(view.locator('.home-cost')).toContainText('金額組成');
   await expect(view.locator('.home-project-cost')).toContainText('各專案成本');

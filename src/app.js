@@ -1726,8 +1726,8 @@
   }
   function trialStartHTML() {
     var create = '<button class="btn" data-create-datafile>建立新資料檔</button>';
-    return '<div class="trial-start">' + pageHead('總覽', '', create) +
-      '<p class="alert warn-bg">' + ico('alert') + ' 試算模式，關閉或重新整理後資料會清除。要保存請按右上角「建立新資料檔」。<button class="link" data-wel="back">回到開始畫面</button></p>' +
+    return '<div class="trial-start">' + pageHead('總覽', '', '') +
+      '<p class="alert warn-bg">' + ico('alert') + ' 試算模式，關閉或重新整理後資料會清除。要保存請按下方「建立新資料檔」。<button class="link" data-wel="back">回到開始畫面</button></p>' +
       dropZone(true) +
       '<div class="row trial-templates"><button class="link" id="tplSched">下載班表範本</button><button class="link" id="tplPunch">下載打卡範本</button></div>' +
       '<section class="trial-save"><h2>保存試算結果</h2><p class="muted small">將試算資料加密存成薪資資料檔。</p>' + create + '</section>' +
@@ -3181,7 +3181,7 @@
       '<h2>開始使用與登入</h2><p>打開網站會先看到開始畫面，有三個選擇：</p><ul>' +
       '<li><b>開啟資料檔並登入</b>（平常每月）：選擇資料檔（.ptdata），輸入你的帳號密碼。用過一次後，Chrome／Edge 會記住，下次直接按「繼續使用上次的資料檔」。</li>' +
       '<li><b>第一次使用：建立資料檔</b>：照畫面上方的 4 個步驟做：① 選存放位置 → ② 建立你的帳號（第一位是審核主管）→ ③ 保存復原碼 → ④ 匯入班表與打卡。</li>' +
-      '<li><b>只試算，不存檔</b>：不用登入，關閉網頁後資料會清除。之後想保存，可按右上角「建立新資料檔」。</li>' +
+      '<li><b>只試算，不存檔</b>：不用登入，關閉網頁後資料會清除。要保存時可建立新資料檔。</li>' +
       '<li>忘記密碼：登入畫面按「忘記密碼？」，用帳號與復原碼重設；沒有復原碼請洽審核主管。</li></ul>' +
       '<h2>資料檔</h2><ul>' +
       '<li>資料檔就像上鎖的保險箱檔案：所有月份的資料和設定都在裡面，有加密，只有輸入帳號密碼才打得開。</li>' +
