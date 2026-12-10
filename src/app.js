@@ -429,7 +429,7 @@
       (has ? '<button class="btn sm" data-fm="new">建立新資料檔（保存目前資料）</button><button class="btn ghost sm" data-fm="open">開啟其他資料檔</button>'
         : '<button class="btn sm" data-fm="open">開啟資料檔</button><button class="btn ghost sm" data-fm="new">建立新資料檔</button>') + '</div>' +
       (has ? '<div class="fm-danger"><button class="link bad" data-fm="discard">放棄目前匯入的資料</button></div>' : '');
-    else menu = '<div class="fm-info"><b>' + esc(FILE.name) + '</b><span>' + (FILE.readonly ? '唯讀開啟：只能檢視' : FILE.canAuto ? '自動存檔' : '此瀏覽器不支援自動存檔，修改後請下載資料檔') + '</span><span>最後存檔 ' + tm + '・變更紀錄 ' + LOG.length + ' 筆</span></div>' +
+    else menu = '<div class="fm-info"><span>最後存檔 ' + tm + '</span></div>' +
       '<div class="fm-btns col">' + (!FILE.canAuto && !FILE.readonly ? '<button class="btn sm" data-fm="down">下載資料檔（存檔）</button>' : '<button class="btn ghost sm" data-fm="down">' + ico('download') + ' 下載備份</button>') +
       (FILE.keys ? '' : '<button class="btn ghost sm" data-fm="pw">變更密碼</button>') + '</div>' +
       (can('admin') && !FILE.readonly ? '<div class="fm-danger"><button class="link bad" data-fm="wipe">清空資料檔內容…</button></div>' : '');
