@@ -1765,7 +1765,7 @@
       var summary = '<dl class="overview-metrics"><div><dt>人力成本</dt><dd>' + money(cost) + ' 元</dd></div>' +
         (!all && previous ? '<div><dt>較 ' + monthLabel(previous) + '</dt><dd>' + signed(cost - (totals[previous] || 0)) + ' 元</dd></div>' : '') +
         (tabOK('pending') ? '<div><dt>待處理</dt><dd><button class="link" data-goto="pending">' + holdCount() + ' 筆</button></dd></div>' : '') + '</dl>';
-      return pageHead('總覽', all ? '全部月份' : monthLabel(month), '<button class="btn" data-goto="boss">查看人力成本</button>') + summary;
+      return pageHead('總覽', '', '<button class="btn" data-goto="boss">查看人力成本</button>') + summary;
     }
     var ms = monthsList(), total = 0, byM = monthTotals();
     ms.forEach(function (m) { total += byM[m] || 0; });
@@ -1794,11 +1794,10 @@
         return card('最近變更（前 3 筆）', LOG.length ? '<ul class="exlist">' + LOG.slice(0, 3).map(function (e) { return '<li><span class="muted small">' + new Date(e.t).toLocaleString('zh-TW') + '</span> <b>' + esc(e.label) + '</b> ' + esc(e.extra || '') + '</li>'; }).join('') + '</ul><p><button class="btn ghost sm" data-goto="log">全部變更紀錄 →</button></p>' : '<p class="muted">無紀錄。</p>');
       }
     };
-    var m0 = curMonth();
-    var allM = UI.month === '全部', allT = 0, mt = monthTotals(); monthsList().forEach(function (x) { allT += mt[x] || 0; });
+    var allM = UI.month === '全部', mt = monthTotals();
     var costs = homeCostTotals(allM);
     var figures = statsRow(costs.total, mt) + homeCostRow(costs, allM ? ms : [UI.month]);
-    h = pageHead('總覽', allM ? monthsText(monthsList()) + ' 合計 ' + money(allT) + ' 元（工作進度顯示最新月份 ' + monthLabel(m0) + '）' : monthLabel(m0), '<button class="btn" id="bundleBtn">' + ico('download') + (allM ? ' 一鍵產出報表（全部月份）' : ' 一鍵產出本月報表') + '</button>' + tip(allM ? '產出完整 Excel 和主管報表（總表＋各月月報）；薪資單請選單一月份。' : '產出完整 Excel、主管月報與全部薪資單。')) +
+    h = pageHead('總覽', '', '<button class="btn" id="bundleBtn">' + ico('download') + (allM ? ' 一鍵產出報表（全部月份）' : ' 一鍵產出本月報表') + '</button>' + tip(allM ? '產出完整 Excel 和主管報表（總表＋各月月報）；薪資單請選單一月份。' : '產出完整 Excel、主管月報與全部薪資單。')) +
       (ME?.role === 'clerk' ? reminderCard() + figures : figures + reminderCard()) + blocks.progress();
     return h;
   }

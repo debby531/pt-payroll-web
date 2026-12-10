@@ -92,9 +92,10 @@ test('主管報表：全部月份印總表＋各月月報；單月不顯示累�
   await expect(arts.nth(0)).toContainText('3,272,203');
   await expect(arts.nth(1)).toContainText('2026 年 7 月 兼職人力成本');
   await expect(arts.nth(3)).toContainText('2026 年 9 月 兼職人力成本');
-  // 總覽的「一鍵產出」選全部月份時，也印總表＋各月月報，標題顯示全部月份合計
+  // 總覽的「一鍵產出」選全部月份時，也印總表＋各月月報，人力成本卡顯示全部月份合計
   await page.locator('#nav [data-tab=home]').click();
-  await expect(page.locator('#view .ph-sum')).toContainText('2026 年 7–9 月 合計 3,272,203 元');
+  await expect(page.locator('#view .ph-sum')).toHaveCount(0);
+  await expect(page.locator('#view .stat').filter({ hasText: '人力成本' })).toContainText('3,272,203 元');
   await page.locator('#bundleBtn').click();
   await page.locator('#bxXlsx').uncheck();
   await expect(page.locator('#bxSlip')).toBeDisabled();
