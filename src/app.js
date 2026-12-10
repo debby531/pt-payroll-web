@@ -1271,7 +1271,6 @@
     wizard = wizard === true;
     var pick = FS_OK ? window.showSaveFilePicker({ suggestedName: 'PT薪資資料.ptdata', types: [{ description: 'PT 薪資資料檔', accept: { 'application/json': ['.ptdata'] } }] }) : Promise.resolve(null);
     pick.then(function (handle) {
-      if (handle) rememberFile(handle);
       return firstAdminDialog('之後以個人帳號密碼登入。', wizard ? 2 : 0).then(function (u) {
         if (!u) return;
         return releaseLock().then(function () { return setupV2(u); }).then(function (rc) {
@@ -1285,9 +1284,8 @@
       });
     }, function (e) { if (e && e.name !== 'AbortError') toast('無法建立檔案：' + e.message); });
   }
-  function openDataFile(h0) {
+  function openDataFile() {
     if (!CRYPTO_OK) { toast('此瀏覽器不支援解密，請改用 Chrome 或 Edge'); return; }
-    h0 = h0 && h0.getFile ? h0 : null;
     var go2 = function (text, handle, name) {
       var ver = 0; try { var oo = JSON.parse(text); if (oo['格式'] === 'PT兼職薪資資料檔') ver = oo['版本'] || 1; } catch (e) { /* 不是資料檔 */ }
       if (ver >= 2) return releaseLock().then(function () { ME = null; FILE = { handle: null, name: '', key: null, salt: null, lastSaved: null, dirty: false, canAuto: false, saving: false }; openV2(text, handle, name); });
@@ -1307,10 +1305,9 @@
       });
     };
     var start = function () {
-      if (h0) { h0.getFile().then(function (f) { return f.text(); }).then(function (t) { return go2(t, h0, h0.name); }, function () { forgetFile(); toast('找不到上次的資料檔（可能已搬移或改名），請按「開啟資料檔」重新選擇'); render(); }); return; }
       if (FS_OK) {
         window.showOpenFilePicker({ types: [{ description: 'PT 薪資資料檔', accept: { 'application/json': ['.ptdata'] } }] }).then(function (hs) {
-          var h = hs[0]; rememberFile(h); return h.getFile().then(function (f) { return f.text(); }).then(function (t) { return go2(t, h, h.name); });
+          var h = hs[0]; return h.getFile().then(function (f) { return f.text(); }).then(function (t) { return go2(t, h, h.name); });
         }, function (e) { if (e && e.name !== 'AbortError') toast('無法開啟：' + e.message); });
       } else {
         var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.ptdata,application/json';
@@ -1320,49 +1317,18 @@
     };
     if (DB.imports.length && (!FILE.key || FILE.dirty)) confirmBox('開啟其他資料檔？', '目前畫面上的資料<b>尚未存檔</b>，開啟後會被取代。', '仍要開啟', start); else start();
   }
-  var LAST_DB = 'pt-payroll', LAST_STORE = 'files';
-  function lastDB() {
-    return new Promise(function (resolve, reject) {
-      if (!window.indexedDB) { reject(new Error('no idb')); return; }
-      var rq = indexedDB.open(LAST_DB, 1);
-      rq.onupgradeneeded = function () { rq.result.createObjectStore(LAST_STORE); };
-      rq.onsuccess = function () { resolve(rq.result); }; rq.onerror = function () { reject(rq.error); };
-    });
-  }
-  function lastTx(mode, fn) {
-    return lastDB().then(function (db) { return new Promise(function (resolve, reject) { var tx = db.transaction(LAST_STORE, mode), st = tx.objectStore(LAST_STORE), rq = fn(st); tx.oncomplete = function () { resolve(rq && rq.result); }; tx.onerror = function () { reject(tx.error); }; }); });
-  }
-  function rememberFile(h) { if (h && FS_OK) lastTx('readwrite', function (st) { return st.put(h, 'last'); }).then(null, function () { /* 不支援就不記 */ }); }
-  function forgetFile() { lastTx('readwrite', function (st) { return st.delete('last'); }).then(null, function () { /* 略過 */ }); }
-  function getLastFile() { return FS_OK ? lastTx('readonly', function (st) { return st.get('last'); }).then(function (h) { return h && h.getFile ? h : null; }, function () { return null; }) : Promise.resolve(null); }
-  function openLastFile() {
-    getLastFile().then(function (h) {
-      if (!h) { openDataFile(); return; }
-      var ask = h.requestPermission ? h.requestPermission({ mode: 'readwrite' }) : Promise.resolve('granted');
-      ask.then(function (p) { if (p === 'granted') openDataFile(h); else toast('需要允許存取資料檔才能開啟'); }, function () { openDataFile(); });
-    });
-  }
   // 歡迎畫面：一打開網站先選要做什麼
   function welcomeHTML() {
     var card = function (act, icon, title, desc, primary) {
       return '<button class="wel-card' + (primary ? ' primary' : '') + '" data-wel="' + act + '"><span class="wel-ico">' + ico(icon) + '</span><b>' + title + '</b><span>' + desc + '</span></button>';
     };
     return '<section class="welcome"><h1>PT 兼職薪資核算</h1>' +
-      '<div id="welLast"></div>' +
       '<div class="wel-grid">' +
       card('open', 'lock', '開啟資料檔', '選擇資料檔（.ptdata），使用帳號密碼登入', true) +
       card('new', 'save', '建立資料檔', '首次使用時，建立帳號與資料檔，以便保存每月薪資資料。') +
       card('trial', 'upload', '僅試算（不存檔）', '免登入，匯入 Excel 即可試算。<br>關閉頁面後，試算資料會清除。') +
       '</div>' +
       '<p class="muted small wel-note">' + ico('lock') + '<span>所有計算在電腦的瀏覽器裡完成，資料不會上傳。<br>資料檔案經過加密，輸入帳號密碼才能開啟。<button class="link" data-goto="help">使用說明</button></span></p></section>';
-  }
-  function fillWelcomeLast() {
-    var box = $('#welLast'); if (!box) return;
-    getLastFile().then(function (h) {
-      if (!h || !$('#welLast')) return;
-      $('#welLast').innerHTML = '<button class="wel-last" data-wel="last">' + ico('lock') + ' <span>繼續使用上次的資料檔<b>' + esc(h.name) + '</b></span><span class="wel-go">登入 →</span></button>';
-      $('#welLast [data-wel]').onclick = openLastFile;
-    });
   }
   function changePassword() {
     askPassword('變更資料檔密碼：先輸入目前的密碼', '為了安全，請先輸入<b>目前</b>的密碼。', false, { hint: FILE.hint }).then(function (cur) {
@@ -3229,10 +3195,9 @@
       b.onclick = f; b.onkeydown = function (e) { if (e.target === r && e.key === 'Enter') f(); };
     });
     var bb = $('#bundleBtn'); if (bb) bb.onclick = bundleDialog;
-    $$('#view [data-wel]').forEach(function (b) { var a = b.dataset.wel; if (a === 'last') return; b.onclick = function () {
+    $$('#view [data-wel]').forEach(function (b) { var a = b.dataset.wel; b.onclick = function () {
       if (a === 'open') openDataFile(); else if (a === 'new') createWizard(); else if (a === 'trial') { UI.trial = true; render(); } else if (a === 'back') { UI.trial = false; render(); }
     }; });
-    fillWelcomeLast();
     document.querySelectorAll('[data-paytab]').forEach(function (b) { b.onclick = function () { UI.payTab = b.dataset.paytab; UI.dPage = 0; render(); }; });
     document.querySelectorAll('[data-pick]').forEach(function (b) { b.onclick = function () { selectPayPerson(b.dataset.pick, true); }; });
     var msl = $('#msList'); if (msl) { msl.scrollTop = UI.msScroll || 0; var on = msl.querySelector('.on'); if (on && (on.offsetTop < msl.scrollTop || on.offsetTop > msl.scrollTop + msl.clientHeight - 30)) on.scrollIntoView({ block: 'nearest' }); msl.onscroll = function () { UI.msScroll = msl.scrollTop; }; }

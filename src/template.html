@@ -471,20 +471,19 @@ td.small{font-size:.85rem}
 .dg .dg-sheet{padding:24px 28px}
 @media (max-width:900px){.dg .dg-step{grid-template-columns:52px 1fr}.dg .dg-click{grid-column:1/-1;justify-self:start;text-align:left}.dg .dg-row{flex-direction:column}.dg .dg-harr{transform:rotate(90deg);justify-content:center}.dg .dg-tips,.dg .dg-branch{grid-template-columns:1fr}}
 @media print{.dg{overflow:visible}}
-.welcome{max-width:880px;margin:24px auto}
+.welcome{width:100%;max-width:880px;margin:auto}
 .welcome h1{margin:0 0 16px}
 .wel-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 .wel-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;padding:20px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--text);font:inherit;cursor:pointer}
 .wel-card:hover,.wel-card:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .wel-card b{font-size:1.15rem}
 .wel-card span{color:var(--text-2);font-size:.92rem;line-height:1.5}
-.wel-card.primary{background:var(--accent-soft);border-color:var(--accent)}
+.wel-card.primary{background:var(--accent-soft);border:2px solid var(--accent);padding:19px}
 .wel-card .wel-ico{color:var(--accent)}
-.wel-last{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 14px;padding:16px 20px;border:2px solid var(--accent);border-radius:var(--radius);background:var(--surface);color:var(--text);font:inherit;font-size:1.05rem;text-align:left;cursor:pointer}
-.wel-last b{display:block;font-size:1.1rem}
-.wel-last .wel-go{margin-left:auto;font-weight:700;color:var(--accent)}
 .wel-note{display:flex;align-items:baseline;gap:.35em;margin-top:16px}
-.app:has(#view .welcome) #fileChip{display:none}
+.app:has(#view .welcome){grid-template-columns:minmax(0,1fr)}
+.app:has(#view .welcome) :is(#sidebar,#fileChip){display:none}
+#view:has(> .welcome){display:flex;flex:1 0 auto;padding-block:24px}
 @media (max-width:760px){.wel-grid{grid-template-columns:1fr}}
 ol.stepbar{display:flex;gap:6px;list-style:none;padding:0;margin:0 0 12px;flex-wrap:wrap}
 ol.stepbar li{display:flex;align-items:center;gap:6px;font-size:.85rem;color:var(--text-2);padding:4px 10px 4px 4px;border-radius:999px;background:var(--surface-2)}

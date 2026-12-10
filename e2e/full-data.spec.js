@@ -268,6 +268,8 @@ test('打開網站先看到開始畫面：開啟資料檔、第一次使用（�
   await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
   await expect(page.locator('.welcome')).toBeVisible();
   await expect(page.locator('#fileChip')).toBeHidden();
+  await expect(page.locator('#sidebar')).toBeHidden();
+  await expect(page.locator('.welcome .wel-card')).toHaveCount(3);
   await expect(page.locator('[data-wel="open"] b')).toHaveText('開啟資料檔');
   await expect(page.locator('[data-wel="new"] b')).toHaveText('建立資料檔');
   await expect(page.locator('[data-wel="trial"] b')).toHaveText('僅試算（不存檔）');
@@ -278,12 +280,13 @@ test('打開網站先看到開始畫面：開啟資料檔、第一次使用（�
   await page.click('#wzNo');
   // 只試算：出現匯入框與「關閉後會清除」提醒，可回到開始畫面
   await page.click('[data-wel="trial"]');
+  await expect(page.locator('#sidebar')).toBeVisible();
   await expect(page.locator('#view')).toContainText('試算模式');
   await expect(page.locator('#drop')).toBeVisible();
   await page.click('[data-wel="back"]');
   await expect(page.locator('.welcome')).toBeVisible();
   // 使用說明頁有承辦、審核主管兩張流程圖
-  await page.click('#nav [data-tab="help"]');
+  await page.click('.wel-note [data-goto="help"]');
   await expect(page.locator('#view details.fold .dg')).toHaveCount(2);
   await page.locator('#view details.fold summary', { hasText: '流程圖：薪資承辦' }).click();
   await expect(page.locator('#view .dg').first()).toContainText('繼續使用上次的資料檔');
