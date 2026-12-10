@@ -1752,7 +1752,7 @@
         (UI.trial ? '<p class="alert warn-bg">' + ico('alert') + ' 試算模式：沒有建立資料檔，關閉或重新整理網頁後資料會清除。要保存請按右上角「建立新資料檔」。<button class="link" data-wel="back">回到開始畫面</button></p>' : '') +
         '<section class="home-start"><h1>總覽</h1><p class="lead">匯入班表與打卡紀錄（原始 Excel 不需修改）。</p>' +
         dropZone(true) + '<p class="muted small">範本請至<button class="link" data-goto="import">匯入資料</button>下載。</p></section>';
-      h += dataFileCard();
+      h += homeCostBreakdown({ total: 0, wage: 0, allowance: 0, otPay: 0 }) + dataFileCard();
       if (!FILE.key) h += '<p class="home-privacy muted small">' + ico('lock') + ' 資料只在本機計算，未建立資料檔時關閉頁面會清除。</p>';
       return h;
     }
@@ -1795,9 +1795,42 @@
     };
     var m0 = curMonth();
     var allM = UI.month === '全部', allT = 0, mt = monthTotals(); monthsList().forEach(function (x) { allT += mt[x] || 0; });
+    var costs = homeCostTotals(allM);
+    var figures = statsRow(costs.total) + homeCostBreakdown(costs);
     h = pageHead('總覽', allM ? monthsText(monthsList()) + ' 合計 ' + money(allT) + ' 元（工作進度顯示最新月份 ' + monthLabel(m0) + '）' : monthLabel(m0), '<button class="btn" id="bundleBtn">' + ico('download') + (allM ? ' 一鍵產出報表（全部月份）' : ' 一鍵產出本月報表') + '</button>' + tip(allM ? '產出完整 Excel 和主管報表（總表＋各月月報）；薪資單請選單一月份。' : '產出完整 Excel、主管月報與全部薪資單。')) +
-      (ME?.role === 'clerk' ? reminderCard() + blocks.progress() + statsRow() : statsRow() + reminderCard() + blocks.progress());
+      (ME?.role === 'clerk' ? reminderCard() + figures : figures + reminderCard()) + blocks.progress();
     return h;
+  }
+  function homeCostTotals(all) {
+    var totals = { total: 0, wage: 0, allowance: 0, otPay: 0 };
+    Object.values(R.cost).forEach(function (cost) {
+      if (!all && cost.month !== UI.month) return;
+      totals.total += cost.total;
+      totals.wage += cost.wage;
+      totals.allowance += cost.allowance;
+      totals.otPay += cost.otPay;
+    });
+    return totals;
+  }
+  function homeCostBreakdown(costs) {
+    var difference = costs.wage + costs.allowance + costs.otPay - costs.total;
+    if (difference) {
+      return card('金額組成', '<p class="alert warn-bg" role="status">三項加總與人力成本相差 ' + money(Math.abs(difference)) + ' 元，暫不顯示比例。</p>', 'home-cost');
+    }
+    if (!costs.total) return card('金額組成', '<p class="muted">尚無資料</p>', 'home-cost');
+
+    var parts = [
+      { name: '薪資', amount: costs.wage },
+      { name: '津貼', amount: costs.allowance },
+      { name: '加班費', amount: costs.otPay },
+    ];
+    var bar = '<div class="home-cost-bar" aria-hidden="true">' + parts.map(function (part) {
+      return '<span style="width:' + pct(part.amount, costs.total) + '%"></span>';
+    }).join('') + '</div>';
+    var details = '<dl class="home-cost-details">' + parts.map(function (part) {
+      return '<div><dt>' + part.name + '</dt><dd>' + money(part.amount) + ' 元</dd><dd>' + pct(part.amount, costs.total).toFixed(1) + '%</dd></div>';
+    }).join('') + '</dl>';
+    return card('金額組成', bar + details, 'home-cost');
   }
   var HOME_BLOCKS = [
     { id: 'progress', name: '本月工作進度', desc: '匯入 → 待處理 → 薪資單 → 月報 → 關帳', show: true },
@@ -2496,9 +2529,8 @@
     var nt = $('#nameToggle'); if (nt) { nt.checked = !!UI.showNames; nt.closest('label').hidden = !tabOK('pay'); }
     var ni = $('#navImp'); if (ni) ni.textContent = DB.imports.length ? '✓' : '';
   }
-  function statsRow() {
-    var all = UI.month === '全部', total = 0;
-    Object.keys(R.cost).forEach(function (x) { if (all || R.cost[x].month === UI.month) total += R.cost[x].total; });
+  function statsRow(total) {
+    var all = UI.month === '全部';
     var ppl = {}; R.people.forEach(function (p) { if (p.t.paidDays && (all || p.month === UI.month)) ppl[p.eid] = 1; });
     var pd = pending().filter(inMonth), miss = pd.filter(function (d) { return d.status === 'missing'; }).length, abn = pd.filter(function (d) { return ['early', 'badcell', 'rule', 'badpunch', 'dup'].indexOf(d.status) >= 0; }).length;
     var st = function (label, val, go, warn, sub) { return '<button class="stat' + (warn ? ' warn' : '') + '" data-goto="' + go + '"><span>' + label + '</span><b>' + val + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</button>'; };

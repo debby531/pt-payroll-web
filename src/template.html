@@ -735,6 +735,16 @@ body{background:var(--bg)}
 .stat span{color:var(--text-2);font-size:.85rem}
 .stat b{font-size:1.35rem;font-variant-numeric:tabular-nums}
 .stat.warn b{color:var(--bad)}
+.home-cost > p{margin:0}
+.home-cost-bar{display:flex;height:14px;overflow:hidden;border-radius:4px}
+.home-cost-details{margin:10px 0 0}
+.home-cost-details > div{display:grid;grid-template-columns:1fr max-content 7ch;gap:8px;align-items:baseline;padding-block:3px}
+.home-cost-details dt::before{content:"";display:inline-block;width:.7em;height:.7em;margin-inline-end:.5em;border-radius:2px}
+.home-cost-bar > :nth-child(1),.home-cost-details > :nth-child(1) dt::before{background:var(--s1)}
+.home-cost-bar > :nth-child(2),.home-cost-details > :nth-child(2) dt::before{background:var(--s2)}
+.home-cost-bar > :nth-child(3),.home-cost-details > :nth-child(3) dt::before{background:var(--s3)}
+.home-cost-details dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.home-cost-details dd:last-child{color:var(--text-2)}
 /* 次分頁 */
 .subtabs{display:flex;gap:20px;border-bottom:1px solid var(--line);margin:0;overflow-x:auto}
 .subtabs button{border:0;border-bottom:3px solid transparent;background:none;padding:9px 2px;cursor:pointer;color:var(--text-2);white-space:nowrap}
