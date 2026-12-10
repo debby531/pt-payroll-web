@@ -558,11 +558,9 @@ table.days-s td,table.days-s th{padding:4px 6px}
   .rules2 h3{margin:4px 0}
   .rate-tbl td,.rate-tbl th{padding:1px 6px}
   .alert{padding:5px 10px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .slip.simple{font-size:10pt}
   .legend-line,.status-line{-webkit-print-color-adjust:exact;print-color-adjust:exact;padding:3px 8px}
   .slip.detail h3.pb{page-break-before:always}
   tfoot{display:table-row-group}
-  .slip.simple h3{margin:8px 0 4px}
   .two-col{grid-template-columns:1fr 1fr;gap:8px}
   table.days-s td,table.days-s th{padding:2px 5px;font-size:8.5pt}
   .card{border:0;box-shadow:none;padding:0;margin:0}
@@ -1124,6 +1122,24 @@ table.log-tbl .log-d table{margin:6px 0 0}
 @media screen and (max-width:640px){
   .adjustments .exform{grid-template-columns:repeat(2,minmax(0,1fr))}
   .adjustments .exform button{grid-column:auto;justify-self:start}
+}
+@media print{
+  /* 薪資單自行留白，避免瀏覽器在紙張邊緣印上頁首與頁尾。 */
+  @page payslip{size:A4;margin:0}
+  .slip.simple{page:payslip;padding:19mm 19mm 16mm;font-size:11pt}
+  .slip.simple .slip-head{border-bottom:1px solid var(--line);padding-bottom:5mm;margin-bottom:8mm;break-after:avoid}
+  .slip.simple .slip-head h2{font-size:20pt;margin:2mm 0 1mm}
+  .slip.simple .slip-head small{font-size:11pt}
+  .slip.simple .slip-head .muted{margin:0}
+  .slip.simple table.pay-simple{max-width:none;margin:0 0 8mm;font-size:11pt}
+  .slip.simple .pay-simple td{padding:3mm 4mm;overflow-wrap:anywhere}
+  .slip.simple .pay-simple tr.sum{break-after:avoid}
+  .slip.simple .pay-simple tr.net td{padding-block:4mm}
+  .slip.simple .attendance-summary{gap:3mm 8mm;margin:0 0 6mm;padding:4mm;break-inside:avoid}
+  .slip.simple .attendance-summary div{flex:1 0 auto;display:block}
+  .slip.simple .attendance-summary dd{margin-top:1mm}
+  .slip.simple .attendance-hold{padding:2mm 4mm;margin:0 0 3mm;break-inside:avoid}
+  .slip.simple > .small{font-size:9.5pt;margin:0 0 3mm}
 }
 </style>
 </head>
