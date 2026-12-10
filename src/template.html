@@ -663,7 +663,7 @@ details.fold .f-body{padding:10px 16px 14px}
 .menu-list{display:flex;flex-direction:column;gap:2px;width:220px;padding:8px}
 #setMenu .fm-panel{width:220px}
 .badge[hidden]{display:none}
-@media screen and (max-width:640px){#importBtn{order:2}#setMenu.filechip{order:2;flex-basis:auto}}
+@media screen and (max-width:640px){#setMenu.filechip{order:2;flex-basis:auto}.topbar .tb-more{order:3}}
 /* ==== 第 2 批：表格 ==== */
 .tbl-wrap.tall{max-height:72vh;overflow:auto}
 .pay td.num,.daily td.num{font-variant-numeric:tabular-nums}
@@ -964,7 +964,8 @@ table.costbar td small{color:var(--text-2)}
 .stat small{color:var(--text-2);font-size:.78rem}
 .tb-more{position:relative}
 .tb-more>summary{min-width:36px;text-align:center;font-weight:700;letter-spacing:.1em}
-.tb-more .fm-panel{right:0;width:220px}
+.tb-more .fm-panel{right:0;left:auto;width:220px}
+@media screen and (max-width:760px){.topbar .tb-more{margin-inline-start:auto}}
 .progcard .box-body{padding:4px 16px}
 /* ==== 企業系統整理：小圓角、清楚的按鈕、規則設定 ==== */
 :root{--radius:3px}
@@ -1024,7 +1025,7 @@ table.rtable tr.off td{color:var(--text-2)}
 .pwbox input[type=password],.pwbox input[type=text]{width:100%;min-height:38px;padding:6px 10px;border:1px solid var(--line);border-radius:3px;background:var(--surface);color:var(--text);font:inherit}
 .pwbox input:focus{outline:2px solid var(--accent);outline-offset:0}
 /* ==== 右上角選單與退出檔案 ==== */
-#userChip[hidden],#exitBtn[hidden],#editBtn[hidden]{display:none!important}
+#userChip[hidden]{display:none!important}
 .user-chip{display:inline-flex;align-items:center;gap:6px}
 .fm-info{display:flex;flex-direction:column;gap:2px;padding:0 0 10px;margin:0 0 10px;border-bottom:1px solid var(--line);font-size:.85rem;color:var(--text-2)}
 .fm-info b{color:var(--text);font-size:.95rem}
@@ -1134,12 +1135,9 @@ table.log-tbl .log-d table{margin:6px 0 0}
     <div id="topMonth" class="gmonth"></div>
     <div id="gsearch" class="gsearch" hidden><input type="search" placeholder="搜尋同仁（員編或姓名）  /" aria-label="搜尋同仁"><div class="gs-res fm-panel menu-list" hidden></div></div>
     <span class="tb-gap"></span>
-    <button type="button" id="importBtn" class="btn ghost sm"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg> 匯入 Excel</button>
     <button type="button" id="exportBtn" class="btn ghost sm" hidden><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> 下載 Excel</button>
-    <span id="userChip" class="filechip" hidden></span>
     <span id="fileChip" class="chip off"></span>
-    <button type="button" id="editBtn" class="btn sm" hidden></button>
-    <button type="button" id="exitBtn" class="btn sm exit-btn" hidden><svg class="ico" aria-hidden="true"><use href="#i-logout"/></svg> 退出檔案</button>
+    <span id="userChip" class="filechip" hidden></span>
     <details class="filemenu tb-more"><summary class="chip off" aria-label="更多設定" title="更多設定">⋯</summary><div class="fm-panel menu-list"><button type="button" id="themeBtn" class="side-link" title="切換深色／淺色"></button><label class="chk side-chk"><input type="checkbox" id="nameToggle"> 顯示完整姓名</label></div></details>
     <input type="file" id="hiddenFile" multiple accept=".xlsx,.xls,.xlsm,.csv" hidden>
   </header>

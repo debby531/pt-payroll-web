@@ -27,11 +27,15 @@ const mockPicker = () => {
   window.showSaveFilePicker = get; window.showOpenFilePicker = async () => [await get()];
 };
 const editable = async p => !(await p.locator('#roBar').isVisible());
+async function clickUserAction(p, selector) {
+  await p.click('#userChip summary');
+  await p.locator('#userChip').locator(selector).click();
+}
 async function login(p, acct, pw) {
   await p.goto(url);
   await p.click('#fileChip summary'); await p.click('[data-fm="open"]');
   await expect(p.locator('#lgAcct')).toBeFocused(); await p.fill('#lgAcct', acct); await p.fill('#lgPw', pw); await p.click('#lgOk');
-  await expect(p.locator('#exitBtn')).toBeVisible({ timeout: 30000 }); // 密碼驗證較慢（CI 主機）
+  await expect(p.locator('#userChip summary')).toBeVisible({ timeout: 30000 }); // 密碼驗證較慢（CI 主機）
   await p.waitForTimeout(2500); // 等接手存檔完成
 }
 
@@ -69,7 +73,7 @@ test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結�
   await login(p2, 'clerk01', 'Temp1234');
   expect(await editable(p2)).toBe(false);
   await expect(p2.locator('#roBar')).toContainText('編輯中');
-  await p2.click('#editBtn'); await p2.waitForTimeout(1500);
+  await clickUserAction(p2, '#editBtn'); await p2.waitForTimeout(1500);
   expect(await editable(p2)).toBe(false);
   expect(await editable(p3)).toBe(true);
 
@@ -77,7 +81,7 @@ test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結�
   await p2.click('#nav [data-tab="log"]');
   await expect(p2.locator('table.log-tbl')).not.toContainText('開始編輯');
   await p2.locator('select[data-filtersel="logKind"]').selectOption('編輯');
-  await p3.click('#editBtn');
+  await clickUserAction(p3, '#editBtn');
   await expect(p3.locator('#roBar')).toBeVisible();
 
   // 等待編輯權時，不以通知覆蓋已開啟的對話框。
@@ -102,9 +106,9 @@ test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結�
   await p2.locator('#lq').fill('無符合的搜尋字串');
   await expect(p2.getByText('無符合條件的紀錄。')).toBeVisible();
   // 直接退出檔案也會釋放編輯權並通知其他分頁。
-  await p2.click('#exitBtn');
+  await clickUserAction(p2, '#exitBtn');
   await p2.click('#cOk');
-  await expect(p2.locator('#exitBtn')).toBeHidden();
+  await expect(p2.locator('#userChip summary')).toBeHidden();
   for (const reader of [p, p3]) {
     await expect(reader.locator('#editAvailableDialog')).toBeVisible({ timeout: 5000 });
   }
@@ -119,7 +123,7 @@ async function firstLogin(p, acct, temp, pw) { // 首次登入：臨時密碼 �
   await expect(p.locator('#pw1')).toBeVisible({ timeout: 30000 });
   await expect(p.locator('#pw1')).toBeFocused(); await p.fill('#pw1', pw); await p.fill('#pw2', pw); await p.click('#pwOk');
   await p.check('#rcChk', { timeout: 30000 }); await p.click('#rcOk');
-  await expect(p.locator('#exitBtn')).toBeVisible();
+  await expect(p.locator('#userChip summary')).toBeVisible();
   await p.waitForTimeout(2500);
 }
 
@@ -140,13 +144,13 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
     await expect(p.locator('#acAcct')).toBeFocused(); await p.fill('#acAcct', a); await p.fill('#acName', n); await p.selectOption('#acRole', r); await p.fill('#acPw1', 'Temp1234'); await p.fill('#acPw2', 'Temp1234'); await p.click('#acOk');
     await p.waitForTimeout(800);
   }
-  await p.click('#editBtn'); // 審核主管結束編輯
+  await clickUserAction(p, '#editBtn'); // 審核主管結束編輯
   await expect(p.locator('#roBar')).toBeVisible();
 
   // 專案主管首次登入：設定個人密碼後仍為檢視，不占用編輯權；新密碼可以登入
   const q = await ctx.newPage(); q.on('pageerror', e => errors.push(e.message));
   await firstLogin(q, 'pm01', 'Temp1234', 'Mine5678');
-  await expect(q.locator('#editBtn')).toBeHidden();
+  await expect(q.locator('#editBtn')).toHaveCount(0);
   await q.close();
   const q2 = await ctx.newPage(); q2.on('pageerror', e => errors.push(e.message));
   await login(q2, 'pm01', 'Mine5678');
@@ -166,7 +170,7 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
   // 津貼金額修改後直接按「結束編輯」：同樣先送審核（併入同一份申請）
   await c.click('[data-rsec^="晚班津貼"]'); await c.click('#rulesEdit');
   const amt = c.locator('input[data-bk="A"][data-bf="amt"]').first(); await amt.fill('25'); await amt.dispatchEvent('change');
-  await c.click('#editBtn');
+  await clickUserAction(c, '#editBtn');
   await expect(c.locator('#modal h2')).toHaveText('需主管核准');
   await c.click('#apSend');
   // 承辦申請關帳：提醒還有待處理、規則修改還在審核；總覽顯示「等待核准」
@@ -176,7 +180,7 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
   await c.click('#cOk');
   await c.click('#nav [data-tab="home"]');
   await expect(c.locator('#view')).toContainText('已申請，等待審核主管核准');
-  await c.click('#editBtn');
+  await clickUserAction(c, '#editBtn');
   await expect(c.locator('#roBar')).toBeVisible();
 
   // 唯讀的審核主管：總覽顯示「審核」，開始編輯後可以核准

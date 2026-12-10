@@ -433,32 +433,34 @@
       '<div class="fm-btns col">' + (!FILE.canAuto && !FILE.readonly ? '<button class="btn sm" data-fm="down">下載資料檔（存檔）</button>' : '<button class="btn ghost sm" data-fm="down">' + ico('download') + ' 下載備份</button>') +
       (FILE.keys ? '' : '<button class="btn ghost sm" data-fm="pw">變更密碼</button>') + '</div>' +
       (can('admin') && !FILE.readonly ? '<div class="fm-danger"><button class="link bad" data-fm="wipe">清空資料檔內容…</button></div>' : '');
+    var exitAction = FILE.key ? '<button type="button" id="exitBtn" class="btn sm exit-btn" title="關閉資料檔">' + ico('logout') + ' 退出檔案</button>' : '';
+    // 舊版資料檔沒有登入帳號，從資料檔選單退出。
+    if (!ME && exitAction) menu += '<div class="fm-btns col">' + exitAction + '</div>';
+
     // 使用者選單：跟「我」有關的事
     var uc = $('#userChip');
     if (uc) {
       uc.hidden = !ME;
       if (ME) {
         var uold = uc.querySelector('details'), uopen = uold && uold.open;
+        var editAction = FILE.key && FILE.keys && FILE.handle && hasEditRole(ME) ?
+          '<button type="button" id="editBtn" class="btn sm' + (FILE.readonly ? '' : ' ghost') + '" data-um="edit">' + (FILE.readonly ? '開始編輯' : '結束編輯') + '</button>' : '';
         uc.innerHTML = '<details class="filemenu"' + (uopen ? ' open' : '') + '><summary class="chip user-chip">' + ico('user') + ' ' + esc(ME.name) + '<span class="uc-role">' + esc(roleName(ME.role)) + (FILE.readonly ? '・唯讀' : '') + '</span> ▾</summary><div class="fm-panel">' +
           '<div class="fm-info"><b>' + esc(ME.name) + '</b><span>帳號 ' + esc(ME.acct) + '・' + esc(roleName(ME.role)) + '</span><span>' + esc(ROLES[ME.role].note) + '</span></div><div class="fm-btns col">' +
-          '<button class="btn ghost sm" data-um="pw">變更密碼</button><button class="btn ghost sm" data-um="lock">' + ico('lock') + ' 鎖定畫面</button>' + (can('admin') ? '<button class="btn ghost sm" data-um="users">' + ico('users') + ' 帳號管理</button>' : '') + '</div></div></details>';
-        var uacts = { pw: changeMyPw, users: function () { go('users'); }, lock: function () { lockApp(); } };
+          '<button class="btn ghost sm" data-um="pw">變更密碼</button><button class="btn ghost sm" data-um="lock">' + ico('lock') + ' 鎖定畫面</button>' + (can('admin') ? '<button class="btn ghost sm" data-um="users">' + ico('users') + ' 帳號管理</button>' : '') +
+          editAction + exitAction + '</div></div></details>';
+        var uacts = { pw: changeMyPw, users: function () { go('users'); }, lock: function () { lockApp(); }, edit: FILE.readonly ? startEdit : endEdit };
         uc.querySelectorAll('[data-um]').forEach(function (b) { b.onclick = function () { uc.querySelector('details').open = false; uacts[b.dataset.um](); }; });
+      } else {
+        uc.innerHTML = '';
       }
-    }
-    // 退出檔案：顯眼的按鈕。存檔、讓出使用權，其他人就可以修改
-    var xb = $('#exitBtn'); if (xb) { xb.hidden = !FILE.key; xb.onclick = unlinkDataFile; xb.title = '關閉資料檔'; }
-    var eb = $('#editBtn');
-    if (eb) {
-      eb.hidden = !(FILE.key && FILE.keys && FILE.handle && hasEditRole(ME));
-      eb.textContent = FILE.readonly ? '開始編輯' : '結束編輯';
-      eb.className = 'btn sm ' + (FILE.readonly ? '' : 'ghost');
-      eb.onclick = FILE.readonly ? startEdit : endEdit;
     }
     renderReadonlyStatus();
     var old = c.querySelector('details'), wasOpen = old && old.open;
     c.className = 'filechip';
     c.innerHTML = '<details class="filemenu"' + (wasOpen ? ' open' : '') + '><summary class="chip ' + cls + '">' + (cls === 'ok' ? ico('save') + ' ' : cls === 'off' ? '' : ico('alert') + ' ') + esc(t) + ' ▾</summary><div class="fm-panel">' + menu + '</div></details>';
+    var xb = $('#exitBtn');
+    if (xb) xb.onclick = function () { xb.closest('details').open = false; unlinkDataFile(); };
     var acts = { new: createDataFile, open: openDataFile, down: downloadDataFile, pw: changePassword, wipe: wipeFile, discard: discardImports };
     $$('[data-fm]', c).forEach(function (b) { b.onclick = function () { c.querySelector('details').open = false; acts[b.dataset.fm](); }; });
     if (!renderChip.bound) { renderChip.bound = true;
@@ -1686,7 +1688,6 @@
       b.hidden = !tabOK(b.dataset.tab) || (b.dataset.tab === 'users' && !(v2() && can('admin')));
     });
     if (!tabOK(UI.tab)) UI.tab = 'home';
-    var ib = $('#importBtn'); if (ib) ib.hidden = !can('edit');
     var hc = holdCount();
     $('#navPend').textContent = hc ? hc : '';
     $('#navPend').hidden = !hc;
@@ -3465,7 +3466,6 @@
     $('#themeBtn').onclick = function () { themePref = { system: 'light', light: 'dark', dark: 'system' }[themePref]; try { localStorage.setItem('pt-theme', themePref); } catch (e) { /* 忽略 */ } applyTheme(); };
     $('#nameToggle').onchange = function () { if (this.checked && !can('pay')) { this.checked = false; need('pay', '顯示完整姓名'); return; } UI.showNames = this.checked; render(); };
     $('#hiddenFile').onchange = function () { addFiles(this.files); this.value = ''; };
-    $('#importBtn').onclick = function () { $('#hiddenFile').click(); };
     document.addEventListener('click', function (e) { var r = e.target.closest && e.target.closest('table.days tr.xrow'); if (!r || e.target.closest('button,a,input')) return; var x = r.nextElementSibling; if (x && x.classList.contains('exp')) { x.classList.toggle('open'); r.classList.toggle('open'); } });
     $('#rulesBar').onclick = function (e) { if (e.target.dataset.goto) go(e.target.dataset.goto); };
     $('#modal').onclick = function (e) { if (e.target.id === 'modal') closeModal(); };
