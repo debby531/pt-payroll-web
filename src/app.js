@@ -1797,7 +1797,7 @@
     var m0 = curMonth();
     var allM = UI.month === '全部', allT = 0, mt = monthTotals(); monthsList().forEach(function (x) { allT += mt[x] || 0; });
     var costs = homeCostTotals(allM);
-    var figures = statsRow(costs.total) + homeCostRow(costs, allM ? ms : [UI.month]);
+    var figures = statsRow(costs.total, mt) + homeCostRow(costs, allM ? ms : [UI.month]);
     h = pageHead('總覽', allM ? monthsText(monthsList()) + ' 合計 ' + money(allT) + ' 元（工作進度顯示最新月份 ' + monthLabel(m0) + '）' : monthLabel(m0), '<button class="btn" id="bundleBtn">' + ico('download') + (allM ? ' 一鍵產出報表（全部月份）' : ' 一鍵產出本月報表') + '</button>' + tip(allM ? '產出完整 Excel 和主管報表（總表＋各月月報）；薪資單請選單一月份。' : '產出完整 Excel、主管月報與全部薪資單。')) +
       (ME?.role === 'clerk' ? reminderCard() + figures : figures + reminderCard()) + blocks.progress();
     return h;
@@ -2558,13 +2558,28 @@
     var nt = $('#nameToggle'); if (nt) { nt.checked = !!UI.showNames; nt.closest('label').hidden = !tabOK('pay'); }
     var ni = $('#navImp'); if (ni) ni.textContent = DB.imports.length ? '✓' : '';
   }
-  function statsRow(total) {
+  function statsRow(total, monthlyCosts) {
     var all = UI.month === '全部';
+    var comparison = '';
+    if (!all) {
+      var month = UI.month.split('-').map(Number);
+      var previousMonth = new Date(Date.UTC(month[0], month[1] - 2, 1)).toISOString().slice(0, 7);
+      var previousCost = monthlyCosts[previousMonth];
+      if (previousCost > 0) {
+        var difference = Math.round(pct(total - previousCost, previousCost) * 10) / 10;
+        comparison = difference ? '比上月' + (difference > 0 ? '多 ' : '少 ') + Math.abs(difference).toFixed(1) + '%' : '與上月持平';
+      }
+    }
     var ppl = {}; R.people.forEach(function (p) { if (p.t.paidDays && (all || p.month === UI.month)) ppl[p.eid] = 1; });
     var pd = pending().filter(inMonth), miss = pd.filter(function (d) { return d.status === 'missing'; }).length, abn = pd.filter(function (d) { return ['early', 'badcell', 'rule', 'badpunch', 'dup'].indexOf(d.status) >= 0; }).length;
-    var st = function (label, val, go, warn, sub) { return '<button class="stat' + (warn ? ' warn' : '') + '" data-goto="' + go + '"><span>' + label + '</span><b>' + val + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</button>'; };
+    var st = function (label, val, go, cls, sub, change) {
+      return '<button class="stat' + (cls ? ' ' + cls : '') + '" data-goto="' + go + '"><span>' + label + '</span><b>' + val + '</b>' +
+        (change ? '<small class="stat-change">' + change + '</small>' : '') + (sub ? '<small>' + sub + '</small>' : '') + '</button>';
+    };
     var holdN = pd.filter(function (d) { return PT.STATUS[d.status].kind === 'hold'; }).length;
-    return '<div class="stats">' + st('人力成本', money(total) + ' 元', 'boss', 0, holdN ? '不含待處理 ' + holdN + ' 天' : '薪資＋津貼＋加班費') + st('計薪人數', Object.keys(ppl).length + ' 人', 'pay') + st('待補登', miss + ' 筆', 'pending', miss) + st('其他異常', abn + ' 筆', 'pending', abn) + '</div>';
+    return '<div class="stats">' + st('人力成本', money(total) + ' 元', 'boss', 'stat-primary', holdN ? '不含待處理 ' + holdN + ' 天' : '薪資＋津貼＋加班費', comparison) +
+      st('計薪人數', Object.keys(ppl).length + ' 人', 'pay') + st('待補登', miss + ' 筆', 'pending', miss ? 'warn' : 'stat-zero') +
+      st('其他異常', abn + ' 筆', 'pending', abn ? 'warn' : 'stat-zero') + '</div>';
   }
 
   /* 個人薪資明細：選月份、選員工，直接在頁面上看 */
