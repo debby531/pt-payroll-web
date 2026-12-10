@@ -1879,8 +1879,9 @@
       var ms = {}; DB.imports.forEach(function (x) { (x.months || []).forEach(function (m) { ms[m] = 1; }); });
       var tools = '<div class="row filters"><input type="search" id="fq" data-search="fileQ" placeholder="搜尋檔名" value="' + esc(UI.fileQ || '') + '" aria-label="搜尋檔名">' +
         '<select data-filtersel="fileMonth" aria-label="月份"><option value="">全部月份</option>' + Object.keys(ms).sort().reverse().map(function (m) { return '<option value="' + m + '"' + (UI.fileMonth === m ? ' selected' : '') + '>' + monthLabel(m) + '</option>'; }).join('') + '</select>' +
-        '<select data-filtersel="fileKind" aria-label="種類"><option value="">全部種類</option>' + ['班表', '打卡紀錄', '其他加扣項'].map(function (k) { return '<option' + (UI.fileKind === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></div>';
-      h += fold('已匯入的檔案', n + ' 個', tools + importsTable() );
+        '<select data-filtersel="fileKind" aria-label="種類"><option value="">全部種類</option>' + ['班表', '打卡紀錄', '其他加扣項'].map(function (k) { return '<option' + (UI.fileKind === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select>' +
+        (can('edit') ? '<button type="button" class="btn ghost sm" id="editImports" aria-pressed="' + Boolean(UI.editImports) + '">' + (UI.editImports ? '完成編輯' : '編輯檔案') + '</button>' : '') + '</div>';
+      h += fold('已匯入的檔案', '', tools + importsTable());
     }
     return h + templatesCard();
   }
@@ -1889,14 +1890,43 @@
     var q = (UI.fileQ || '').trim().toLowerCase();
     var list = DB.imports.filter(function (x) { return (!q || x.name.toLowerCase().indexOf(q) >= 0) && (!UI.fileMonth || (x.months || []).indexOf(UI.fileMonth) >= 0) && (!UI.fileKind || (x.kinds || '').indexOf(UI.fileKind) >= 0); }).slice().reverse();
     if (!list.length) return '<p class="muted">無符合條件的檔案。</p>';
-    return '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>檔案（新的在上）</th><th>內容</th><th>月份</th><th>資料量</th><th>提醒</th></tr></thead><tbody>' +
+    var editing = UI.editImports && can('edit');
+    return '<div class="tbl-wrap"><table class="rtable"><thead><tr><th>檔案（新的在上）</th><th>內容</th><th>月份</th><th>資料量</th>' + (editing ? '<th>操作</th>' : '') + '</tr></thead><tbody>' +
       list.map(function (x) {
-        return '<tr>' + td('檔案', esc(x.name) + (x.replaced ? ' <span class="tag">重新匯入</span>' : '')) + td('內容', esc(x.kinds || ''), 'nowrap') + td('月份', esc((x.months || []).map(function (m) { return +m.slice(5) + '月'; }).join('、')), 'nowrap') + td('資料量', esc(x.summary || ''), 'nowrap') +
-          td('提醒', x.error ? '<span class="bad">' + esc(x.error) + '</span>' : x.warns && x.warns.length ? '<details><summary>' + x.warns.length + ' 則提醒</summary><ul>' + x.warns.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></details>' : '—') + '</tr>';
+        var notice = x.error ? '<br><span class="bad">' + esc(x.error) + '</span>' : x.warns && x.warns.length ?
+          '<details><summary>' + x.warns.length + ' 則提醒</summary><ul>' + x.warns.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></details>' : '';
+        return '<tr>' + td('檔案', esc(x.name) + (x.replaced ? ' <span class="tag">重新匯入</span>' : '') + notice) + td('內容', esc(x.kinds || ''), 'nowrap') + td('月份', esc((x.months || []).map(function (m) { return +m.slice(5) + '月'; }).join('、')), 'nowrap') + td('資料量', esc(x.summary || ''), 'nowrap') +
+          (editing ? td('操作', '<button type="button" class="link bad" data-delete-import="' + DB.imports.indexOf(x) + '" aria-label="刪除檔案：' + esc(x.name) + '">刪除檔案</button>') : '') + '</tr>';
       }).join('') + '</tbody></table></div>';
   }
+  function deleteImport(file) {
+    if (!file || !need('edit', '刪除匯入檔案') || holdForApproval()) return;
+    var message = file.error ? '將移除這筆匯入失敗的紀錄。' :
+      '將移除目前仍來自此檔案的資料，並重新計算薪資。先前被覆蓋的紀錄需要重新匯入才會恢復。';
+    confirmBox('刪除「' + file.name + '」？', message + ' 電腦上的原始檔案會保留。', '刪除檔案', function () {
+      var index = DB.imports.indexOf(file);
+      if (index < 0 || !need('edit', '刪除匯入檔案')) return;
+      if (!file.error) {
+        var prefix = file.name + '／';
+        // 舊資料檔已有來源欄位，以現行紀錄的來源辨識，不動其他檔案或手動補登。
+        [DB.sched, DB.punch].forEach(function (records) {
+          Object.keys(records).forEach(function (key) {
+            var record = records[key];
+            if (!isFix(record) && record.src?.startsWith(prefix)) delete records[key];
+          });
+        });
+        DB.extras = DB.extras.filter(function (record) { return record.src !== file.name; });
+      }
+      DB.imports.splice(index, 1);
+      if (UI.fileMonth && !DB.imports.some(function (item) { return (item.months || []).includes(UI.fileMonth); })) UI.fileMonth = '';
+      if (!DB.imports.length) UI.editImports = false;
+      commit('刪除匯入檔案', file.name);
+      render();
+      toast(file.error ? '已移除匯入失敗紀錄' : '已移除匯入資料並重新計算');
+    });
+  }
   function templatesCard() {
-    return fold('空白範本', '班表、打卡紀錄', '' +
+    return fold('空白範本', '', '' +
       '<div class="row"><label>月份 <input type="month" id="tplMonth" value="' + tplDefaultMonth() + '"></label>' +
       '<button class="btn" id="tplSched">下載空白班表範本</button><button class="btn" id="tplPunch">下載空白打卡範本</button></div>');
   }
@@ -3272,6 +3302,10 @@
     var cm = $('#closeMonth'); if (cm) cm.onclick = function () { withFixCheck(UI.month, null, function () { closeMonth(UI.month); }); };
     var rm = $('#reopenMonth'); if (rm) rm.onclick = function () { reopenMonth(UI.month); };
     var ts = $('#tplSched'); if (ts) ts.onclick = function () { downloadTemplate('sched'); };
+    var ei = $('#editImports'); if (ei) ei.onclick = function () { UI.editImports = !UI.editImports; render(); };
+    $$('[data-delete-import]').forEach(function (button) {
+      button.onclick = function () { deleteImport(DB.imports[Number(button.dataset.deleteImport)]); };
+    });
     var tp = $('#tplPunch'); if (tp) tp.onclick = function () { downloadTemplate('punch'); };
     if (UI.tab === 'rules') bindRules();
     if (UI.tab === 'users') bindUsers();
@@ -3409,12 +3443,19 @@
     var wb = XLSX.utils.book_new(), ym = '' + y + pad(m);
     if (kind === 'sched') {
       var hdr = ['姓名', '員工編號'], wk = [null, null];
-      for (var d = 1; d <= n; d++) { hdr.push(y + '/' + pad(m) + '/' + pad(d)); wk.push(PT.weekday(y + '-' + pad(m) + '-' + pad(d))); }
+      for (var d = 1; d <= n; d++) {
+        var iso = y + '-' + pad(m) + '-' + pad(d);
+        hdr.push(isoToDay(iso)); wk.push(PT.weekday(iso));
+      }
       ['A', 'B', 'C', 'D'].forEach(function (p) {
         var ex = ['（範例）王小明', 'P9999'].concat(Array(n).fill('休')); ex[2] = '1800\n2400'; ex[3] = '2200\n0600'; ex[4] = '1800\n2400\n支援E專案'; ex[5] = '0900\n1900\n用餐0.5小時';
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(p === 'A' ? [hdr, wk, ex] : [hdr, wk]), ym + '_' + p + '專案');
+        var sheet = XLSX.utils.aoa_to_sheet(p === 'A' ? [hdr, wk, ex] : [hdr, wk]);
+        sheet['!merges'] = [XLSX.utils.decode_range('A1:A2'), XLSX.utils.decode_range('B1:B2')];
+        sheet['!cols'] = [{ width: 16.57 }, { width: 12 }].concat(hdr.slice(2).map(function () { return { width: 11 }; }));
+        for (var col = 2; col < hdr.length; col++) sheet[XLSX.utils.encode_cell({ r: 0, c: col })].z = 'mm/dd';
+        XLSX.utils.book_append_sheet(wb, sheet, p + '專案');
       });
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['填寫說明'], ['1. 每個專案一張工作表，工作表名稱保留「' + ym + '_A專案」格式。'], ['2. 第一列是日期、第二列是星期，從第三列開始每人一列。'], ['3. 上班格填「1800」換行「2400」（Alt+Enter 換行），或「18:00-24:00」。休假填「休」。'], ['4. 跨日班直接寫下班時間，例如 2200 換行 0600。'], ['5. 例外寫在第三行：「支援E專案」、「用餐0.5小時」。'], ['6. A專案工作表的範例列（P9999）請刪除後再匯入。']]), '說明');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['填寫說明'], ['1. 每個專案一張工作表，保留「A專案」等工作表名稱。'], ['2. 第一列是日期、第二列是星期，從第三列開始每人一列。'], ['3. 上班格填「1800」換行「2400」（Alt+Enter 換行），或「18:00-24:00」。休假填「休」。'], ['4. 跨日班直接寫下班時間，例如 2200 換行 0600。'], ['5. 例外寫在第三行：「支援E專案」、「用餐0.5小時」。'], ['6. A專案工作表的範例列（P9999）請刪除後再匯入。']]), '說明');
       XLSX.writeFile(wb, 'PT班表_範本_' + ym + '.xlsx');
     } else {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['專案', '員工編號', '姓名', '日期', '上班打卡', '下班打卡'], ['A專案', 'P9999', '（範例）王小明', y + '/' + pad(m) + '/01', y + '/' + pad(m) + '/01 17:55:00', y + '/' + pad(m) + '/02 00:03:00']]), ym);

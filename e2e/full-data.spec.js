@@ -4,6 +4,31 @@ const { test, expect } = require('@playwright/test');
 const path = require('path');
 const fs = require('fs');
 
+test('匯入頁可刪除單一檔案，並依剩餘資料重算', async ({ page }) => {
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  const dir = path.resolve(__dirname, '../testdata');
+  await page.locator('#hiddenFile').setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
+  await page.locator('#nav [data-tab="import"]').click();
+  await page.getByText('已匯入的檔案', { exact: true }).click();
+  const target = page.getByRole('row').filter({ hasText: 'PT打卡紀錄_202609.xlsx' });
+  await expect(target).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: '提醒' })).toHaveCount(0);
+  await page.getByRole('button', { name: '編輯檔案', exact: true }).click();
+  await target.getByRole('button', { name: /刪除檔案/ }).click();
+  await page.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(target).toBeVisible();
+  await target.getByRole('button', { name: /刪除檔案/ }).click();
+  await page.locator('#cOk').click();
+  await expect(target).toHaveCount(0);
+  await expect(page.getByRole('row').filter({ hasText: 'PT班表_202609.xlsx' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'PT打卡紀錄_202608.xlsx' })).toBeVisible();
+  await page.locator('#nav [data-tab="home"]').click();
+  const cost = page.locator('#view .stat').filter({ hasText: '人力成本' });
+  await expect(cost).toContainText('0 元');
+  await page.locator('#topMonth select').selectOption('2026-08');
+  await expect(cost).toContainText('1,059,340 元');
+});
+
 test('7–9 月：人力成本 3,272,203 元、55 人、待補登 12 筆', async ({ page }) => {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
