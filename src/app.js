@@ -446,7 +446,7 @@
         var editAction = FILE.key && FILE.keys && FILE.handle && hasEditRole(ME) ?
           '<button type="button" id="editBtn" class="btn sm' + (FILE.readonly ? '' : ' ghost') + '" data-um="edit">' + (FILE.readonly ? '開始編輯' : '結束編輯') + '</button>' : '';
         uc.innerHTML = '<details class="filemenu"' + (uopen ? ' open' : '') + '><summary class="chip user-chip">' + ico('user') + ' ' + esc(ME.name) + '<span class="uc-role">' + esc(roleName(ME.role)) + (FILE.readonly ? '・唯讀' : '') + '</span> ▾</summary><div class="fm-panel">' +
-          '<div class="fm-info"><b>' + esc(ME.name) + '</b><span>帳號 ' + esc(ME.acct) + '・' + esc(roleName(ME.role)) + '</span><span>' + esc(ROLES[ME.role].note) + '</span></div><div class="fm-btns col">' +
+          '<div class="fm-info"><b>' + esc(ME.name) + '</b><span>帳號 ' + esc(ME.acct) + '・' + esc(roleName(ME.role)) + '</span></div><div class="fm-btns col">' +
           '<button class="btn ghost sm" data-um="pw">變更密碼</button><button class="btn ghost sm" data-um="lock">' + ico('lock') + ' 鎖定畫面</button>' +
           editAction + exitAction + '</div></div></details>';
         var uacts = { pw: changeMyPw, lock: function () { lockApp(); }, edit: FILE.readonly ? startEdit : endEdit };
@@ -1428,7 +1428,7 @@
       return '<li class="' + (s[2] ? 'done' : cur ? 'cur' : '') + '"><span class="pg-dot">' + (s[2] ? '✓' : i + 1) + '</span><div><b>' + s[1] + '</b><small>' + s[3] + '</small></div>' + (cur ? '<button class="btn sm" data-step="' + s[4] + '" data-m="' + m + '">處理</button>' : '') + '</li>';
     }).join('') + '</ol>';
     var nd = steps.filter(function (s) { return s[2]; }).length;
-    return box('本月工作進度', monthLabel(m) + '・完成 ' + nd + '／' + steps.length, h, '', 'progcard');
+    return box('工作進度', monthLabel(m) + '・完成 ' + nd + '／' + steps.length, h, '', 'progcard');
   }
   function dataFileCard() {
     var h;
@@ -1861,7 +1861,7 @@
     return card('各專案成本', '<ol class="home-project-ranking">' + rows + '</ol>' + more, 'home-project-cost');
   }
   var HOME_BLOCKS = [
-    { id: 'progress', name: '本月工作進度', desc: '匯入 → 待處理 → 薪資單 → 月報 → 關帳', show: true },
+    { id: 'progress', name: '工作進度', desc: '匯入 → 待處理 → 薪資單 → 月報 → 關帳', show: true },
     { id: 'minwage', name: '最低時薪檢查', desc: '時薪是否符合最低工資、即將調整的提醒', show: true },
     { id: 'months', name: '各月份人力成本', desc: '最近 4 個月的成本與變化', show: true },
     { id: 'pending', name: '待處理（前 5 筆）', desc: '最近的待處理資料', show: false },
