@@ -267,6 +267,7 @@ test('打開網站先看到開始畫面：開啟資料檔、第一次使用（�
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
   await expect(page.locator('.welcome')).toBeVisible();
+  await expect(page.locator('#fileChip')).toBeHidden();
   await expect(page.locator('[data-wel="open"] b')).toHaveText('開啟資料檔');
   await expect(page.locator('[data-wel="new"] b')).toHaveText('建立資料檔');
   await expect(page.locator('[data-wel="trial"] b')).toHaveText('僅試算（不存檔）');

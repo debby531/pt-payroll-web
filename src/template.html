@@ -483,7 +483,8 @@ td.small{font-size:.85rem}
 .wel-last{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 14px;padding:16px 20px;border:2px solid var(--accent);border-radius:var(--radius);background:var(--surface);color:var(--text);font:inherit;font-size:1.05rem;text-align:left;cursor:pointer}
 .wel-last b{display:block;font-size:1.1rem}
 .wel-last .wel-go{margin-left:auto;font-weight:700;color:var(--accent)}
-.wel-note{margin-top:16px}
+.wel-note{display:flex;align-items:baseline;gap:.35em;margin-top:16px}
+.app:has(#view .welcome) #fileChip{display:none}
 @media (max-width:760px){.wel-grid{grid-template-columns:1fr}}
 ol.stepbar{display:flex;gap:6px;list-style:none;padding:0;margin:0 0 12px;flex-wrap:wrap}
 ol.stepbar li{display:flex;align-items:center;gap:6px;font-size:.85rem;color:var(--text-2);padding:4px 10px 4px 4px;border-radius:999px;background:var(--surface-2)}

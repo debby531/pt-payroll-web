@@ -33,7 +33,7 @@ async function clickUserAction(p, selector) {
 }
 async function login(p, acct, pw) {
   await p.goto(url);
-  await p.click('#fileChip summary'); await p.click('[data-fm="open"]');
+  await p.click('[data-wel="open"]');
   await expect(p.locator('#lgAcct')).toBeFocused(); await p.fill('#lgAcct', acct); await p.fill('#lgPw', pw); await p.click('#lgOk');
   await expect(p.locator('#userChip summary')).toBeVisible({ timeout: 30000 }); // 密碼驗證較慢（CI 主機）
   await p.waitForTimeout(2500); // 等接手存檔完成
@@ -118,7 +118,7 @@ test('使用中：同帳號重開可編輯；他人編輯中只能唯讀，結�
 
 async function firstLogin(p, acct, temp, pw) { // 首次登入：臨時密碼 → 設定個人密碼 → 保存復原碼
   await p.goto(url);
-  await p.click('#fileChip summary'); await p.click('[data-fm="open"]');
+  await p.click('[data-wel="open"]');
   await expect(p.locator('#lgAcct')).toBeFocused(); await p.fill('#lgAcct', acct); await p.fill('#lgPw', temp); await p.click('#lgOk');
   await expect(p.locator('#pw1')).toBeVisible({ timeout: 30000 });
   await expect(p.locator('#pw1')).toBeFocused(); await p.fill('#pw1', pw); await p.fill('#pw2', pw); await p.click('#pwOk');

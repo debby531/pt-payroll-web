@@ -1354,7 +1354,7 @@
       card('new', 'save', '建立資料檔', '首次使用時，建立帳號與資料檔，以便保存每月薪資資料。') +
       card('trial', 'upload', '僅試算（不存檔）', '免登入，匯入 Excel 即可試算。<br>關閉頁面後，試算資料會清除。') +
       '</div>' +
-      '<p class="muted small wel-note">' + ico('lock') + ' 所有計算在電腦的瀏覽器裡完成，資料不會上傳。<br>資料檔案經過加密，輸入帳號密碼才能開啟。<button class="link" data-goto="help">使用說明</button></p></section>';
+      '<p class="muted small wel-note">' + ico('lock') + '<span>所有計算在電腦的瀏覽器裡完成，資料不會上傳。<br>資料檔案經過加密，輸入帳號密碼才能開啟。<button class="link" data-goto="help">使用說明</button></span></p></section>';
   }
   function fillWelcomeLast() {
     var box = $('#welLast'); if (!box) return;
