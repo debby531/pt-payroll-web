@@ -267,9 +267,9 @@ test('打開網站先看到開始畫面：開啟資料檔、第一次使用（�
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
   await expect(page.locator('.welcome')).toBeVisible();
-  await expect(page.locator('[data-wel="open"]')).toContainText('開啟資料檔並登入');
-  await expect(page.locator('[data-wel="new"]')).toContainText('第一次使用');
-  await expect(page.locator('[data-wel="trial"]')).toContainText('只試算');
+  await expect(page.locator('[data-wel="open"] b')).toHaveText('開啟資料檔');
+  await expect(page.locator('[data-wel="new"] b')).toHaveText('建立資料檔');
+  await expect(page.locator('[data-wel="trial"] b')).toHaveText('僅試算（不存檔）');
   // 第一次使用：先說明，並顯示 4 個步驟
   await page.click('[data-wel="new"]');
   await expect(page.locator('#modal .stepbar li')).toHaveCount(4);

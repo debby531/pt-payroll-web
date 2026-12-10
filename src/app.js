@@ -1347,12 +1347,12 @@
     var card = function (act, icon, title, desc, primary) {
       return '<button class="wel-card' + (primary ? ' primary' : '') + '" data-wel="' + act + '"><span class="wel-ico">' + ico(icon) + '</span><b>' + title + '</b><span>' + desc + '</span></button>';
     };
-    return '<section class="welcome"><h1>PT 兼職薪資核算</h1><p class="lead">要做什麼？</p>' +
+    return '<section class="welcome"><h1>PT 兼職薪資核算</h1>' +
       '<div id="welLast"></div>' +
       '<div class="wel-grid">' +
-      card('open', 'lock', '開啟資料檔並登入', '平常每月使用。選擇資料檔（.ptdata），再用你的帳號密碼登入。', true) +
-      card('new', 'save', '第一次使用：建立資料檔', '設定存放位置、建立帳號、保存復原碼，再匯入班表與打卡。') +
-      card('trial', 'upload', '只試算，不存檔', '不用登入，直接匯入 Excel 試算。關閉網頁後資料會清除。') +
+      card('open', 'lock', '開啟資料檔', '選擇資料檔案（.ptdata），使用帳號密碼登入', true) +
+      card('new', 'save', '建立資料檔', '首次使用時，建立帳號與資料檔，以便保存每月薪資資料。') +
+      card('trial', 'upload', '僅試算（不存檔）', '免登入，匯入 Excel 即可試算。關閉頁面後，試算資料會清除。') +
       '</div>' +
       '<p class="muted small wel-note">' + ico('lock') + ' 所有計算都在這台電腦的瀏覽器裡完成，資料不會上傳。資料檔有加密，只有輸入帳號密碼才打得開。<button class="link" data-goto="help">看使用說明</button></p></section>';
   }
