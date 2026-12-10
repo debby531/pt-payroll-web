@@ -1942,7 +1942,7 @@
     var pq = (UI.pendQ || '').trim();
     var projects = [...new Set(allPending.map(function (d) { return d.home; }))].sort();
     var groups = [
-      { st: ['missing'], title: '缺卡', desc: '補登前當日不計薪資與人力成本。' },
+      { st: ['missing'], title: '缺卡' },
       { st: ['early'], title: '早退', desc: '比照缺卡，確認前當日不計薪。' },
       { st: ['badcell', 'rule', 'badpunch', 'dup'], title: '資料需確認', desc: '班表或打卡無法判讀，確認前當日不計薪。' },
       { st: ['nosched'], title: '有打卡無排班', desc: '不影響薪資，僅供參考。' }
@@ -1951,8 +1951,7 @@
     var cur = gs.filter(function (x) { return x.g.st[0] === UI.pendTab; })[0] || gs[0];
     var showNotice = cur && cur.g.st[0] === 'missing';
     var un = UI.pendStatus === 'sent' ? 0 : noticeList().length;
-    var pin = showNotice && UI.month !== '全部' ? payInfo(UI.month) : null, other = holdCount('all') - holdCount();
-    var sum = (list.length ? '共 <b>' + list.length + '</b> 筆' : '無待處理資料') + (other > 0 ? '・其他月份還有 ' + other + ' 筆 <button class="link" data-month="全部">全部月份</button>' : '');
+    var pin = showNotice && UI.month !== '全部' ? payInfo(UI.month) : null;
     var tools = '<input type="search" id="pq" data-search="pendQ" placeholder="搜尋員編、姓名或專案" value="' + esc(UI.pendQ || '') + '" aria-label="搜尋">' +
       '<select data-filtersel="pendProject" aria-label="專案"><option value="">所有專案</option>' + projects.map(function (project) {
         return '<option value="' + esc(project) + '"' + (UI.pendProject === project ? ' selected' : '') + '>' + esc(project) + ' 專案</option>';
@@ -1963,7 +1962,7 @@
       (can('export') ? '<button class="btn ghost" data-export="1">匯出 Excel</button>' : '') +
       (showNotice ? (pin ? '<span class="muted small">發薪日 ' + payDateText(pin) + '</span>' : (can('rules') ? '<button class="btn ghost" data-goto="rules" data-rsec="發薪日與補登通知">設定發薪日</button>' : '')) : '') +
       (editable ? tip('同仁回覆後，按缺卡那一列的「補登」填上下班時間；也可以重新匯入更新後的打卡檔。通知傳送後標記已通知。') : '');
-    var h = pageHead('待處理　' + (UI.month === '全部' ? '全部月份' : monthLabel(UI.month)), sum, tools);
+    var h = pageHead('待處理', '', tools);
     if (!gs.length) return '<section class="pending-page">' + h + '<p class="muted">無待處理資料。</p>' + fixBox(UI.month) + '</section>';
     if (gs.length > 1) h += '<div class="subtabs pending-tabs">' + gs.map(function (x) { return '<button data-ptab="' + x.g.st[0] + '" class="' + (x === cur ? 'on' : '') + '">' + x.g.title + ' <span class="count">' + x.items.length + '</span></button>'; }).join('') + '</div>';
     var g = cur.g, items = cur.items, isMiss = g.st[0] === 'missing';
@@ -1972,10 +1971,11 @@
     });
     var acts = items.map(function (d) { return d.action; }).filter(function (a, i, arr) { return arr.indexOf(a) === i; });
     var oneAct = acts.length === 1 && !items.some(function (d) { return d.unknownNotes && d.unknownNotes.length === 1; });
-    var desc = oneAct ? (isMiss ? '' : g.desc + ' ') + '<b>處理方式：</b>' + esc(acts[0]) : g.desc;
+    var desc = isMiss ? (items.length ? '<b>處理方式：</b><b>手動輸入</b>補登資料或<b>重新匯入</b>補登打卡檔案' : '') :
+      (oneAct ? g.desc + ' <b>處理方式：</b>' + esc(acts[0]) : g.desc);
     var nSent = items.filter(function (d) { return UI.notified[d.eid + '|' + d.date]; }).length;
-    var bt = g.title, bs = items.length + ' 筆' + (isMiss ? '・已通知 ' + nSent + '／' + items.length : '');
-    var body = '<p class="muted small box-desc">' + desc + '</p>';
+    var bt = g.title, bs = items.length ? items.length + ' 筆' + (isMiss ? '・已通知 ' + nSent + '／' + items.length : '') : '';
+    var body = desc ? '<p class="muted small box-desc">' + desc + '</p>' : '';
     if (g.st[0] === 'badcell' && editable) body += '<p class="row"><button class="btn ghost sm" id="copyPM">' + ico('copy') + ' 複製「班表問題」給專案主管</button>' + tip('依專案整理，方便專案主管確認或修正班表。') + '</p>';
     if (!items.length) return '<section class="pending-page">' + h + box(bt, bs, body + '<p class="muted">無符合資料。</p>') + fixBox(UI.month) + '</section>';
     body += '<div class="tbl-wrap"><table class="pend rtable"><thead><tr><th>日期</th><th>員工</th><th>專案</th><th>班表</th><th>打卡紀錄</th><th>原因</th>' + (oneAct ? '' : '<th>處理方式</th>') + (isMiss ? '<th>通知狀態</th>' + (editable ? '<th>操作</th>' : '') : '') + '</tr></thead><tbody>' +
