@@ -168,6 +168,13 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
   await c.click('#editBtn');
   await expect(c.locator('#modal h2')).toHaveText('需主管核准');
   await c.click('#apSend');
+  // 承辦申請關帳：提醒還有待處理、規則修改還在審核；總覽顯示「等待核准」
+  await c.click('#nav [data-tab="pay"]'); await c.click('#closeMonth');
+  await expect(c.locator('#modal')).toContainText('天待處理');
+  await expect(c.locator('#modal')).toContainText('還有規則修改在等待審核');
+  await c.click('#cOk');
+  await c.click('#nav [data-tab="home"]');
+  await expect(c.locator('#view')).toContainText('已申請，等待審核主管核准');
   await c.click('#editBtn');
   await expect(c.locator('#roBar')).toBeVisible();
 
@@ -176,14 +183,20 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
   await p.waitForTimeout(1500);
   if (await p.locator('#roStay').isVisible()) await p.click('#roStay');
   await p.click('#nav [data-tab="home"]');
-  await expect(p.locator('[data-apopen]')).toHaveText('審核', { timeout: 20000 });
-  await expect(p.locator('.ap-box')).toContainText('規則修改：晚班津貼、基本時薪');
-  await p.click('[data-apopen]');
+  await expect(p.locator('[data-apopen]').first()).toHaveText('審核', { timeout: 20000 });
+  // 先送的排上面：第 1 件是規則修改，第 2 件是關帳
+  await expect(p.locator('.ap-box tbody tr').first()).toContainText('規則修改：晚班津貼、基本時薪');
+  await expect(p.locator('.ap-box tbody tr').nth(1)).toContainText('關帳');
+  // 打開關帳：提醒先審核規則修改，可直接跳過去
+  await p.locator('[data-apopen]').nth(1).click();
+  await expect(p.locator('#modal')).toContainText('規則修改');
+  await p.click('#apRulesFirst');
+  await expect(p.locator('#modal h2')).toContainText('規則修改');
   await expect(p.locator('#apEdit')).toBeVisible();
   await p.click('#apEdit');
   await expect(p.locator('#apOk')).toBeVisible({ timeout: 10000 });
   await p.click('#apOk');
-  await expect(p.locator('[data-apopen]')).toHaveCount(0);
+  await expect(p.locator('[data-apopen]')).toHaveCount(1); // 剩關帳申請
   // 變更紀錄寫出改了什麼；試算過程不逐筆記錄
   await p.click('#nav [data-tab="log"]');
   const lg = p.locator('table.log-tbl');

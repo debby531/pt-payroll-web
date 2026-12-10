@@ -524,7 +524,7 @@
      同一時間只能一個人修改：開著的人每分鐘在檔頭留下「使用中」，超過 3 分鐘沒更新就視為已離開。 */
   var ROLES = {
     admin: { name: '審核主管', note: '全部功能，含帳號管理', tabs: null, perms: ['edit', 'rules', 'export', 'pay', 'admin'] },
-    clerk: { name: '薪資承辦', note: '匯入、待處理、薪資單、加扣項、關帳、規則', tabs: null, perms: ['edit', 'rules', 'export', 'pay'] },
+    clerk: { name: '薪資承辦', note: '匯入、待處理、補登、薪資單、加扣項；規則修改與關帳需審核主管核准', tabs: null, perms: ['edit', 'rules', 'export', 'pay'] },
     pm: { name: '專案主管', note: '檢視總覽、待處理、人力成本、變更紀錄，不含個人薪資', tabs: ['home', 'pending', 'boss', 'log', 'help'], perms: [] },
     viewer: { name: '檢視者', note: '檢視總覽與人力成本，不含個人薪資與姓名', tabs: ['home', 'boss', 'help'], perms: [] }
   };
@@ -1152,6 +1152,8 @@
     } else if (a.type === 'close') {
       var n = Object.keys(monthNets(a.month)).length, hold = pending().filter(function (d) { return d.date.slice(0, 7) === a.month && PT.STATUS[d.status].kind === 'hold'; }).length;
       body += '<p>記錄本月 ' + n + ' 人的實發金額。' + (hold ? '<b class="bad">本月尚有 ' + hold + ' 天待處理。</b>' : '') + '</p>';
+      var rp = pendingAp('rules')[0];
+      if (rp) body += '<p class="alert warn-bg">' + ico('alert') + ' 還有一件<b>規則修改</b>在等待審核（' + esc(apTitle(rp).replace('規則修改：', '')) + '）。先核准關帳的話，規則核准後的差額會變成<b>補發／扣回</b>。建議先審核規則修改。<button class="link" id="apRulesFirst">先看規則修改</button></p>';
     } else body += '<p>刪除關帳時記錄的實發金額。</p>';
     var mine = !canDecide(a), roAdmin = mine && mayDecide(a) && FILE.readonly;
     openModal('<div class="confirm wide ap-dlg"><h2>' + esc(apTitle(a)) + '</h2>' + body +
@@ -1159,6 +1161,7 @@
       '<div class="row">' + (roAdmin && !FILE.roWho ? '<button class="btn" id="apEdit">開始編輯</button>' : '') + (mine ? '' : '<button class="btn" id="apOk">核准</button><button class="btn ghost" id="apNo">退回</button>') +
       (normAcct(a.byAcct) === normAcct(ME.acct) ? '<button class="btn ghost" id="apCancel">撤回申請</button>' : '') + '<button class="btn ghost" id="apClose">關閉</button></div></div>');
     $('#apClose').onclick = closeModal;
+    var rf = $('#apRulesFirst'); if (rf) rf.onclick = function () { apDecideDialog(pendingAp('rules')[0].id); };
     var ae = $('#apEdit'); if (ae) ae.onclick = function () { closeModal(); startEdit().then(function () { if (!FILE.readonly) apDecideDialog(id); }); };
     var fin = function (st, note) { a.status = st; a.decidedBy = meText(); a.decidedAt = Date.now(); a.note = note || ''; };
     var ac = $('#apCancel'); if (ac) ac.onclick = function () { fin('cancelled'); closeModal(); logOnly('撤回審核申請', apLogText(a)); render(); toast('已撤回'); };
@@ -1184,7 +1187,7 @@
   /* 各頁上方：有待審核時顯示 */
   function approvalBanner(tab) {
     if (!approvalOn() || !tabOK('rules')) return '';
-    var list = pendingAp();
+    var list = pendingAp().slice().sort(function (a, b) { return a.at - b.at; }); // 先送的排上面，照順序審核
     if (tab === 'rules') list = list.filter(function (a) { return a.type === 'rules'; });
     else if (tab === 'pay') list = list.filter(function (a) { return a.type !== 'rules'; });
     else if (tab !== 'home') return '';
@@ -1416,7 +1419,7 @@
       ['pending', '處理待處理（缺卡補登等）', !hold.length, (hold.length ? hold.length + ' 天待處理' + (unNotified ? '，' + unNotified + ' 天還沒通知' : '，都已通知') : '無待處理') + (function () { var pi = payInfo(m); return pi ? '｜發薪日 ' + payDateText(pi) : ''; })(), 'pending'],
       ['pay', '列印薪資單給同仁', !!pg.slips, pg.slips ? tm(pg.slips) + ' 已列印' : '尚未列印', 'pay'],
       ['boss', '給主管月報', !!pg.report, pg.report ? tm(pg.report) + ' 已列印' : '尚未列印', 'boss'],
-      ['close', '關帳', !!CLOSED[m], CLOSED[m] ? tm(CLOSED[m].at) + ' 已關帳' : '發薪後再關帳', 'pay']
+      ['close', '關帳', !!CLOSED[m], CLOSED[m] ? tm(CLOSED[m].at) + ' 已關帳' : (approvalOn() && pendingAp('close', m).length ? '已申請，等待審核主管核准' : '發薪後再關帳'), 'pay']
     ];
     var h = '<ol class="progress">' + steps.map(function (s, i) {
       var cur = !s[2] && steps.slice(0, i).every(function (x) { return x[2]; });
@@ -1616,7 +1619,9 @@
     if (!need('edit', '關帳')) return;
     if (approvalOn() && !can('admin')) {
       if (pendingAp(null, m).length) { toast(monthLabel(m) + ' 已經有申請在等主管審核'); return; }
-      confirmBox('申請關帳 ' + monthLabel(m) + '？', '送出後由審核主管核准。', '送出申請', function () { apRequest({ type: 'close', month: m }); toast('已送出關帳申請'); });
+      var hold0 = pending().filter(function (d) { return d.date.slice(0, 7) === m && PT.STATUS[d.status].kind === 'hold'; }).length;
+      confirmBox('申請關帳 ' + monthLabel(m) + '？', '送出後由審核主管核准。' + (hold0 ? '<br><b class="bad">本月尚有 ' + hold0 + ' 天待處理，這些天目前不計薪。</b>建議補登完再申請。' : '') +
+        (pendingAp('rules').length ? '<br><b class="bad">還有規則修改在等待審核。</b>關帳後才核准的話，差額會列為補發／扣回。' : ''), '送出申請', function () { apRequest({ type: 'close', month: m }); toast('已送出關帳申請'); });
       return;
     }
     var hold = pending().filter(function (d) { return d.date.slice(0, 7) === m && PT.STATUS[d.status].kind === 'hold'; }).length;
