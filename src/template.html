@@ -144,6 +144,24 @@ svg .bar:hover{opacity:.85}
 #modal[hidden]{display:none}
 #modalBody{background:var(--surface);border-radius:var(--radius);padding:20px;width:100%;max-width:1100px;outline:none}
 .confirm{max-width:520px}
+.report-output-actions [hidden]{display:none!important}
+.daily-filters input[type=search]{flex:0 1 260px;min-width:0}
+.daily-results{justify-content:space-between;margin:0 0 12px}
+.person-days .day-punch{display:block;font-variant-numeric:tabular-nums}
+.person-days .day-punch small{color:var(--text-2);margin-inline-end:4px}
+.person-days .day-adjustments{display:block;color:var(--text-2);margin-top:3px}
+.person-days .day-breakdown{display:flex;flex-wrap:wrap;gap:6px 24px;margin-bottom:8px}
+.report-output h2{margin:0 0 16px}
+.report-options{width:100%;table-layout:auto;border-collapse:collapse}
+.report-options th,.report-options td{padding:10px 8px;border:0;border-bottom:1px solid var(--line);text-align:left}
+.report-options th{font-size:.85rem;color:var(--text-2);font-weight:600}
+.report-options td:not(:first-child){color:var(--text-2);font-size:.9rem}
+.report-options .num{text-align:right;white-space:nowrap}
+.report-option{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
+.report-option:has(:disabled){color:var(--text-2);cursor:default}
+.report-option input{margin:0;flex:none;width:16px;height:16px;accent-color:var(--accent)}
+.report-output .report-output-actions{justify-content:flex-end;margin-top:16px}
+
 #modalBody:has(.confirm){max-width:560px;margin-top:10vh}
 .slip-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}
 .slip-head h2{margin:0}
@@ -385,6 +403,28 @@ label.radio{display:block;padding:10px 12px;border:1px solid var(--line);border-
 label.radio input{width:18px;height:18px;vertical-align:-3px}
 .exlist{list-style:none;padding:0;margin:6px 0}
 .exlist li{padding:6px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.person-adjustments{margin:0 0 20px;border:1px solid var(--line);border-radius:4px;background:var(--surface)}
+.person-adjustments>summary{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;list-style:none;font-weight:600}
+.person-adjustments>summary::-webkit-details-marker{display:none}
+.person-adjustments>summary::before{content:"";width:7px;height:7px;flex:none;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-right:4px}
+.person-adjustments[open]>summary::before{transform:rotate(45deg)}
+.person-adjustments>summary .muted{font-size:.85rem;font-weight:400}
+#personExtrasPanel{padding:0 14px 14px;border-top:1px solid var(--line)}
+#personExtrasPanel .adjustment-dialog{padding-top:12px}
+#personExtrasPanel .adjustment-empty{margin:0;padding:2px 0;border:0}
+#personExtrasPanel .adjustment-fields{max-width:420px}
+#personExtrasPanel .adjustment-actions{margin-top:10px}
+.adjustment-dialog h2{margin:0}
+.adjustment-context{margin:6px 0 16px}
+.adjustment-empty{padding:20px 0;border-block:1px solid var(--line)}
+.adjustment-items{list-style:none;padding:0;margin:0;border-top:1px solid var(--line)}
+.adjustment-items li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.adjustment-items li>div{flex:1;min-width:0}
+.adjustment-items small{display:block}
+.adjustment-items .num{white-space:nowrap}
+.adjustment-actions{justify-content:flex-end;margin:16px 0 0}
+.adjustment-fields,.adjustment-fields label,#exCustom{display:grid;gap:8px}
+.adjustment-fields [hidden]{display:none!important}
 .exform{display:grid;grid-template-columns:170px 1fr 120px 1fr auto;gap:8px;align-items:center}
 .exform input,.exform select{width:100%}
 .slip-kind{margin:0;font-size:.85rem;font-weight:700;color:var(--accent);letter-spacing:.1em}
@@ -665,6 +705,10 @@ table.costsum .cur{background:var(--accent-soft)}
 .gsearch{position:relative}
 .gsearch input{width:min(260px,60vw);padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
 .gs-res{left:0;right:auto;width:300px}
+#modal.person-card{align-items:center;padding:16px}
+#modal.person-card #modalBody{width:min(960px,100%);max-height:calc(100dvh - 32px);padding:0 24px 20px;overflow:auto;overscroll-behavior:contain;box-shadow:0 12px 40px rgba(0,0,0,.18)}
+#modal.person-card .slip-head{position:sticky;top:0;z-index:3;background:var(--surface);padding:16px 0;margin-bottom:12px}
+@media(max-width:640px){#modal.person-card #modalBody{padding-inline:12px}}
 #modal.drawer{justify-content:flex-end;align-items:stretch;padding:0;overflow:hidden}
 #modal.drawer #modalBody{max-width:880px;min-width:0;height:100%;overflow:auto;overscroll-behavior:contain;border-radius:0;margin:0;padding-block-start:0}
 #modal.drawer .slip-head{position:sticky;top:0;z-index:3;background:var(--surface);border-bottom:1px solid var(--line);padding:14px 0;margin-bottom:12px}
@@ -799,7 +843,9 @@ body{background:var(--bg)}
 .pending-page .pending-reason{color:var(--bad);font-weight:600}
 .pending-page .pending-unread{color:var(--warn);white-space:nowrap}
 .pending-page .pending-sent{color:var(--good);white-space:nowrap}
-.pending-actions{display:flex;flex-wrap:wrap;gap:4px 16px}
+.pending-actions{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.pending-actions .btn{margin:0}
+.pending-actions .btn svg{width:14px;height:14px}
 @media screen and (max-width:640px){
   .pending-page .ph-tools input[type=search]{min-width:0;width:100%}
   .pending-page table.pend td{padding:4px 6px}
@@ -1180,7 +1226,8 @@ table.log-tbl .log-d table{margin:6px 0 0}
     <div id="topMonth" class="gmonth"></div>
     <div id="gsearch" class="gsearch" hidden><input type="search" placeholder="搜尋同仁（員編或姓名）" aria-label="搜尋同仁"><div class="gs-res fm-panel menu-list" hidden></div></div>
     <span class="tb-gap"></span>
-    <button type="button" id="exportBtn" class="btn ghost sm" hidden><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> 下載 Excel</button>
+    <button type="button" id="exportBtn" class="btn ghost sm" hidden><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> 匯出</button>
+    <button type="button" id="monthCloseBtn" class="btn ghost sm" hidden><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> <span id="monthCloseLabel">關帳</span></button>
     <span id="fileChip" class="chip off"></span>
     <span id="userChip" class="filechip" hidden></span>
     <details class="filemenu tb-more"><summary class="chip off" aria-label="更多設定" title="更多設定">⋯</summary><div class="fm-panel menu-list"><button type="button" id="themeBtn" class="side-link" title="切換深色／淺色"></button><label class="chk side-chk"><input type="checkbox" id="nameToggle"> 顯示完整姓名</label></div></details>
