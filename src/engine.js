@@ -97,8 +97,8 @@ var PT = (function () {
     if (start == null || end == null)
       return { error: '系統看不出這格的上下班時間（應為「1800 換行 2400」或「18:00-24:00」這類寫法）' };
     if (start === 1440) return { error: '上班時間不能是 24:00' };
-    if (end <= start) end += 1440;
-    if (end === start) return { error: '上下班時間相同' };
+    if (end === start) return { error: '上班和下班寫成同一個時間，系統無法判斷是打錯還是上班 24 小時' };
+    if (end < start) end += 1440;
     var out = { start: start, end: end, notes: rest, support: null, restOverride: null, unknown: [] };
     rest.forEach(function (n) {
       var a = /^支援\s*([A-Za-z])\s*專案$/.exec(n), b = /^用餐\s*([\d.]+)\s*(小時|分鐘|分)$/.exec(n);
