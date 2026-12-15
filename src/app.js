@@ -174,12 +174,13 @@
     hdr.forEach(function (v, i) { var d = parseDateCell(v, yh); if (d) dcols.push({ i: i, d: d }); });
     if (dcols.length < 1) { rep.warns.push('班表「' + sn + '」標題列無日期，已略過。'); return; }
     var sheetProj = projLetter(sn) || projLetter(fname);
-    var n = 0;
+    var n = 0, noProj = [];
     for (var r = hi + 1; r < rows.length; r++) {
       var row = rows[r] || [], eid = row[ci] == null ? '' : String(row[ci]).trim();
       if (!eid) continue;
       var proj = cp >= 0 ? projLetter(row[cp]) || sheetProj : sheetProj;
-      if (!proj) { rep.warns.push('班表「' + sn + '」看不出是哪個專案（工作表或檔名請包含「A專案」這類字樣），已略過。'); return; }
+      // 只略過看不出專案的那一列，其他人照常匯入（原本會直接停下，後面的人都沒匯入）
+      if (!proj) { noProj.push('第 ' + (r + 1) + ' 列 ' + eid); continue; }
       n++;
       dcols.forEach(function (dc) {
         var raw = row[dc.i];
@@ -193,6 +194,8 @@
         rep.months[dc.d.slice(0, 7)] = 1;
       });
     }
+    if (noProj.length) rep.warns.push('班表「' + sn + '」' + (n ? '有 ' + noProj.length + ' 列' : '') + '看不出是哪個專案，這些人沒有匯入：' + noProj.join('、') + '。請在「專案」欄填寫，或讓工作表名稱、檔名包含「A專案」這類字樣，再重新匯入。');
+    if (!n && noProj.length) return; // 整張都看不出專案：維持原本「沒有可用資料」
     rep.kinds['班表'] = 1; rep.rows += n;
   }
 
