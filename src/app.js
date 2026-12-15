@@ -240,6 +240,11 @@
         Object.keys(rep.sched).forEach(function (k) {
           var rec = rep.sched[k], prev = DB.sched[k];
           if (prev && rec.parsed.off && !prev.parsed.off) { /* 較新的檔案寫休，仍以較新的為準 */ }
+          // 不同專案的檔案排了同一人同一天：列為重複排班（同一專案換檔名重交，仍以較新的為準）
+          var shift = function (x) { return !x.parsed.off && !x.parsed.blank; };
+          if (!rec.dup && prev && prev.home !== rec.home && shift(prev) && shift(rec)) rec.dup = prev.src + ' 與 ' + rec.src;
+          // 別的專案那天空白或寫休，只代表不在那個專案上班，不能蓋掉這個專案排的班
+          if (prev && prev.home !== rec.home && shift(prev) && !shift(rec)) return;
           DB.sched[k] = rec;
         });
         // 補登檔可只包含少數員工與日期。同檔名也只更新檔內的打卡紀錄。
