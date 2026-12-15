@@ -7,7 +7,7 @@ const XLSX = require('../vendor/xlsx.full.min.js');
 function schedFile(name, sheet, d1, d2) {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['員工編號', '姓名', '2026/07/01', '2026/07/02'], ['P1', '甲', d1, d2]]), sheet);
-  return { name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) };
+  return { name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })) };
 }
 // 依序匯入（後匯入的檔案較新），回傳總覽的重點數字
 async function importInOrder(page, files) {
