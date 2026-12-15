@@ -28,6 +28,22 @@ test('班表格子：跨日、支援、用餐備註、休', () => {
   assert.ok(PT.parseShift('休').off);
 });
 
+test('班表備註保留原文：「遲到」不會變成「遲-」，照班表打的備註規則對得上', () => {
+  // 時間那一行的「到」「至」「~」仍可當成「-」
+  const t = PT.parseShift('18:00到22:00');
+  assert.equal(t.start, 18 * H); assert.equal(t.end, 22 * H);
+  const p = PT.parseShift('1800\n2200\n遲到');
+  assert.deepEqual(p.unknown, ['遲到']);
+  // 承辦照班表打「遲到」，設成不影響計薪：18–22 照常計薪 196×3＋200×1＝788 元，津貼 20×3＝60 元
+  const s = S(); s.noteRules = [{ text: '遲到', type: 'ignore' }];
+  const d = day('1800\n2200\n遲到', { settings: s });
+  assert.equal(d.status, 'ok');
+  assert.deepEqual(wages(d), { 196: 588, 200: 200 }); assert.equal(d.allowance, 60);
+  // 舊版資料檔裡存的是被改過的「遲-」，也要繼續對得上
+  const old = S(); old.noteRules = [{ text: '遲-', type: 'ignore' }];
+  assert.equal(day('1800\n2200\n遲到', { settings: old }).status, 'ok');
+});
+
 test('19:30–24:00：休 30 分扣在 19:30–20:00', () => {
   const d = day('1930\n2400');
   assert.deepEqual([d.restFrom, d.restTo], [19 * H + 30, 20 * H]);

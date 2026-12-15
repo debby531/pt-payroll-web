@@ -70,8 +70,10 @@ var PT = (function () {
   /* ---------- 解析班表格子 ---------- */
   function toHalf(s) {
     return s.replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
-      .replace(/：/g, ':').replace(/[－—–~～至到]/g, '-').replace(/\r/g, '');
+      .replace(/：/g, ':').replace(/\r/g, '');
   }
+  // 「到、至、~」只在時間那一行當成「-」；備註保留原文（否則「遲到」會變成「遲-」）
+  function dashes(s) { return String(s).replace(/[－—–~～至到]/g, '-'); }
   function parseTok(tok) {
     tok = tok.trim(); var h, m, x;
     if ((x = /^(\d{1,2}):(\d{2})$/.exec(tok))) { h = +x[1]; m = +x[2]; }
@@ -89,7 +91,7 @@ var PT = (function () {
     if (/^(休|休假|例假|休息日|off|OFF)$/.test(text)) return { off: true };
     var lines = text.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
     var start = null, end = null, rest;
-    var one = /^(\d{1,2}(?::?\d{2})?)\s*-\s*(\d{1,2}(?::?\d{2})?)$/.exec(lines[0]);
+    var one = /^(\d{1,2}(?::?\d{2})?)\s*-\s*(\d{1,2}(?::?\d{2})?)$/.exec(dashes(lines[0]));
     if (one) { start = parseTok(one[1]); end = parseTok(one[2]); rest = lines.slice(1); }
     else if (lines.length >= 2 && /^\d{1,2}:?\d{2}$/.test(lines[0]) && /^\d{1,2}:?\d{2}$/.test(lines[1])) {
       start = parseTok(lines[0]); end = parseTok(lines[1]); rest = lines.slice(2);
@@ -216,7 +218,8 @@ var PT = (function () {
     }
     if (sc.dup) return hold('dup', '兩張班表皆有排班（' + sc.dup + '）', '請向專案確認正確班表，修正後重新匯入。');
     var p = sc.parsed;
-    var nr = S.noteRules || [], findRule = function (n) { for (var i = 0; i < nr.length; i++) if (nr[i].text === n) return nr[i]; return null; };
+    // 比對時兩邊都把「到、至、~」當成「-」：舊版資料檔存的是「遲-」這種改過的文字，也要對得上
+    var nr = S.noteRules || [], findRule = function (n) { for (var i = 0; i < nr.length; i++) if (dashes(nr[i].text) === dashes(n)) return nr[i]; return null; };
     var supX = p.support, restX = p.restOverride;
     if (p.error && p.unknownOnly && p.unknown.every(findRule)) {
       d.appliedNotes = p.unknown.map(function (n) {
