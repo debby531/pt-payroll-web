@@ -7,7 +7,7 @@ const XLSX = require('../vendor/xlsx.full.min.js');
 function schedFile(name, sheet, rows) {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), sheet);
-  return { name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) };
+  return { name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })) };
 }
 async function importedRow(page, files, fileName) {
   await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
