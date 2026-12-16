@@ -220,6 +220,30 @@
     rep.kinds['打卡紀錄'] = 1; rep.rows += n; rep.punchRows += n;
   }
 
+  function scheduleSources(record) {
+    return record ? record.sources || [record] : [];
+  }
+
+  function selectSchedule(key, sources) {
+    if (!sources.length) { delete DB.sched[key]; return; }
+    var shifts = sources.filter(function (record) { return !record.parsed.off && !record.parsed.blank; });
+    var active = shifts.length ? shifts : sources;
+    var record = active[active.length - 1];
+    DB.sched[key] = sources.length === 1 ? record : Object.assign({}, record, {
+      sources: sources,
+      dup: shifts.length > 1 ? shifts.map(function (shift) { return shift.src; }).join(' 與 ') : record.dup
+    });
+  }
+
+  function removeSchedulesFrom(name) {
+    var prefix = name + '／';
+    Object.keys(DB.sched).forEach(function (key) {
+      var sources = scheduleSources(DB.sched[key]);
+      var remaining = sources.filter(function (record) { return !record.src.startsWith(prefix); });
+      if (remaining.length !== sources.length) selectSchedule(key, remaining);
+    });
+  }
+
   function addFiles(files) {
     if (!need('edit', '匯入或更新資料')) return;
     files = Array.prototype.slice.call(files).filter(function (f) { return /\.(xlsx|xlsm|xls|csv|txt)$/i.test(f.name); });
@@ -234,18 +258,14 @@
         var old = DB.imports.findIndex(function (x) { return x.name === rep.name; });
         if (old >= 0) {
           DB.imports.splice(old, 1);
-          if (rep.kinds['班表']) {
-            Object.keys(DB.sched).forEach(function (k) {
-              if (DB.sched[k].src.indexOf(rep.name + '／') === 0) delete DB.sched[k];
-            });
-          }
+          if (rep.kinds['班表']) removeSchedulesFrom(rep.name);
           if (rep.extras) DB.extras = DB.extras.filter(function (x) { return x.src !== rep.name; });
           rep.replaced = true;
         }
         Object.keys(rep.sched).forEach(function (k) {
-          var rec = rep.sched[k], prev = DB.sched[k];
-          if (prev && rec.parsed.off && !prev.parsed.off) { /* 較新的檔案寫休，仍以較新的為準 */ }
-          DB.sched[k] = rec;
+          var rec = rep.sched[k];
+          var sources = scheduleSources(DB.sched[k]).filter(function (record) { return record.home !== rec.home; });
+          selectSchedule(k, sources.concat(rec));
         });
         // 補登檔可只包含少數員工與日期。同檔名也只更新檔內的打卡紀錄。
         var fixKept = 0, fixReplaced = 0;
@@ -371,14 +391,29 @@
   function serialize() {
     return JSON.stringify({
       savedAt: new Date().toISOString(), appVersion: APP_VERSION,
-      sched: Object.keys(DB.sched).map(function (k) { var r = DB.sched[k]; return [r.eid, r.name, r.home, r.date, r.raw, r.src, r.dup || '']; }),
+      sched: Object.values(DB.sched).map(function (record) {
+        var packed = packSchedule(record);
+        if (record.sources) packed.push(record.sources.map(packSchedule));
+        return packed;
+      }),
       punch: Object.keys(DB.punch).map(function (k) { var r = DB.punch[k]; return r.fix ? [r.eid, r.name, r.proj, r.date, r.inSec, r.outSec, r.src, r.fix] : [r.eid, r.name, r.proj, r.date, r.inSec, r.outSec, r.src]; }),
       imports: DB.imports, extras: DB.extras, settings: settingsForSave(), log: LOG, closed: CLOSED, notified: UI.notified, progress: PROG, users: USERS, approvals: APPROVALS
     });
   }
+  function packSchedule(record) {
+    return [record.eid, record.name, record.home, record.date, record.raw, record.src, record.dup || ''];
+  }
+
+  function unpackSchedule(row) {
+    return { eid: row[0], name: row[1], home: row[2], date: row[3], raw: row[4], src: row[5],
+      dup: row[6] || undefined, parsed: PT.parseShift(row[4] === '' ? null : row[4]) };
+  }
+
   function loadData(o) {
     DB = { sched: {}, punch: {}, imports: o.imports || [], extras: o.extras || [] };
-    (o.sched || []).forEach(function (a) { DB.sched[a[0] + '|' + a[3]] = { eid: a[0], name: a[1], home: a[2], date: a[3], raw: a[4], src: a[5], dup: a[6] || undefined, parsed: PT.parseShift(a[4] === '' ? null : a[4]) }; });
+    (o.sched || []).forEach(function (row) {
+      selectSchedule(row[0] + '|' + row[3], row[7] ? row[7].map(unpackSchedule) : [unpackSchedule(row)]);
+    });
     (o.punch || []).forEach(function (a) { DB.punch[a[0] + '|' + a[3]] = { eid: a[0], name: a[1], proj: a[2], date: a[3], inSec: a[4], outSec: a[5], src: a[6], fix: a[7] || undefined }; });
     var s = JSON.parse(JSON.stringify(PT.DEFAULTS));
     if (o.settings) { migrateSettings(o.settings); Object.keys(o.settings).forEach(function (k) { if (k in s) s[k] = o.settings[k]; }); }
@@ -2016,12 +2051,10 @@
       if (index < 0 || !need('edit', '刪除匯入檔案')) return;
       if (!file.error) {
         var prefix = file.name + '／';
-        // 舊資料檔已有來源欄位，以現行紀錄的來源辨識，不動其他檔案或手動補登。
-        [DB.sched, DB.punch].forEach(function (records) {
-          Object.keys(records).forEach(function (key) {
-            var record = records[key];
-            if (!isFix(record) && record.src?.startsWith(prefix)) delete records[key];
-          });
+        removeSchedulesFrom(file.name);
+        Object.keys(DB.punch).forEach(function (key) {
+          var record = DB.punch[key];
+          if (!isFix(record) && record.src?.startsWith(prefix)) delete DB.punch[key];
         });
         DB.extras = DB.extras.filter(function (record) { return record.src !== file.name; });
       }
