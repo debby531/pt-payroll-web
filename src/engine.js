@@ -70,8 +70,10 @@ var PT = (function () {
   /* ---------- 解析班表格子 ---------- */
   function toHalf(s) {
     return s.replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
-      .replace(/：/g, ':').replace(/[－—–~～至到]/g, '-').replace(/\r/g, '');
+      .replace(/：/g, ':').replace(/\r/g, '');
   }
+  // 「到、至、~」只在時間那一行當成「-」；備註保留原文（否則「遲到」會變成「遲-」）
+  function dashes(s) { return String(s).replace(/[－—–~～至到]/g, '-'); }
   function parseTok(tok) {
     tok = tok.trim(); var h, m, x;
     if ((x = /^(\d{1,2}):(\d{2})$/.exec(tok))) { h = +x[1]; m = +x[2]; }
@@ -84,15 +86,16 @@ var PT = (function () {
   // 回傳 {off:true} | {blank:true} | {error:'原因'} | {start,end,notes:[],support,restOverride}
   function parseShift(raw) {
     if (raw == null) return { blank: true };
-    var text = toHalf(String(raw)).trim();
+    var text = String(raw).replace(/\r/g, '').trim();
     if (text === '') return { blank: true };
     if (/^(休|休假|例假|休息日|off|OFF)$/.test(text)) return { off: true };
     var lines = text.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
     var start = null, end = null, rest;
-    var one = /^(\d{1,2}(?::?\d{2})?)\s*-\s*(\d{1,2}(?::?\d{2})?)$/.exec(lines[0]);
+    var first = toHalf(lines[0]), second = toHalf(lines[1] || '');
+    var one = /^(\d{1,2}(?::?\d{2})?)\s*-\s*(\d{1,2}(?::?\d{2})?)$/.exec(dashes(first));
     if (one) { start = parseTok(one[1]); end = parseTok(one[2]); rest = lines.slice(1); }
-    else if (lines.length >= 2 && /^\d{1,2}:?\d{2}$/.test(lines[0]) && /^\d{1,2}:?\d{2}$/.test(lines[1])) {
-      start = parseTok(lines[0]); end = parseTok(lines[1]); rest = lines.slice(2);
+    else if (lines.length >= 2 && /^\d{1,2}:?\d{2}$/.test(first) && /^\d{1,2}:?\d{2}$/.test(second)) {
+      start = parseTok(first); end = parseTok(second); rest = lines.slice(2);
     }
     if (start == null || end == null)
       return { error: '系統看不出這格的上下班時間（應為「1800 換行 2400」或「18:00-24:00」這類寫法）' };
@@ -101,7 +104,7 @@ var PT = (function () {
     if (end < start) end += 1440;
     var out = { start: start, end: end, notes: rest, support: null, restOverride: null, unknown: [] };
     rest.forEach(function (n) {
-      var a = /^支援\s*([A-Za-z])\s*專案$/.exec(n), b = /^用餐\s*([\d.]+)\s*(小時|分鐘|分)$/.exec(n);
+      var a = /^支援\s*([A-Za-z])\s*專案$/.exec(n), b = /^用餐\s*([\d.]+)\s*(小時|分鐘|分)$/.exec(toHalf(n));
       if (a) out.support = a[1].toUpperCase();
       else if (b) out.restOverride = Math.round(+b[1] * (b[2] === '小時' ? 60 : 1));
       else out.unknown.push(n);
@@ -216,7 +219,11 @@ var PT = (function () {
     }
     if (sc.dup) return hold('dup', '兩張班表皆有排班（' + sc.dup + '）', '請向專案確認正確班表，修正後重新匯入。');
     var p = sc.parsed;
-    var nr = S.noteRules || [], findRule = function (n) { for (var i = 0; i < nr.length; i++) if (nr[i].text === n) return nr[i]; return null; };
+    var nr = S.noteRules || [], findRule = function (n) {
+      var legacy = dashes(toHalf(n));
+      return nr.find(function (r) { return r.text === n; }) ||
+        nr.find(function (r) { return r.text === legacy; });
+    };
     var supX = p.support, restX = p.restOverride;
     if (p.error && p.unknownOnly && p.unknown.every(findRule)) {
       d.appliedNotes = p.unknown.map(function (n) {
