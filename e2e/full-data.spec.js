@@ -378,6 +378,31 @@ test('同名補登 Excel 只更新檔內的員編與日期，空白欄沿用原�
   await expect(pending).toContainText('0 筆');
 });
 
+test('不同月份的班表用同一個檔名：後匯入的只更新那個月，前一個月保留', async ({ page }) => {
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  const dir = path.resolve(__dirname, '../testdata');
+  const input = page.locator('#hiddenFile');
+  await input.setInputFiles(['PT打卡紀錄_202608.xlsx', 'PT打卡紀錄_202609.xlsx', '驗收/8月/班表.xlsx'].map(f => path.join(dir, f)));
+  await input.setInputFiles(path.join(dir, '驗收/9月/班表.xlsx'));
+  await page.locator('#isOk').click();
+  const cost = page.locator('#view .stat').filter({ hasText: '人力成本' });
+  await page.locator('#topMonth select').selectOption('2026-08');
+  await expect(cost).toContainText('1,059,340 元');
+  await page.locator('#topMonth select').selectOption('2026-09');
+  await expect(cost).toContainText('1,194,103 元');
+});
+
+test('加扣項檔有兩筆完全相同的項目：兩筆都計入', async ({ page }) => {
+  await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+  const dir = path.resolve(__dirname, '../testdata');
+  const input = page.locator('#hiddenFile');
+  await input.setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
+  await input.setInputFiles(path.join(dir, '驗收/加扣項_兩筆相同.xlsx'));
+  await page.locator('#nav [data-tab="pay"]').click();
+  await expect(page.locator('#topMonth select')).toHaveValue('2026-09');
+  await expect(page.locator('table.pay [data-person="P0001"]')).toContainText('14,090');
+});
+
 test('搜尋框可用注音輸入：選字期間不重畫，選字完成後才篩選', async ({ page }) => {
   await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
   const dir = path.resolve(__dirname, '../testdata');
