@@ -1259,7 +1259,32 @@
       return '<tr><td>' + esc(apTitle(a)) + '</td><td>' + esc(a.by) + '</td><td class="nowrap">' + new Date(a.at).toLocaleString('zh-TW') + '</td><td class="nowrap"><button class="btn ' + (mayDecide(a) ? '' : 'ghost ') + 'sm" data-apopen="' + a.id + '">' + (mayDecide(a) ? '審核' : '查看') + '</button></td></tr>';
     }).join('') + '</tbody></table>', '', 'ap-box');
   }
-  function bindApprovals() { $$('[data-apopen]').forEach(function (b) { b.onclick = function () { apDecideDialog(b.dataset.apopen); }; }); }
+  /* 申請人：主管核准或退回後，在總覽（和相關頁）上方通知；按「知道了」收起，之後不再出現 */
+  function myResults(tab) {
+    if (!approvalOn()) return [];
+    return APPROVALS.filter(function (a) {
+      if ((a.status !== 'approved' && a.status !== 'rejected') || a.seen || normAcct(a.byAcct) !== normAcct(ME.acct)) return false;
+      return tab === 'home' || (tab === 'rules' && a.type === 'rules') || (tab === 'pay' && a.type !== 'rules');
+    }).sort(function (a, b) { return b.decidedAt - a.decidedAt; });
+  }
+  function resultBanner(tab) {
+    var list = myResults(tab); if (!list.length) return '';
+    var done = { rules: '規則已生效', close: '已完成關帳', reopen: '已解除關帳' };
+    return box('審核結果', list.length + ' 件申請已有結果', '<table class="rtbl"><thead><tr><th>申請</th><th>結果</th><th>審核</th><th>時間</th><th>說明</th><th></th></tr></thead><tbody>' + list.map(function (a) {
+      var ok = a.status === 'approved';
+      return '<tr><td>' + esc(apTitle(a)) + '</td><td><span class="tag ' + (ok ? 'good' : 'warn') + '">' + (ok ? '已核准' : '已退回') + '</span></td><td>' + esc(a.decidedBy || '') + '</td>' +
+        '<td class="nowrap">' + new Date(a.decidedAt).toLocaleString('zh-TW') + '</td><td>' + (a.note ? esc(a.note) : ok ? done[a.type] : '未填寫原因') + '</td>' +
+        '<td class="nowrap"><button class="btn ghost sm" data-apseen="' + a.id + '">知道了</button></td></tr>';
+    }).join('') + '</tbody></table>', '', 'ap-result');
+  }
+  function bindApprovals() {
+    $$('[data-apopen]').forEach(function (b) { b.onclick = function () { apDecideDialog(b.dataset.apopen); }; });
+    $$('[data-apseen]').forEach(function (b) { b.onclick = function () {
+      var a = APPROVALS.find(function (x) { return x.id === b.dataset.apseen; }); if (!a) return;
+      a.seen = Date.now(); if (!FILE.readonly) markDirty(); // 唯讀時只在這次畫面收起
+      render();
+    }; });
+  }
 
   /* 閒置自動鎖定 */
   var LOCK_MIN = 15, lockTimer = null;
@@ -1824,7 +1849,7 @@
     var mbt = $('#moreBtn'); if (mbt) mbt.classList.toggle('on', ['log', 'rules', 'help'].indexOf(UI.tab) >= 0);
     if (UI.tab === 'cost') UI.tab = 'boss';
     var f = { home: viewHome, import: viewImport, pending: viewPending, pay: viewPay, boss: viewBoss, daily: viewDaily, log: viewLog, rules: viewRules, help: viewHelp, users: viewUsers }[UI.tab] || viewHome;
-    var html = f(), apb = approvalBanner(UI.tab);
+    var html = f(), apb = resultBanner(UI.tab) + approvalBanner(UI.tab);
     v.innerHTML = html.indexOf('<!--apb-->') >= 0 ? html.replace('<!--apb-->', apb) : apb + html;
     bindView();
   }
