@@ -124,8 +124,10 @@
   }
 
   function findHeader(rows, need) {
-    for (var i = 0; i < Math.min(rows.length, 8); i++) {
+    for (var i = 0, populated = 0; i < rows.length && populated < 8; i++) {
       var r = (rows[i] || []).map(function (c) { return c == null ? '' : String(c).trim(); });
+      if (!r.some(Boolean)) continue;
+      populated++;
       if (need.every(function (n) { return r.some(function (c) { return c.indexOf(n) >= 0; }); })) return i;
     }
     return -1;
