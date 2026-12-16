@@ -235,9 +235,14 @@
     });
   }
 
-  function removeSchedulesFrom(name) {
+  function inMonths(months, date) {
+    return !months || !months.length || months.indexOf(String(date).slice(0, 7)) >= 0;
+  }
+
+  function removeSchedulesFrom(name, months) {
     var prefix = name + '／';
     Object.keys(DB.sched).forEach(function (key) {
+      if (!inMonths(months, key.split('|')[1])) return;
       var sources = scheduleSources(DB.sched[key]);
       var remaining = sources.filter(function (record) { return !record.src.startsWith(prefix); });
       if (remaining.length !== sources.length) selectSchedule(key, remaining);
@@ -255,13 +260,23 @@
     })).then(function (reps) {
       reps.forEach(function (rep) {
         if (rep.error) { DB.imports.push(rep); return; }
-        var old = DB.imports.findIndex(function (x) { return x.name === rep.name; });
-        if (old >= 0) {
-          DB.imports.splice(old, 1);
-          if (rep.kinds['班表']) removeSchedulesFrom(rep.name);
-          if (rep.extras) DB.extras = DB.extras.filter(function (x) { return x.src !== rep.name; });
+        var newMonths = Object.keys(rep.months).sort(), kept = [];
+        DB.imports = DB.imports.filter(function (x) {
+          if (x.name !== rep.name) return true;
+          if (x.error) return false;
+          var oldMonths = x.months || [];
+          var overlap = !oldMonths.length || oldMonths.some(function (m) { return newMonths.indexOf(m) >= 0; });
+          if (!overlap) { kept.push(oldMonths); return true; }
           rep.replaced = true;
+          x.months = oldMonths.filter(function (m) { return newMonths.indexOf(m) < 0; });
+          if (x.months.length) { kept.push(x.months); return true; }
+          return false;
+        });
+        if (rep.replaced) {
+          if (rep.kinds['班表']) removeSchedulesFrom(rep.name, newMonths);
+          if (rep.extras) DB.extras = DB.extras.filter(function (x) { return x.src !== rep.name || !inMonths(newMonths, x.month); });
         }
+        if (kept.length) rep.warns.push('已有同名檔案「' + rep.name + '」（' + [].concat.apply([], kept).map(function (m) { return +m.slice(5) + '月'; }).join('、') + '），這次只更新 ' + newMonths.map(function (m) { return +m.slice(5) + '月'; }).join('、') + ' 的資料，其他月份不受影響。');
         Object.keys(rep.sched).forEach(function (k) {
           var rec = rep.sched[k];
           var sources = scheduleSources(DB.sched[k]).filter(function (record) { return record.home !== rec.home; });
@@ -271,13 +286,19 @@
         var fixKept = 0, fixReplaced = 0;
         Object.keys(rep.punch).forEach(function (k) {
           var cur = DB.punch[k], nw = rep.punch[k];
-          if (isFix(cur)) { if (nw.inSec == null || nw.outSec == null) { fixKept++; return; } fixReplaced++; }
+          if (isFix(cur)) { if (nw.inSec == null || nw.outSec == null) { fixKept++; return; } fixReplaced++; DB.punch[k] = nw; return; }
+          if (cur && (nw.inSec == null || nw.outSec == null)) nw = Object.assign({}, nw, { inSec: nw.inSec != null ? nw.inSec : cur.inSec, outSec: nw.outSec != null ? nw.outSec : cur.outSec });
+          if (nw.inSec != null && nw.outSec != null && nw.outSec <= nw.inSec && nw.outSec < 86400) nw = Object.assign({}, nw, { outSec: nw.outSec + 86400 });
           DB.punch[k] = nw;
         });
         if (fixReplaced) rep.warns.push(fixReplaced + ' 筆手動補登，這個檔案已有當天上下班打卡，改用打卡檔的時間。');
         if (fixKept) rep.warns.push(fixKept + ' 筆手動補登，這個檔案當天仍缺卡，保留手動補登。');
+        var exKey = function (x) { return [x.month, x.eid, x.type, x.name2, x.amount, x.note].join('|'); }, have = {};
+        DB.extras.forEach(function (y) { have[exKey(y)] = (have[exKey(y)] || 0) + 1; });
         (rep.extras || []).forEach(function (x) {
-          if (!DB.extras.some(function (y) { return y.month === x.month && y.eid === x.eid && y.type === x.type && y.name2 === x.name2 && y.amount === x.amount && y.note === x.note; })) DB.extras.push(x);
+          var key = exKey(x);
+          if (have[key]) { have[key]--; return; }
+          DB.extras.push(x);
         });
         var parts = [];
         if (rep.kinds['班表']) parts.push(Object.keys(rep.peopleSet).length + ' 人、' + Object.keys(rep.shiftKeys).length.toLocaleString('zh-TW') + ' 個班');
@@ -2050,13 +2071,13 @@
       var index = DB.imports.indexOf(file);
       if (index < 0 || !need('edit', '刪除匯入檔案')) return;
       if (!file.error) {
-        var prefix = file.name + '／';
-        removeSchedulesFrom(file.name);
+        var prefix = file.name + '／', months = file.months;
+        removeSchedulesFrom(file.name, months);
         Object.keys(DB.punch).forEach(function (key) {
           var record = DB.punch[key];
-          if (!isFix(record) && record.src?.startsWith(prefix)) delete DB.punch[key];
+          if (!isFix(record) && record.src?.startsWith(prefix) && inMonths(months, record.date)) delete DB.punch[key];
         });
-        DB.extras = DB.extras.filter(function (record) { return record.src !== file.name; });
+        DB.extras = DB.extras.filter(function (record) { return record.src !== file.name || !inMonths(months, record.month); });
       }
       DB.imports.splice(index, 1);
       if (UI.fileMonth && !DB.imports.some(function (item) { return (item.months || []).includes(UI.fileMonth); })) UI.fileMonth = '';

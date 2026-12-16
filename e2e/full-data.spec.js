@@ -324,7 +324,7 @@ test('缺卡按「補登」：確認時間與金額、列印前再確認、可�
   await expect(kpi.filter({ hasText: '人力成本' })).toContainText('3,272,203 元');
 });
 
-test('同名補登 Excel 只更新檔內的員編與日期，保留其他月份', async ({ page }) => {
+test('同名補登 Excel 只更新檔內的員編與日期，空白欄沿用原本打卡，保留其他月份', async ({ page }) => {
   await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
   const dir = path.resolve(__dirname, '../testdata');
   const input = page.locator('#hiddenFile');
@@ -350,10 +350,10 @@ test('同名補登 Excel 只更新檔內的員編與日期，保留其他月份'
   }
 
   const september = [
-    ['A專案', 'P0012', '張家豪', '2026/09/03', '2026/09/03 19:30:00', '2026/09/04 00:00:36'],
+    ['A專案', 'P0012', '張家豪', '2026/09/03', '2026/09/03 19:30:00', ''],
     ['D專案', 'P0047', '覃思妤', '2026/09/04', '2026/09/04 14:00:00', '2026/09/04 22:00:00'],
-    ['B專案', 'P0023', '吳心怡', '2026/09/12', '2026/09/12 16:00:00', '2026/09/12 19:04:51'],
-    ['B專案', 'P0021', '任柏宇', '2026/09/18', '2026/09/18 09:53:23', '2026/09/18 19:00:00'],
+    ['B專案', 'P0023', '吳心怡', '2026/09/12', '2026/09/12 16:00:00', ''],
+    ['B專案', 'P0021', '任柏宇', '2026/09/18', '', '2026/09/18 19:00:00'],
   ];
   await importCorrections(september);
   await expect(page.locator('#modalBody')).toContainText('12 筆 → 8 筆');
@@ -372,12 +372,10 @@ test('同名補登 Excel 只更新檔內的員編與日期，保留其他月份'
   await expect(page.locator('#modalBody')).toContainText('8 筆 → 0 筆');
   await page.locator('#isOk').click();
 
-  // 檔案明確包含同一員工與日期時，仍依該筆最新內容更新。
   const changed = [...september[0]];
   changed[4] = '';
   await importCorrections([changed]);
-  await expect(page.locator('#modalBody')).toContainText('0 筆 → 1 筆');
-  await expect(page.locator('#modalBody')).toContainText('缺上班打卡');
+  await expect(pending).toContainText('0 筆');
 });
 
 test('搜尋框可用注音輸入：選字期間不重畫，選字完成後才篩選', async ({ page }) => {
