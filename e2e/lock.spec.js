@@ -210,6 +210,46 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
   await expect(lg).toContainText('基本時薪：196 元 → 200 元');
   await expect(lg).not.toContainText('修改規則：');
   await expect(lg).not.toContainText('先恢復原規則計算');
+
+  // 審核主管退回關帳並寫原因，結束編輯（存檔）
+  await p.click('#nav [data-tab="home"]');
+  await p.locator('[data-apopen]').first().click();
+  await p.fill('#apNote', '9 月還有缺卡沒補登');
+  await p.click('#apNo');
+  await expect(p.locator('[data-apopen]')).toHaveCount(0);
+  await expect(p.locator('.ap-result')).toHaveCount(0); // 審核主管自己沒有申請，不會收到通知
+  await clickUserAction(p, '#editBtn');
+  await expect(p.locator('#roBar')).toBeVisible();
+
+  // 承辦重新開啟：總覽出現「審核結果」，核准與退回（含原因）都看得到；按「知道了」逐筆收起
+  await c.close();
+  const c2 = await ctx.newPage(); c2.on('pageerror', e => errors.push(e.message));
+  await login(c2, 'clerk01', 'Mine5678');
+  await c2.click('#nav [data-tab="home"]');
+  const rb = c2.locator('.ap-result');
+  await expect(rb).toContainText('規則修改：晚班津貼、基本時薪');
+  await expect(rb).toContainText('已核准');
+  await expect(rb).toContainText('規則已生效');
+  await expect(rb).toContainText('已退回');
+  await expect(rb).toContainText('9 月還有缺卡沒補登');
+  await expect(rb).toContainText('王小明（審核主管）');
+  await c2.click('#nav [data-tab="pay"]');
+  await expect(rb).toContainText('關帳'); // 薪資明細只列關帳相關的結果
+  await expect(rb).not.toContainText('規則修改');
+  await c2.click('#nav [data-tab="home"]');
+  await c2.locator('[data-apseen]').first().click();
+  await expect(c2.locator('[data-apseen]')).toHaveCount(1);
+  await c2.locator('[data-apseen]').first().click();
+  await expect(c2.locator('.ap-result')).toHaveCount(0);
+  await clickUserAction(c2, '#editBtn'); // 結束編輯並存檔
+  await expect(c2.locator('#roBar')).toBeVisible();
+  await c2.close();
+  // 看過的通知存在資料檔：再開一次不會出現
+  const c3 = await ctx.newPage(); c3.on('pageerror', e => errors.push(e.message));
+  await login(c3, 'clerk01', 'Mine5678');
+  await c3.click('#nav [data-tab="home"]');
+  await expect(c3.locator('#view .page-head')).toBeVisible();
+  await expect(c3.locator('.ap-result')).toHaveCount(0);
   expect(errors).toEqual([]);
   await ctx.close();
 });
