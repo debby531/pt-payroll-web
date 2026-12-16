@@ -85,23 +85,21 @@ test('薪資明細切換員工與月份時直接顯示每日明細', async ({ pa
   const dir = path.resolve(__dirname, '../testdata');
   await page.locator('#hiddenFile').setInputFiles(fs.readdirSync(dir).filter(f => f.endsWith('.xlsx')).map(f => path.join(dir, f)));
   await page.locator('#nav [data-tab=pay]').click();
-  const detail = page.locator('.md-detail');
-  const heading = detail.locator('.slip-head + h3');
-  await expect(heading).toHaveText('每日明細');
-  await expect(detail.locator('.paybox2, .slip-kind')).toHaveCount(0);
-  await page.locator('#msList button').nth(1).click();
+  await page.locator('table.pay [data-person="P0002"] button').click();
+  const detail = page.locator('#modal.person-card');
   await expect(detail.locator('h2')).toContainText('P0002');
-  await expect(heading).toHaveText('每日明細');
-  await detail.getByRole('button', { name: '管理加扣項' }).click();
-  await expect(page.locator('#exToggle')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await page.locator('#topMonth select').selectOption('全部');
-  await expect(heading).toHaveText(['每日明細', '每日明細', '每日明細']);
+  await expect(detail.getByRole('heading', { name: '每日明細' })).toBeVisible();
   await expect(detail.locator('.paybox2, .slip-kind')).toHaveCount(0);
-  await page.getByRole('button', { name: '名單總表', exact: true }).click();
-  await page.locator('[data-person="P0001"]').press('Enter');
-  await expect(detail.locator('h2').first()).toContainText('P0001');
-  await expect(heading).toHaveCount(3);
+  await detail.locator('#personExtrasSection summary').click();
+  await expect(detail.locator('#exNew')).toBeVisible();
+  await detail.locator('#closeModal').click();
+  await page.locator('#topMonth select').selectOption('全部');
+  await page.locator('table.pay [data-person="P0001"] button').click();
+  const months = page.locator('#modal [data-open-month]');
+  await expect(months).toHaveCount(3);
+  await months.first().click();
+  await expect(detail.locator('h2')).toContainText('P0001');
+  await expect(detail.getByRole('heading', { name: '每日明細' })).toBeVisible();
 });
 
 test('薪資單可新增項目並列印，跨日打卡標示實際日期', async ({ page }) => {
@@ -115,19 +113,21 @@ test('薪資單可新增項目並列印，跨日打卡標示實際日期', async
   await pendingRow.click();
   const drawer = page.locator('#modalBody');
   await expect(drawer.locator('tr[data-date="2026-09-09"]')).toContainText('9/10 00:03:13');
-  await drawer.getByRole('button', { name: '列印薪資單', exact: true }).click();
+  await drawer.locator('#printSimple').click();
   await expect(page.locator('#printArea article.simple .slip-kind').first()).toHaveText('薪資單');
   await drawer.getByRole('button', { name: '關閉' }).click();
   await page.locator('#nav [data-tab=home]').click();
   await page.locator('#gsearch input').fill(eid);
   await page.locator('[data-gs="' + eid + '"]').click();
   await expect(drawer.locator('#exForm')).toBeHidden();
-  await drawer.getByRole('button', { name: '新增項目' }).click();
+  await drawer.locator('#personExtrasSection summary').click();
+  await drawer.locator('#exNew').click();
+  await drawer.locator('#exPreset').selectOption('custom');
   await drawer.getByLabel('項目名稱').fill('測試獎金');
   await drawer.getByLabel('金額（元）').fill('100');
-  await drawer.locator('#exAdd').click();
-  await expect(drawer.locator('.adjustments tbody')).toContainText('測試獎金');
-  await drawer.getByRole('button', { name: '列印薪資單', exact: true }).click();
+  await drawer.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(drawer.locator('.adjustment-items')).toContainText('測試獎金');
+  await drawer.locator('#printSimple').click();
   await expect(page.locator('#printArea article.simple')).toContainText('測試獎金');
 });
 
@@ -182,15 +182,18 @@ test('主管報表：全部月份印總表＋各月月報；單月不顯示累�
   await expect(page.locator('#topMonth select')).toHaveValue('2026-09');
   await page.locator('#nav [data-tab=boss]').click();
   // 單一月份：只印該月月報，不再有「累計」
-  await page.locator('#printBoss').click();
+  await page.locator('#exportBtn').click();
+  await page.locator('#bxPreviewBoss').click();
   await expect(page.locator('#printArea article.boss')).toHaveCount(1);
   await expect(page.locator('#printArea h1')).toHaveText('兼職人力成本月報');
   await expect(page.locator('#printArea .report-period')).toHaveText('2026 年 9 月');
   await expect(page.locator('#printArea')).not.toContainText('累計');
+  await page.locator('#bxNo').click();
   // 全部月份：第一頁是總表（月份寫成 7–9 月），後面依序是 7、8、9 月月報
   await page.locator('#topMonth select').selectOption('全部');
   await expect(page.locator('#view .ph-sum')).toContainText('2026 年 7–9 月 合計 3,272,203 元');
-  await page.locator('#printBoss').click();
+  await page.locator('#exportBtn').click();
+  await page.locator('#bxPreviewBoss').click();
   const arts = page.locator('#printArea article.boss');
   await expect(arts).toHaveCount(4);
   await expect(arts.nth(0).locator('h1')).toHaveText('兼職人力成本報表');
@@ -219,12 +222,14 @@ test('主管報表：全部月份印總表＋各月月報；單月不顯示累�
     const delta = await monthly.locator('.report-summary tfoot td').nth(2).textContent();
     await expect(monthly.locator('.report-reasons tfoot td')).toHaveText(delta);
   }
-  // 總覽的「一鍵產出」選全部月份時，也印總表＋各月月報，人力成本卡顯示全部月份合計
+  await page.locator('#bxNo').click();
+  // 總覽的匯出入口同樣支援全部月份
   await page.locator('#nav [data-tab=home]').click();
   await expect(page.locator('#view .ph-sum')).toHaveCount(0);
   await expect(page.locator('#view .stat').filter({ hasText: '人力成本' })).toContainText('3,272,203 元');
-  await page.locator('#bundleBtn').click();
+  await page.locator('#exportBtn').click();
   await page.locator('#bxXlsx').uncheck();
+  await page.locator('#bxBoss').check();
   await expect(page.locator('#bxSlip')).toBeDisabled();
   await page.locator('#bxOk').click();
   await expect(arts).toHaveCount(4);
@@ -285,12 +290,17 @@ test('缺卡按「補登」：確認時間與金額、列印前再確認、可�
   // 列印薪資單前，再確認一次手動補登
   await page.locator('#topMonth select').selectOption('2026-09');
   await page.locator('#nav [data-tab=pay]').click();
-  await page.locator('#printAll').click();
-  await page.locator('#cOk').click();
+  await page.locator('#exportBtn').click();
+  await page.locator('#bxXlsx').uncheck();
+  await page.locator('#bxSlip').check();
+  await page.locator('#bxOk').click();
   await expect(page.locator('#modalBody')).toContainText('請先核對手動補登');
   await expect(page.locator('#modalBody .fixlist')).toContainText('P0012');
+  await page.locator('#fcOk').click();
+  await expect(page.locator('#printArea article.simple').first()).toBeAttached();
+  await page.locator('#nav [data-tab=pending]').click();
   // 下載補登紀錄：格式和打卡檔相同，只有這一筆
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#fcXls').click()]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('[data-fixxls]').click()]);
   const rows = await page.evaluate(async b64 => {
     const wb = XLSX.read(b64, { type: 'base64' });
     return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
@@ -298,8 +308,6 @@ test('缺卡按「補登」：確認時間與金額、列印前再確認、可�
   expect(rows[0]).toEqual(['專案', '員工編號', '姓名', '日期', '上班打卡', '下班打卡', '補登依據']);
   expect(rows.length).toBe(2);
   expect(rows[1].slice(1, 6)).toEqual(['P0012', '張家豪', '2026/09/03', '2026/09/03 19:30', '2026/09/04 00:00']);
-  await page.locator('#fcOk').click();
-  await expect(page.locator('#printArea article.simple').first()).toBeAttached();
   // 重新匯入原本的 9 月打卡檔（這天仍缺卡）：保留手動補登
   await page.locator('#hiddenFile').setInputFiles(files.filter(f => f.includes('打卡紀錄_202609')));
   await page.locator('#nav [data-tab=home]').click();
@@ -399,8 +407,8 @@ test('搜尋框可用注音輸入：選字期間不重畫，選字完成後才�
   });
   await expect(page.locator('#q')).toHaveValue('陳');
   await expect(page.locator('#q')).toBeFocused();
-  await expect(page.locator('.md-list')).toContainText('陳');
-  await expect(page.locator('.md-list')).not.toContainText('P0002'); // 林小晴被篩掉
+  await expect(page.locator('table.pay')).toContainText('陳');
+  await expect(page.locator('table.pay')).not.toContainText('P0002'); // 林小晴被篩掉
 });
 
 test('打開網站先看到開始畫面：開啟資料檔、第一次使用（分步驟）、只試算', async ({ page }) => {
@@ -448,7 +456,7 @@ test('試算總覽在匯入前提供範本，匯入後啟用選單並顯示成�
   await expect(page.locator('#fileChip')).toBeHidden();
   await expect(page.getByLabel('更多設定', { exact: true })).toBeVisible();
   await expect(view.getByRole('button', { name: '建立新資料檔', exact: true })).toHaveCount(1);
-  await expect(view.locator('.alert')).toContainText('下方「建立新資料檔」');
+  await expect(view.locator('.alert')).toContainText('關閉或重新整理後資料會清除');
   await expect(view.locator('.trial-save').getByRole('button', { name: '建立新資料檔' })).toBeVisible();
   await expect(view.locator('#drop strong')).toHaveText('拖曳班表與打卡紀錄至此');
   await expect(view.locator('.home-cost, .home-project-cost, .datafile')).toHaveCount(0);

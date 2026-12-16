@@ -42,6 +42,31 @@ test('班表備註保留原文：「遲到」不會變成「遲-」，照班表�
   // 舊版資料檔裡存的是被改過的「遲-」，也要繼續對得上
   const old = S(); old.noteRules = [{ text: '遲-', type: 'ignore' }];
   assert.equal(day('1800\n2200\n遲到', { settings: old }).status, 'ok');
+  const both = S();
+  both.noteRules = [{ text: '遲-', type: 'rest', minutes: 30 }, { text: '遲到', type: 'ignore' }];
+  const exact = day('1800\n2200\n遲到', { settings: both });
+  assert.equal(exact.appliedNotes[0].type, 'ignore');
+  assert.deepEqual(wages(exact), { 196: 588, 200: 200 });
+});
+
+test('上下班時間相同（多半是打錯）：列入待處理，不當成 24 小時班', () => {
+  // 1800-1800 若當成 18:00 到隔天 18:00，會算出 15 小時加班、加班費 6,244 元；正確做法是不計薪、請承辦確認
+  for (const raw of ['1800-1800', '0800\n0800', '00:00-00:00']) {
+    const p = PT.parseShift(raw);
+    assert.ok(p.error, raw + ' 應判為無法判讀');
+  }
+  const date = '2026-07-01', raw = '1800\n1800';
+  const sc = { eid: 'T001', name: '測試', home: 'A', date, raw, parsed: PT.parseShift(raw), src: 'test' };
+  const pu = { eid: 'T001', name: '測試', proj: 'A', date, inSec: 18 * 3600, outSec: 42 * 3600, src: 'test' };
+  const d = PT.computeAll({ ['T001|' + date]: sc }, { ['T001|' + date]: pu }, S()).days[0];
+  assert.equal(d.status, 'badcell');
+  assert.equal(d.wage + d.allowance + d.otPay, 0);
+});
+
+test('正常的跨日班不受影響：18:00–02:00 仍是 8 小時班', () => {
+  const p = PT.parseShift('1800\n0200');
+  assert.equal(p.error, undefined);
+  assert.equal(p.end - p.start, 8 * H);
 });
 
 test('19:30–24:00：休 30 分扣在 19:30–20:00', () => {

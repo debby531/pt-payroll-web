@@ -86,24 +86,25 @@ var PT = (function () {
   // 回傳 {off:true} | {blank:true} | {error:'原因'} | {start,end,notes:[],support,restOverride}
   function parseShift(raw) {
     if (raw == null) return { blank: true };
-    var text = toHalf(String(raw)).trim();
+    var text = String(raw).replace(/\r/g, '').trim();
     if (text === '') return { blank: true };
     if (/^(休|休假|例假|休息日|off|OFF)$/.test(text)) return { off: true };
     var lines = text.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
     var start = null, end = null, rest;
-    var one = /^(\d{1,2}(?::?\d{2})?)\s*-\s*(\d{1,2}(?::?\d{2})?)$/.exec(dashes(lines[0]));
+    var first = toHalf(lines[0]), second = toHalf(lines[1] || '');
+    var one = /^(\d{1,2}(?::?\d{2})?)\s*-\s*(\d{1,2}(?::?\d{2})?)$/.exec(dashes(first));
     if (one) { start = parseTok(one[1]); end = parseTok(one[2]); rest = lines.slice(1); }
-    else if (lines.length >= 2 && /^\d{1,2}:?\d{2}$/.test(lines[0]) && /^\d{1,2}:?\d{2}$/.test(lines[1])) {
-      start = parseTok(lines[0]); end = parseTok(lines[1]); rest = lines.slice(2);
+    else if (lines.length >= 2 && /^\d{1,2}:?\d{2}$/.test(first) && /^\d{1,2}:?\d{2}$/.test(second)) {
+      start = parseTok(first); end = parseTok(second); rest = lines.slice(2);
     }
     if (start == null || end == null)
       return { error: '系統看不出這格的上下班時間（應為「1800 換行 2400」或「18:00-24:00」這類寫法）' };
     if (start === 1440) return { error: '上班時間不能是 24:00' };
-    if (end <= start) end += 1440;
-    if (end === start) return { error: '上下班時間相同' };
+    if (end === start) return { error: '上班和下班寫成同一個時間，系統無法判斷是打錯還是上班 24 小時' };
+    if (end < start) end += 1440;
     var out = { start: start, end: end, notes: rest, support: null, restOverride: null, unknown: [] };
     rest.forEach(function (n) {
-      var a = /^支援\s*([A-Za-z])\s*專案$/.exec(n), b = /^用餐\s*([\d.]+)\s*(小時|分鐘|分)$/.exec(n);
+      var a = /^支援\s*([A-Za-z])\s*專案$/.exec(n), b = /^用餐\s*([\d.]+)\s*(小時|分鐘|分)$/.exec(toHalf(n));
       if (a) out.support = a[1].toUpperCase();
       else if (b) out.restOverride = Math.round(+b[1] * (b[2] === '小時' ? 60 : 1));
       else out.unknown.push(n);
@@ -218,8 +219,11 @@ var PT = (function () {
     }
     if (sc.dup) return hold('dup', '兩張班表皆有排班（' + sc.dup + '）', '請向專案確認正確班表，修正後重新匯入。');
     var p = sc.parsed;
-    // 比對時兩邊都把「到、至、~」當成「-」：舊版資料檔存的是「遲-」這種改過的文字，也要對得上
-    var nr = S.noteRules || [], findRule = function (n) { for (var i = 0; i < nr.length; i++) if (dashes(nr[i].text) === dashes(n)) return nr[i]; return null; };
+    var nr = S.noteRules || [], findRule = function (n) {
+      var legacy = dashes(toHalf(n));
+      return nr.find(function (r) { return r.text === n; }) ||
+        nr.find(function (r) { return r.text === legacy; });
+    };
     var supX = p.support, restX = p.restOverride;
     if (p.error && p.unknownOnly && p.unknown.every(findRule)) {
       d.appliedNotes = p.unknown.map(function (n) {
