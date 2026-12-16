@@ -28,6 +28,26 @@ test('班表格子：跨日、支援、用餐備註、休', () => {
   assert.ok(PT.parseShift('休').off);
 });
 
+test('上下班時間相同（多半是打錯）：列入待處理，不當成 24 小時班', () => {
+  // 1800-1800 若當成 18:00 到隔天 18:00，會算出 15 小時加班、加班費 6,244 元；正確做法是不計薪、請承辦確認
+  for (const raw of ['1800-1800', '0800\n0800', '00:00-00:00']) {
+    const p = PT.parseShift(raw);
+    assert.ok(p.error, raw + ' 應判為無法判讀');
+  }
+  const date = '2026-07-01', raw = '1800\n1800';
+  const sc = { eid: 'T001', name: '測試', home: 'A', date, raw, parsed: PT.parseShift(raw), src: 'test' };
+  const pu = { eid: 'T001', name: '測試', proj: 'A', date, inSec: 18 * 3600, outSec: 42 * 3600, src: 'test' };
+  const d = PT.computeAll({ ['T001|' + date]: sc }, { ['T001|' + date]: pu }, S()).days[0];
+  assert.equal(d.status, 'badcell');
+  assert.equal(d.wage + d.allowance + d.otPay, 0);
+});
+
+test('正常的跨日班不受影響：18:00–02:00 仍是 8 小時班', () => {
+  const p = PT.parseShift('1800\n0200');
+  assert.equal(p.error, undefined);
+  assert.equal(p.end - p.start, 8 * H);
+});
+
 test('19:30–24:00：休 30 分扣在 19:30–20:00', () => {
   const d = day('1930\n2400');
   assert.deepEqual([d.restFrom, d.restTo], [19 * H + 30, 20 * H]);
