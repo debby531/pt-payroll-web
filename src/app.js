@@ -154,7 +154,7 @@
     }
     wb.SheetNames.forEach(function (sn) {
       var ws = wb.Sheets[sn];
-      var rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: false });
+      var rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: true, range: 0 });
       if (!rows.length) return;
       var yh = (/(20\d{2})(\d{2})/.exec(sn) || /(20\d{2})(\d{2})/.exec(file.name) || [])[1];
       yh = yh ? +yh : null;

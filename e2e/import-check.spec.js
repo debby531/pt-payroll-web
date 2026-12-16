@@ -19,12 +19,14 @@ async function importedRow(page, files, fileName) {
 
 test('班表中間有一列看不出專案：只略過那一列，後面的人照常匯入，並寫出第幾列', async ({ page }) => {
   const row = await importedRow(page, [schedFile('PT班表_202607.xlsx', '班表', [
+    [],
     ['員工編號', '姓名', '專案', '2026/07/01'],
     ['P1', '甲', 'A', '1800\n2200'],
+    [],
     ['P2', '乙', null, '1800\n2200'],
     ['P3', '丙', 'B', '1800\n2200']
   ])], 'PT班表_202607.xlsx');
   await expect(row).toContainText('2 人、2 個班');
   await row.locator('summary').click();
-  await expect(row).toContainText('第 3 列 P2');
+  await expect(row).toContainText('第 5 列 P2');
 });
