@@ -174,7 +174,7 @@ test('審核：唯讀的審核主管可開始編輯後核准；專案主管首�
   await expect(c.locator('#modal h2')).toHaveText('需主管核准');
   await c.click('#apSend');
   // 承辦申請關帳：提醒還有待處理、規則修改還在審核；總覽顯示「等待核准」
-  await c.click('#nav [data-tab="pay"]'); await c.click('#closeMonth');
+  await c.click('#nav [data-tab="pay"]'); await c.click('#monthCloseBtn');
   await expect(c.locator('#modal')).toContainText('天待處理');
   await expect(c.locator('#modal')).toContainText('還有規則修改在等待審核');
   await c.click('#cOk');
