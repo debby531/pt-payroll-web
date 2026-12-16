@@ -12,10 +12,8 @@ function schedFile(name, sheet, d1, d2) {
 // 依序匯入（後匯入的檔案較新），回傳總覽的重點數字
 async function importInOrder(page, files) {
   await page.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
-  for (const f of files) {
-    await page.locator('#hiddenFile').setInputFiles([f]);
-    await expect(page.locator('#view .stat').first()).toBeVisible();
-  }
+  await page.locator('#hiddenFile').setInputFiles(files);
+  await expect(page.locator('#view .stat').first()).toBeVisible();
   return page.locator('#view .stat');
 }
 
@@ -44,4 +42,14 @@ test('別的專案那天空白：不會蓋掉這個專案排的班', async ({ pa
     schedFile('PT班表_202607_B專案.xlsx', 'B專案', null, '0900\n1300')
   ]);
   await expect(kpi.filter({ hasText: '待補登' })).toContainText('2 筆');
+});
+
+test('B 專案重交班表後，與 A 專案的重複排班仍待處理', async ({ page }) => {
+  const kpi = await importInOrder(page, [
+    schedFile('PT班表_202607_A專案.xlsx', 'A專案', '1800\n2200', null),
+    schedFile('PT班表_202607_B專案.xlsx', 'B專案', '0900\n1300', null),
+    schedFile('PT班表_202607_B專案_更新.xlsx', 'B專案', '1000\n1400', null)
+  ]);
+  await expect(kpi.filter({ hasText: '其他異常' })).toContainText('1 筆');
+  await expect(kpi.filter({ hasText: '待補登' })).toContainText('0 筆');
 });
